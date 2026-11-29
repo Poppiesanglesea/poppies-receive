@@ -3,11 +3,14 @@
 --
 -- What it fixes in delivery_retail_answer (the only function this replaces):
 --  1. new/new: 02 only checked siblings for "existing" answers. Two "new" answers on distinct lines with the identical
---     description and canonical supplier could each create a receipt (two set-ups, two Square products). A "new" is now
---     refused (409 sibling_in_setup) while any sibling has a "new" answer whose receipt is not cancelled.
+--     description and canonical supplier could each create a receipt (two set-ups, two Square products). Both actions now
+--     use 02's rule: refused (409 sibling_in_setup) while a sibling line is still waiting (not booked) and has a "new"
+--     answer, i.e. its set-up is outstanding. A finished set-up books its line, so it no longer blocks; an old resolved
+--     line with the same description never blocks. The check runs at the same point for both actions (after the soft
+--     checks, as in 02).
 --  2. lock order: each caller locked its own row, then its siblings, so two answers on sibling lines could deadlock.
 --     Every answer now takes one advisory lock per sibling group first, then locks this row + the group's open rows in
---     id order. Replay (same op_id + same request -> stored response), op_conflict, already_answered, validation, soft
+--     id order (02's second, per-sibling lock in the existing path is gone: those rows are already locked). Replay (same op_id + same request -> stored response), op_conflict, already_answered, validation, soft
 --     checks and the "existing" booking (map_unmatched with its savepoint) are unchanged; only their order relative to
 --     the group lock moved. New response code line_changed (409) if the line's supplier/description changed while waiting.
 -- Not changed: new_stock_apply, the photo flow, set-up mode (new_stock_mode stays as it is: dry_run on live).
@@ -16,15 +19,25 @@
 -- Rollback: db/rollback/20261129_retail_lines_03_group_lock_rollback.sql (run before the 02 rollback).
 -- Tests (isolated database, never production): db/tests/run_retail_lines_local.sh
 
--- guard: replace only the exact definition retail_lines_02 deployed (fingerprint of body, result, security, settings;
--- version-independent; read from production 29 Nov 2026).
-do $guard$
-declare fp text;
+-- Fingerprints (29 Nov 2026 review): md5 of the FULL pg_get_functiondef (body, arguments, result, language, STRICT,
+-- volatility, SECURITY DEFINER, SET, COST, PARALLEL, LEAKPROOF) under search_path = pg_catalog, restored afterwards.
+-- Same value on PostgreSQL 16 and 17 for these functions (checked: production 17.6 and the isolated 16 copy).
+create function pg_temp.rl_fp(p_sig text) returns text language plpgsql as $f$
+declare sp text := current_setting('search_path'); p regprocedure := to_regprocedure(p_sig); r text;
 begin
-  select md5(p.prosrc || '|' || pg_get_function_result(p.oid) || '|' || p.prosecdef::text || '|' || coalesce(array_to_string(p.proconfig, ','), ''))
-    into fp from pg_proc p where p.oid = to_regprocedure('public.delivery_retail_answer(bigint,text,jsonb,uuid,text)');
+  if p is null then return null; end if;
+  perform set_config('search_path', 'pg_catalog', true);
+  r := md5(pg_get_functiondef(p));
+  perform set_config('search_path', sp, true);
+  return r;
+end $f$;
+
+-- guard: replace only the exact definition retail_lines_02 deployed (read from production 29 Nov 2026)
+do $guard$
+declare fp text := pg_temp.rl_fp('public.delivery_retail_answer(bigint,text,jsonb,uuid,text)');
+begin
   if fp is null then raise exception 'retail_lines_03 refused: delivery_retail_answer does not exist (retail_lines_01/02 not applied)'; end if;
-  if fp <> '92eb660deac7a00693d344d19c3a32d6' then
+  if fp <> '7a5f02ea64f888685372fc9704f67756' then
     raise exception 'retail_lines_03 refused: delivery_retail_answer is not the retail_lines_02 definition (fingerprint %)', fp;
   end if;
   if exists (select 1 from public.function_backup where label = 'pre-retail-lines-03-2026-11-29') then
@@ -53,9 +66,9 @@ begin
 
   -- serialise the whole sibling group (retail-lines-03, 29 Nov 2026). Siblings = lines with the same canonical supplier
   -- and the identical description (what map_unmatched books together). Every answer takes ONE transaction-scoped advisory
-  -- lock for its group BEFORE any row lock, then locks this row and the group's open rows in id order. Two answers on
-  -- sibling lines therefore run one after the other: no deadlock (each used to lock its own row, then wait for the
-  -- other's), and the sibling checks below always see the other answer once it has committed.
+  -- lock for its group BEFORE any row lock, then locks this row and the group's open rows in id order (the only row locks
+  -- this function takes). Two answers on sibling lines therefore run one after the other: no deadlock (each used to lock
+  -- its own row, then wait for the other's), and the sibling check below always sees the other answer once committed.
   select * into u from ingest_unmatched where id = p_unmatched_id;
   if found then
     v_group := coalesce(canonical_supplier(u.supplier), '') || '|' || coalesce(u.description, '');
@@ -159,18 +172,6 @@ begin
         end if;
       end if;
     else -- new
-      -- retail-lines-03: a "new" for a line whose sibling already has a "new" answer would create a second receipt and a
-      -- second Square product for the same thing. Refuse while that sibling's receipt is not cancelled (whether its set-up
-      -- is still running or already finished: once it is in Square, this line is "something we already sell").
-      if exists (select 1 from ingest_unmatched x join delivery_retail_answers ra on ra.unmatched_id = x.id
-                   left join delivery_receipts r on r.id = ra.receipt_id
-                  where x.id <> u.id and x.description = u.description
-                    and canonical_supplier(x.supplier) = canonical_supplier(u.supplier)
-                    and ra.action = 'new' and coalesce(r.status, '') <> 'cancelled') then
-        return jsonb_build_object('http', 409, 'body', jsonb_build_object('ok', false, 'code', 'sibling_in_setup',
-          'error', 'The same product on another delivery has already been sent for set-up as a new product. Once it is in Square, match this line to it ("It''s something we already sell"), or send this line to Josh.',
-          'line', delivery_retail_line_json(p_unmatched_id)));
-      end if;
       v_barcode := nullif(regexp_replace(coalesce(v_body->>'barcode', ''), '\s', '', 'g'), '');
       v_name := nullif(btrim(coalesce(v_body->>'name', '')), '');
       v_note := nullif(btrim(coalesce(v_body->>'note', '')), '');
@@ -204,21 +205,23 @@ begin
         'error', 'Check this before saving.', 'checks', v_checks));
     end if;
 
+    -- Sibling set-up outstanding (one rule for "existing" and "new"; retail-lines-03): another line of the group is still
+    -- waiting (not booked: resolved_at is null) and already has a "new" answer, i.e. its set-up is planned, running or
+    -- with Josh. "existing" would book that line to this product while its set-up may still create a separate product
+    -- (map_unmatched books every open sibling); "new" would create a second receipt and a second product. A finished
+    -- set-up books its line (new_stock_wire sets resolved_at), so it no longer blocks either action. The group's rows are
+    -- already locked above.
+    if exists (select 1 from ingest_unmatched x join delivery_retail_answers ra on ra.unmatched_id = x.id
+                where x.id <> u.id and x.resolved_at is null and x.description = u.description
+                  and canonical_supplier(x.supplier) = canonical_supplier(u.supplier) and ra.action = 'new') then
+      return jsonb_build_object('http', 409, 'body', jsonb_build_object('ok', false, 'code', 'sibling_in_setup',
+        'error', case when p_action = 'existing'
+                      then 'The same product on another delivery is already being set up as a new product. Wait until it is in Square, then match this line to it, or send this line to Josh.'
+                      else 'The same product on another delivery is already being set up as a new product. Wait until it is in Square, then match this line to it ("It''s something we already sell"), or send this line to Josh.' end,
+        'line', delivery_retail_line_json(p_unmatched_id)));
+    end if;
+
     if p_action = 'existing' then
-      -- Siblings (28 Nov 2026 review): map_unmatched also books every other open line of this supplier with the identical
-      -- description, on any invoice. Lock them (id order), and refuse while any of them already has a 'new' answer: booking
-      -- it here would attach that line to this product while its own set-up may still create a separate Square product.
-      perform 1 from ingest_unmatched x
-       where x.id <> u.id and x.resolved_at is null and x.description = u.description
-         and canonical_supplier(x.supplier) = canonical_supplier(u.supplier)
-       order by x.id for update;
-      if exists (select 1 from ingest_unmatched x join delivery_retail_answers ra on ra.unmatched_id = x.id
-                  where x.id <> u.id and x.resolved_at is null and x.description = u.description
-                    and canonical_supplier(x.supplier) = canonical_supplier(u.supplier) and ra.action = 'new') then
-        return jsonb_build_object('http', 409, 'body', jsonb_build_object('ok', false, 'code', 'sibling_in_setup',
-          'error', 'The same product on another delivery is already being set up as a new product. Wait until it is in Square, then match this line to it, or send this line to Josh.',
-          'line', delivery_retail_line_json(p_unmatched_id)));
-      end if;
       begin  -- savepoint: the mapping is undone if this line does not book
         v_map := map_unmatched(u.id, v_item, v_units * coalesce(nullif(s.grams_per_count_unit, 0), 1), null, null, false, null);
         if coalesce(v_map->>'status', '') <> 'mapped' or not exists (select 1 from ingest_unmatched x where x.id = u.id and x.resolved_at is not null) then
