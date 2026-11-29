@@ -203,7 +203,7 @@ e=$(q $rl_r -1 -f "$R2" 2>&1 >/dev/null; true); ck "02 rollback works on the 02 
 fresh rl_r "$BASE"; q $rl_r -1 -f "$M3" >/dev/null
 ck "03 deployed fingerprint is the constant in its rollback" $([ "$(fp $rl_r $ANS)" = $FP03A ] && echo t) "$(fp $rl_r $ANS)"
 ck "fingerprint is the same under the default search_path" $([ "$(q $rl_r -c "select md5(pg_get_functiondef('$ANS'::regprocedure))")" = $FP03A ] && echo t)
-e=$(q $rl_r -1 -f "$M3" 2>&1 >/dev/null); ck "03 refuses a second run" $(echo "$e" | grep -q "not the retail_lines_02 definition" && echo t) "$e"
+e=$(q $rl_r -1 -f "$M3" 2>&1 >/dev/null); ck "03 refuses a second run (live is already 03, not 02)" $(echo "$e" | grep -q "not the retail_lines_02 definition" && echo t) "$e"
 e=$(q $rl_r -1 -f "$R2" 2>&1 >/dev/null); ck "02 rollback refuses while 03 is applied" $(echo "$e" | grep -q "retail_lines_03 is applied" && echo t) "$e"
 e=$(q $rl_r -1 -f "$R3" 2>&1 >/dev/null; true); ck "03 rollback restores exactly 02" $([ -z "$e" ] && [ "$(fp $rl_r $ANS)" = $FP02A ] && echo t) "$e $(fp $rl_r $ANS)"
 e=$(q $rl_r -1 -f "$R2" 2>&1 >/dev/null; true); ck "then the 02 rollback works" $([ -z "$e" ] && echo t) "$e"
@@ -231,6 +231,19 @@ fresh rl_r "$BASE"
 q $rl_r -c "do \$\$ declare d text := pg_get_functiondef('$ANS'::regprocedure); begin execute replace(d, 'declare', 'declare -- later edit'); end \$\$"
 e=$(q $rl_r -1 -f "$R2" 2>&1 >/dev/null); ck "drift: 02 rollback refuses after a later body edit to delivery_retail_answer" $(echo "$e" | grep -q "delivery_retail_answer is not the definition 02 deployed" && echo t) "$e"
 e=$(q $rl_r -1 -f "$M3" 2>&1 >/dev/null); ck "drift: 03 refuses to replace an edited delivery_retail_answer" $(echo "$e" | grep -q "not the retail_lines_02 definition" && echo t) "$e"
+# rehearsal in ONE connection (the temp helper must not collide between scripts): apply 03 -> rollback 03 -> rollback 02
+END="select (to_regprocedure('pg_temp.rl_fp(text)') is null)::text || ' ' || (pg_get_functiondef('$ANS'::regprocedure) not like '%sibling_in_setup%')::text
+            || ' ' || ((select count(*) from regexp_matches(pg_get_functiondef('$APPLY'::regprocedure), \$r\$v_upc ~ '\^\[1-8\]\[0-9\]\{13\}\\\$'\$r\$, 'g')) = 2)::text"
+fresh rl_r "$BASE"
+e=$(psql -X -q -At -v ON_ERROR_STOP=1 -d $rl_r -c "begin" -f "$M3" -c "commit" -c "begin" -f "$R3" -c "commit" -c "begin" -f "$R2" -c "commit" -c "$END" 2>&1 | grep -v '^restored\|^$' | tail -1)
+ck "one connection, three transactions: 03 apply -> 03 rollback -> 02 rollback ends at the pre-02 functions, helper gone" $([ "$e" = "true true true" ] && echo t) "$e"
+fresh rl_r "$BASE"
+e=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d $rl_r -f "$M3" -f "$R3" -f "$R2" -c "$END" 2>&1 | grep -v '^restored\|^$' | tail -1)
+ck "one connection, one transaction: same sequence" $([ "$e" = "true true true" ] && echo t) "$e"
+fresh rl_r "$BASE"
+e=$(psql -X -q -At -v ON_ERROR_STOP=1 -d $rl_r -c "begin" -f "$M3" -c "commit" -c "begin" -f "$R3" -c "commit" -c "begin" -f "$M3" -c "commit" \
+      -c "begin" -f "$R3" -c "commit" -c "$END" 2>&1 | grep -v '^restored\|^$' | tail -1)
+ck "one connection: 03 apply -> rollback -> re-apply -> rollback works, one backup row kept, ends at 02" $([ "$(fp $rl_r $ANS)" = $FP02A ] && [ "$(q $rl_r -c "select count(*) from function_backup where label = 'pre-retail-lines-03-2026-11-29'")" = 1 ] && echo t) "$e | $(fp $rl_r $ANS)"
 ck "03: only one row-lock statement left (no second per-sibling lock)" $([ "$(grep -c 'for update' "$M3")" = 1 ] && echo t)
 
 echo "== 8. regression: the 82-check retail suite with 03 applied (rolled back)"

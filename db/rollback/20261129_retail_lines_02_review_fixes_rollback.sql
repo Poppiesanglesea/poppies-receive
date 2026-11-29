@@ -6,7 +6,8 @@
 -- volatility, SECURITY DEFINER, SET, COST, PARALLEL), so no later edit, including retail_lines_03, is silently
 -- overwritten. Previously it only looked for marker text.
 -- Order: roll back retail_lines_03 first; roll this back BEFORE 20261128_retail_lines_01_rollback.sql.
-create function pg_temp.rl_fp(p_sig text) returns text language plpgsql as $f$
+-- temp helper: create or replace + dropped at the end, so several of these scripts can run in one connection
+create or replace function pg_temp.rl_fp(p_sig text) returns text language plpgsql as $f$
 declare sp text := current_setting('search_path'); p regprocedure := to_regprocedure(p_sig); r text;
 begin
   if p is null then return null; end if;
@@ -46,3 +47,4 @@ do $check$ begin
 end $check$;
 revoke all on function public.delivery_retail_answer(bigint, text, jsonb, uuid, text) from public, anon, authenticated;
 grant execute on function public.delivery_retail_answer(bigint, text, jsonb, uuid, text) to service_role;
+drop function if exists pg_temp.rl_fp(text);

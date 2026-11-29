@@ -5,7 +5,8 @@
 -- edit, including ALTER FUNCTION ... STRICT / STABLE, is never silently overwritten. Then checks the result is exactly 02.
 -- Privileges are not part of the definition; the grants are reset below to the app rule (service_role only).
 -- Order: run this BEFORE db/rollback/20261129_retail_lines_02_review_fixes_rollback.sql.
-create function pg_temp.rl_fp(p_sig text) returns text language plpgsql as $f$
+-- temp helper: create or replace + dropped at the end, so several of these scripts can run in one connection
+create or replace function pg_temp.rl_fp(p_sig text) returns text language plpgsql as $f$
 declare sp text := current_setting('search_path'); p regprocedure := to_regprocedure(p_sig); r text;
 begin
   if p is null then return null; end if;
@@ -37,3 +38,4 @@ begin
 end $check$;
 revoke all on function public.delivery_retail_answer(bigint, text, jsonb, uuid, text) from public, anon, authenticated;
 grant execute on function public.delivery_retail_answer(bigint, text, jsonb, uuid, text) to service_role;
+drop function if exists pg_temp.rl_fp(text);

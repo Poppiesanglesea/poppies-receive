@@ -8,16 +8,15 @@
 #      production rule "app functions: service_role only".
 # The snapshot stays in $WORK (default: a temp dir). Do not commit it: this repository is public.
 #   4. Marks it with public._rl_isolated_base; db/tests/run_retail_lines_local.sh refuses any template without it.
-# Refuses unless PGHOST is local; replaces BASE only if it already carries that marker.
+# Refuses unless PGHOST is local, and refuses if BASE already exists: it never drops or replaces a database.
 # Usage: PGHOST=localhost PGPORT=54330 PGUSER=postgres db/tests/local/retail_schema_build.sh <base_db> [project_ref]
 set -eu
 BASE=${1:?usage: retail_schema_build.sh <base_db> [project_ref]}; REF=${2:-xcolpextsojdtbfscvse}
 case "${PGHOST:-}" in localhost|127.0.0.1|::1|/*) ;; *) echo "refused: set PGHOST to a local host or socket directory"; exit 2;; esac
 addr=$(psql -X -At -q -d postgres -c "select coalesce(host(inet_server_addr()), 'socket')")
 case "$addr" in socket|127.0.0.1|::1) ;; *) echo "refused: server address $addr is not local"; exit 2;; esac
-if [ "$(psql -X -At -q -d postgres -c "select count(*) from pg_database where datname = '$BASE'")" = 1 ]; then
-  [ "$(psql -X -At -q -d "$BASE" -c "select to_regclass('public._rl_isolated_base') is not null")" = t ] \
-    || { echo "refused: database $BASE exists and is not an isolated test base made by this script"; exit 2; }
+if [ "$(psql -X -At -q -d postgres -c "select count(*) from pg_database where datname = '$BASE'")" != 0 ]; then
+  echo "refused: database $BASE already exists; this script never drops a database. Pick a new name (or drop it yourself)."; exit 2
 fi
 HERE=$(cd "$(dirname "$0")" && pwd); WORK=${WORK:-$(mktemp -d)}
 supabase db query --linked --project-ref "$REF" -f "$HERE/retail_schema_extract.sql" > "$WORK/schema.json"
@@ -46,7 +45,7 @@ for i, x in enumerate(b):
                % ', '.join(t + x[c] + t for c in ('label', 'fn_name', 'signature', 'definition')))
 open(w + '/seed_backups.sql', 'w').write('\n'.join(out) + '\n')
 PY
-dropdb --if-exists "$BASE"; createdb "$BASE"
+createdb "$BASE"
 psql -X -q -v ON_ERROR_STOP=1 -d "$BASE" <<SQL
 do \$\$ begin
   if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;

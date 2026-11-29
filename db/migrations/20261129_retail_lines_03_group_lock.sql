@@ -22,7 +22,8 @@
 -- Fingerprints (29 Nov 2026 review): md5 of the FULL pg_get_functiondef (body, arguments, result, language, STRICT,
 -- volatility, SECURITY DEFINER, SET, COST, PARALLEL, LEAKPROOF) under search_path = pg_catalog, restored afterwards.
 -- Same value on PostgreSQL 16 and 17 for these functions (checked: production 17.6 and the isolated 16 copy).
-create function pg_temp.rl_fp(p_sig text) returns text language plpgsql as $f$
+-- temp helper: create or replace + dropped at the end, so several of these scripts can run in one connection
+create or replace function pg_temp.rl_fp(p_sig text) returns text language plpgsql as $f$
 declare sp text := current_setting('search_path'); p regprocedure := to_regprocedure(p_sig); r text;
 begin
   if p is null then return null; end if;
@@ -40,14 +41,14 @@ begin
   if fp <> '7a5f02ea64f888685372fc9704f67756' then
     raise exception 'retail_lines_03 refused: delivery_retail_answer is not the retail_lines_02 definition (fingerprint %)', fp;
   end if;
-  if exists (select 1 from public.function_backup where label = 'pre-retail-lines-03-2026-11-29') then
-    raise exception 'retail_lines_03 refused: its backup label already exists';
-  end if;
 end $guard$;
 
+-- backup: only ever taken when the live function is exactly 02 (guard above), so an existing row under this label (left
+-- by an earlier apply + rollback) already holds the 02 definition; keep it rather than refuse or duplicate it.
 insert into public.function_backup (label, fn_name, signature, definition)
 select 'pre-retail-lines-03-2026-11-29', p.proname, p.oid::regprocedure::text, pg_get_functiondef(p.oid)
-  from pg_proc p where p.oid = 'public.delivery_retail_answer(bigint,text,jsonb,uuid,text)'::regprocedure;
+  from pg_proc p where p.oid = 'public.delivery_retail_answer(bigint,text,jsonb,uuid,text)'::regprocedure
+   and not exists (select 1 from public.function_backup where label = 'pre-retail-lines-03-2026-11-29' and fn_name = 'delivery_retail_answer');
 
 create or replace function public.delivery_retail_answer(p_unmatched_id bigint, p_action text, p_body jsonb, p_op_id uuid, p_by text)
 returns jsonb language plpgsql security definer set search_path to 'public', 'extensions', 'pg_temp' as $$
@@ -271,3 +272,4 @@ end $$;
 
 revoke all on function public.delivery_retail_answer(bigint, text, jsonb, uuid, text) from public, anon, authenticated;
 grant execute on function public.delivery_retail_answer(bigint, text, jsonb, uuid, text) to service_role;
+drop function if exists pg_temp.rl_fp(text);
