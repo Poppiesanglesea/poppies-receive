@@ -549,13 +549,21 @@ function holdRow(t) {
   const line = t.kind === "noprice"
     ? `<b>${esc(i.name)}</b> — no shelf price yet. Don't put out a tag until Josh sets one.`
     : `<b>${esc(i.name)}</b> — keep at ${money(i.old)} ${esc(i.per || "")}.`;
+  // packaged (RRP-led) jobs carry the reason: supplier cost change, box size or stock to check
+  const why = i.note ? `<div class="muted">${esc(i.note)}</div>` : "";
   const state = t.status === "kept" ? `<div class="muted">Josh kept the current price.</div>`
     : t.status === "approved" ? `<div class="muted">Josh set ${money(a.price)} — it's in the tag list now.</div>`
     : DLV.owner ? ownerButtons(t) : `<div class="muted">Josh is deciding.</div>`;
-  return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${line}${state}</div>`;
+  return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${line}${why}${state}</div>`;
 }
 function ownerButtons(t) {
   const i = t.info || {};
+  const hasNew = i.new != null && i.new !== "" && Number(i.new) > 0;
+  if (t.kind === "hold" && !hasNew) {
+    // no worked-out price (e.g. box size to check): Josh types the price or keeps the current one
+    return `<div class="muted">No worked-out price — type the new price, or keep the current one.</div>
+    <div class="row" style="margin-top:6px"><button class="secondary small" onclick="decide(${t.id},'keep')">Keep ${money(i.old)}</button><input id="p${t.id}" inputmode="decimal" placeholder="New price" style="max-width:140px"><button class="secondary small" onclick="decideTyped(${t.id})">Set</button></div>`;
+  }
   const quick = t.kind === "hold" ? `<button class="primary small" onclick="decide(${t.id},'approve',${Number(i.new)})">Change to ${money(i.new)}</button>
       <button class="secondary small" onclick="decide(${t.id},'keep')">Keep ${money(i.old)}</button>` : "";
   return `<div class="muted">${t.kind === "hold" ? `Worked-out price ${money(i.new)} (${Math.round(Math.abs(Number(i.pct) || 0))}% change)${i.failed ? " — Square didn't take it last time" : ""}` : "Set a shelf price"}</div>
