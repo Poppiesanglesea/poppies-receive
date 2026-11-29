@@ -238,8 +238,13 @@ function retailScreen(sid, message = "") {
       ${l.status === "open" ? `<div class="row">${[["existing","Match existing product"],["new","Set up new product"],["josh","Ask Josh"]].map(([action,label]) => `<button class="secondary" onclick="openRetail(${Number(l.unmatched_id)},'${action}')">${label}</button>`).join("")}</div>` : esc(retailStatus(l))}</div>`).join("")}
     <button class="secondary" onclick="homeScreen()">Back to deliveries</button>`);
 }
+// A product already linked is picked by stock_item_id; a Square product with no link yet ("sq:<variation id>") is
+// linked when the match is saved.
 function retailOptions(rows) {
-  return rows.map(o => `<label style="display:block"><input type="radio" style="width:auto" name="retail-product" value="${Number(o.stock_item_id)}"> ${esc(o.name)}${o.last_count != null ? " · last pack " + esc(o.last_count) : ""}${o.shelf_price != null ? " · shelf " + money(o.shelf_price) : ""}</label>`).join("");
+  return rows.map(o => {
+    const value = o.square_only ? "sq:" + String(o.square_variation_id || "").replace(/[^A-Z0-9]/g, "") : String(Number(o.stock_item_id));
+    return `<label style="display:block"><input type="radio" style="width:auto" name="retail-product" value="${esc(value)}"> ${esc(o.name)}${o.last_count != null ? " · last pack " + esc(o.last_count) : ""}${o.shelf_price != null ? " · shelf " + money(o.shelf_price) : ""}${o.square_only ? ` <span class="muted">· in Square, first delivery${o.barcode_match ? " · barcode matches" : ""}</span>` : ""}</label>`;
+  }).join("");
 }
 function openRetail(id, action) {
   const card = RETAIL.cards.find(c => c.source_id === S.delivery);
@@ -251,7 +256,7 @@ function openRetail(id, action) {
    <form id="retail-form" onsubmit="saveRetail();return false" oninput="clearRetailWarning()">
    <fieldset id="retail-fields" style="border:0;padding:0">
    ${action === "existing" ? `<h3>Match existing product</h3><p>This saves the match and pack size for future invoices. It can also book other waiting lines from this supplier with the same description.</p>${retailOptions(line.candidates || [])}
-   <div class="row"><input id="retail-query" placeholder="Search eligible products" aria-label="Search eligible products"><button type="button" class="secondary" onclick="retailSearch()">Search</button></div><div id="retail-results"></div>` : ""}
+   <div class="row"><input id="retail-query" placeholder="Search by name or barcode" aria-label="Search products by name or barcode"><button type="button" class="secondary" onclick="retailSearch()">Search</button></div><div id="retail-results"></div>` : ""}
    ${action !== "josh" ? `<p><label>How many sellable units came in <b>one</b> invoice unit? <input required type="number" inputmode="numeric" min="1" max="500" step="1" id="retail-units"></label></p>
    ${line.printed_pack != null ? `<p class="muted">The invoice suggests ${esc(line.printed_pack)}. Check the pack on the bench.</p>` : ""}` : ""}
    ${action === "new" ? `<p><label>Product name (optional) <input id="retail-name" maxlength="120"></label></p>
@@ -286,7 +291,7 @@ async function retailSearch() {
   const f = retailForm, seq = ++f.searchSeq, q = retailEl("query").value.trim(), box = retailEl("results");
   if (q.length < 2) { box.textContent = "Enter at least two characters."; return; }
   box.textContent = "Searching…";
-  const r = await api(`/retail-lines/${f.id}/search?q=${encodeURIComponent(q)}`);
+  const r = await api(`/retail-lines/${f.id}/search?q=${encodeURIComponent(q)}&square=1`);
   if (f !== retailForm || f.searchSeq !== seq) return;
   box.innerHTML = !r.ok || !Array.isArray(r.body) ? "Search failed. Try again." : retailOptions(r.body) || "No eligible products found.";
 }
@@ -304,8 +309,10 @@ async function saveRetail() {
     body.units = Number(val("units"));
     if (!Number.isInteger(body.units) || body.units < 1 || body.units > 500) { msg.textContent = "Enter a whole number from 1 to 500."; return; }
     if (f.action === "existing") {
-      body.stock_item_id = Number(document.querySelector('input[name="retail-product"]:checked')?.value);
-      if (!body.stock_item_id) { msg.textContent = "Choose the product you checked."; return; }
+      const picked = String(document.querySelector('input[name="retail-product"]:checked')?.value || "");
+      if (/^sq:[A-Z0-9]{20,32}$/.test(picked)) body.square_variation_id = picked.slice(3);
+      else body.stock_item_id = Number(picked);
+      if (!body.square_variation_id && !(Number.isSafeInteger(body.stock_item_id) && body.stock_item_id > 0)) { msg.textContent = "Choose the product you checked."; return; }
     } else {
       body.no_barcode = retailEl("no-code").checked;
       body.barcode = body.no_barcode ? "" : val("barcode");
@@ -549,13 +556,21 @@ function holdRow(t) {
   const line = t.kind === "noprice"
     ? `<b>${esc(i.name)}</b> — no shelf price yet. Don't put out a tag until Josh sets one.`
     : `<b>${esc(i.name)}</b> — keep at ${money(i.old)} ${esc(i.per || "")}.`;
+  // packaged (RRP-led) jobs carry the reason: supplier cost change, box size or stock to check
+  const why = i.note ? `<div class="muted">${esc(i.note)}</div>` : "";
   const state = t.status === "kept" ? `<div class="muted">Josh kept the current price.</div>`
     : t.status === "approved" ? `<div class="muted">Josh set ${money(a.price)} — it's in the tag list now.</div>`
     : DLV.owner ? ownerButtons(t) : `<div class="muted">Josh is deciding.</div>`;
-  return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${line}${state}</div>`;
+  return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${line}${why}${state}</div>`;
 }
 function ownerButtons(t) {
   const i = t.info || {};
+  const hasNew = i.new != null && i.new !== "" && Number(i.new) > 0;
+  if (t.kind === "hold" && !hasNew) {
+    // no worked-out price (e.g. box size to check): Josh types the price or keeps the current one
+    return `<div class="muted">No worked-out price — type the new price, or keep the current one.</div>
+    <div class="row" style="margin-top:6px"><button class="secondary small" onclick="decide(${t.id},'keep')">Keep ${money(i.old)}</button><input id="p${t.id}" inputmode="decimal" placeholder="New price" style="max-width:140px"><button class="secondary small" onclick="decideTyped(${t.id})">Set</button></div>`;
+  }
   const quick = t.kind === "hold" ? `<button class="primary small" onclick="decide(${t.id},'approve',${Number(i.new)})">Change to ${money(i.new)}</button>
       <button class="secondary small" onclick="decide(${t.id},'keep')">Keep ${money(i.old)}</button>` : "";
   return `<div class="muted">${t.kind === "hold" ? `Worked-out price ${money(i.new)} (${Math.round(Math.abs(Number(i.pct) || 0))}% change)${i.failed ? " — Square didn't take it last time" : ""}` : "Set a shelf price"}</div>

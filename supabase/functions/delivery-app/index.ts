@@ -38,9 +38,12 @@ import { createReceipt, reconcileReceipt, type Deps, type Receipt } from "./rece
 import { confirmTag, type RpcErr } from "./tags.ts";
 import { retailOwnerRoute, retailRoute } from "./retail.ts";
 
-export const BUILD = "delivery-app v22 2026-11-28 review-fixes-3";
+// v23 (29 Nov 2026): "Match existing product" can pick a live Square product with no Supabase link yet:
+//   GET /retail-lines/:id/search?square=1 -> delivery_retail_search_all; POST .../existing with square_variation_id
+//   links it first (delivery_square_adopt, idempotent) and then runs the normal match. Without these the v22 behaviour is unchanged.
+export const BUILD = "delivery-app v23 2026-11-29 square-only-match";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts and retail.ts.
-export const SOURCE_SHA = { index: "87ac702a40aa814a164ae549abcdf7d25f99914e6d52d97284ec33bf74588b23", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "7cacebf290b81d11a0659f5fc265015578d307fdf11db1e2bdc141ff9f9533cf" };
+export const SOURCE_SHA = { index: "6d9a7bb50701a0568504deffe0f049a58469379f39c1406dae5d4964a666a4be", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
