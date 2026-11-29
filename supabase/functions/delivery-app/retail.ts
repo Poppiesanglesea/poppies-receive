@@ -1,4 +1,4 @@
-// Retail waiting lines (v18, 28 Nov 2026; rev 2 after Codex review). Contract: docs/retail-lines-contract.md.
+// Retail waiting lines (v18, 28 Nov 2026; rev 2 after Codex review; v23 29 Nov: Square-only match, see index.ts). Contract: docs/retail-lines-contract.md.
 // GET /retail-lines and search are read-only. A transport error or a thrown call does NOT prove the database rolled
 // back (the commit may have happened and only the reply was lost), so it is reported as "uncertain": the client re-sends
 // the same op_id, and the database replays the stored result instead of acting twice.
@@ -10,6 +10,7 @@ export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data:
 type Out = { status: number; body: unknown };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SQUARE_VARIATION = /^[A-Z0-9]{20,32}$/;
 export const RETAIL_ROUTE = /^\/retail-lines(?:\/(\d{1,12})\/(search|existing|new|josh))?$/;
 export const RETAIL_OWNER_ROUTE = /^\/owner\/retail-lines\/(\d{1,12})\/promote$/;
 export const UNCERTAIN = { ok: false, code: "uncertain", retry: true,
@@ -50,7 +51,9 @@ export async function retailRoute(rpc: Rpc, method: string, path: string, url: U
   if (m[2] === "search") {
     if (method !== "GET") return { status: 405, body: { error: "GET only" } };
     const q = (url.searchParams.get("q") ?? "").slice(0, 60);
-    const { data, error } = await call(rpc, "delivery_retail_search", { p_unmatched_id: id, p_q: q });
+    // v23: ?square=1 also returns live Square products that have no Supabase link yet (square_only options).
+    const fn = url.searchParams.get("square") === "1" ? "delivery_retail_search_all" : "delivery_retail_search";
+    const { data, error } = await call(rpc, fn, { p_unmatched_id: id, p_q: q });
     if (error) return { status: 500, body: { error: "Search isn't working right now." } };
     if (data === null || data === undefined) return { status: 404, body: { ok: false, code: "not_found", error: "This line is not a retail waiting line." } };
     return { status: 200, body: Array.isArray(data) ? data : [] };
@@ -66,10 +69,24 @@ export async function retailRoute(rpc: Rpc, method: string, path: string, url: U
   if (JSON.stringify(body).length > 4000) return { status: 400, body: { ok: false, code: "invalid", error: "Too much text." } };
   // Malformed numbers are a definite 400 here (28 Nov review): passed on, a fraction made the database cast raise, which
   // looked like an uncertain save and asked staff to retry the same request forever.
-  if (m[2] === "existing" && !(Number.isSafeInteger(body.stock_item_id) && (body.stock_item_id as number) > 0)) {
+  let answerBody = body;
+  if (m[2] === "existing" && body.stock_item_id == null && typeof body.square_variation_id === "string") {
+    // v23: a Square product with no Supabase link yet. Link it first (delivery_square_adopt is idempotent, so a retry
+    // after a lost reply links nothing twice), then run the normal match on the linked stock item.
+    if (!SQUARE_VARIATION.test(body.square_variation_id)) return { status: 400, body: { ok: false, code: "invalid", error: "Pick the product." } };
+    const a = await call(rpc, "delivery_square_adopt", { p_unmatched_id: id, p_variation_id: body.square_variation_id, p_by: by });
+    if (a.error) return { status: 503, body: UNCERTAIN };
+    if (!a.data?.ok) {
+      const code = String(a.data?.code ?? "invalid");
+      return { status: code === "not_found" ? 404 : 400, body: { ok: false, code, error: String(a.data?.error ?? "Couldn't link that product.") } };
+    }
+    const { square_variation_id: _sv, ...rest } = body;
+    answerBody = { ...rest, stock_item_id: Number(a.data.stock_item_id) };
+  }
+  if (m[2] === "existing" && !(Number.isSafeInteger(answerBody.stock_item_id) && (answerBody.stock_item_id as number) > 0)) {
     return { status: 400, body: { ok: false, code: "invalid", error: "Pick the product." } };
   }
-  const { data, error } = await call(rpc, "delivery_retail_answer", { p_unmatched_id: id, p_action: m[2], p_body: body, p_op_id: op, p_by: by });
+  const { data, error } = await call(rpc, "delivery_retail_answer", { p_unmatched_id: id, p_action: m[2], p_body: answerBody, p_op_id: op, p_by: by });
   // No reply (or an error reply) does not prove nothing was saved: report it as uncertain; re-sending the same op_id is safe.
   if (error) return { status: 503, body: UNCERTAIN };
   return mapped(data);
