@@ -127,6 +127,10 @@ If the line does not book, everything is undone and the reply is 400 `booking_fa
 - `no_barcode: true` when the item really has none (Gift Store/Garden usually; Grocer must explain in `note`).
 - `name` optional (≤120); the set-up names the product from the invoice in house style.
 Returns status `setting_up` (or `with_josh` if set-up already resolved that way on a replay) and `receipt_id`.
+If another open or answered line of the same supplier with the identical description already has a `new` answer whose
+receipt is not cancelled (set-up planned, running or finished), nothing is created and the reply is 409
+`sibling_in_setup` with the line: once that product is in Square, answer this line "existing", or send it to Josh
+(retail_lines_03, 29 Nov 2026; staged).
 The Edge function hands the receipt to new-stock-setup straight away; the existing sweep retries a lost hand-off.
 Set-up uses the staff count and the invoice's ex-GST price for the unit cost, never uses the carton code as the shelf
 barcode or SKU, and sends a line the reader thinks is an existing product to Josh instead of mapping it.
@@ -144,7 +148,8 @@ barcode or SKU, and sends a line the reader thinks is an existing product to Jos
   - otherwise the first hard failure: `invalid` (bad body/name/units), `not_eligible`, `barcode_invalid`,
     `carton_barcode`, `barcode_known`, `barcode_required`.
 - 404 `{ "ok": false, "code": "not_found" }` — not a retail waiting line (or a produce line handled on /deliveries).
-- 409 `{ "ok": false, "code": "op_conflict" | "already_answered", "error", "line" }`
+- 409 `{ "ok": false, "code": "op_conflict" | "already_answered" | "sibling_in_setup", "error", "line" }`;
+  409 `line_changed` (with `line`) if the line's supplier or description changed while the answer waited for its group (retail_lines_03)
 - 503 `{ "ok": false, "code": "uncertain", "retry": true, "error" }` — no confirmed reply from the database; the save
   may have happened. Re-send the same `op_id` and body (never a new `op_id`): it replays or completes, never doubles.
 - 503 without `code` (settings unavailable) as today.
