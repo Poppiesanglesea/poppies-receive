@@ -1,5 +1,5 @@
 -- pricing_repair_01 — produce pricing repair and hardening, 28 Nov 2026.
--- STATUS: STAGED, NOT APPLIED. Josh (28 Nov, via Codex): "leave prices that are 5c too high and they can be picked up
+-- STATUS: APPLIED 28 Nov 2026 (~15:12 Melbourne). Josh (28 Nov, via Codex): "leave prices that are 5c too high and they can be picked up
 -- on the next delivery rather than having to change them now. repair and harden then test again".
 -- Tests: db/tests/pricing_repair_rollback_test.sql (one transaction that always rolls back; Square stubbed).
 -- Rollback: db/rollback/20261128_pricing_repair_01_rollback.sql

@@ -1,5 +1,5 @@
 -- retail_lines_01 — staff jobs for retail waiting invoice lines (Grocer, Gift Store, Garden), 28 Nov 2026.
--- STATUS: STAGED, NOT APPLIED. Contract: docs/retail-lines-contract.md. Tests: db/tests/retail_lines_rollback_test.sql
+-- STATUS: APPLIED 28 Nov 2026 (~14:15, rev 2 without the review fixes; live gets those via 20261129_retail_lines_02_review_fixes.sql). Contract: docs/retail-lines-contract.md. Tests: db/tests/retail_lines_rollback_test.sql
 -- (run inside one transaction that always rolls back; Square is stubbed inside that transaction).
 --
 -- What it does
