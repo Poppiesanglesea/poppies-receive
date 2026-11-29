@@ -68,8 +68,8 @@ begin
     pass := t.issue = 'supplier_change' and t.suggested is null and t.prev_supplier = 'Lard Ass' and t.supplier = 'Feel Good' and t.cost_pct = 10.8;
     detail := format('issue=%s sugg=%s prev=%s now=%s pct=%s', t.issue, t.suggested, t.prev_supplier, t.supplier, t.cost_pct); return next;
     r := packaged_price_for_invoice(f.cur_src, true);
-    test := 'Lard Ass: note says it is a supplier change, not a price rise';
-    pass := r->'rows'->0->>'note' like 'Different supplier, not a price rise: Feel Good now 7.98 each; last from Lard Ass at 7.20%';
+    test := 'Lard Ass: note names both suppliers and the cost share';
+    pass := r->'rows'->0->>'note' like 'First delivery from Feel Good at 7.98 each (last from Lard Ass at 7.20). At this cost the shelf price leaves the cost at 73.7%';
     detail := r->'rows'->0->>'note'; return next;
 
     -- same-supplier history wins over a newer delivery from another supplier
@@ -78,6 +78,18 @@ begin
     select * into t from packaged_price_candidates_v2(f.cur_src) limit 1;
     test := 'same supplier: compared with the last Feel Good delivery -> nothing to flag';
     pass := t.issue is null; detail := format('issue=%s prev=%s', coalesce(t.issue, 'none'), t.prev_supplier); return next;
+
+    -- suppliers alternate: a first delivery from another supplier is quiet while the shelf price still works
+    select * into f from tests.pp_fixture('V4Q', 14.90, 7.20, 'Butter', 4, 4, '[{"desc":"Butter 200g x 6 (Carton)","qty":1,"price":47.85,"booked":6}]', false, 'Feel Good');
+    update invoice_lines set supplier = 'Lard Ass' where source_id = 'TEST-PPS-V4Q-prev';
+    select * into t from packaged_price_candidates_v2(f.cur_src) limit 1;
+    test := 'supplier switch with a healthy margin (cost 59% of shelf) -> no job';
+    pass := t.issue is null; detail := format('issue=%s', coalesce(t.issue, 'none')); return next;
+    select * into f from tests.pp_fixture('V4QS', 14.90, 7.20, 'Butter', 4, 4, '[{"desc":"Butter 200g x 6 (Carton)","qty":1,"price":47.85,"booked":1}]', false, 'Feel Good');
+    update invoice_lines set supplier = 'Lard Ass' where source_id = 'TEST-PPS-V4QS-prev';
+    select * into t from packaged_price_candidates_v2(f.cur_src) limit 1;
+    test := 'supplier switch, box booked as 1 -> still a stock job';
+    pass := t.issue = 'stock'; detail := format('issue=%s', coalesce(t.issue, 'none')); return next;
 
     -- RRP: fresh list (captured after the invoice) is used; stale list is only reported
     select * into f from tests.pp_fixture('V4R1', 2.95, 1.73, 'Chews 50g', 4, 4, '[{"desc":"Chews 50g","qty":12,"price":1.99,"booked":12}]');
