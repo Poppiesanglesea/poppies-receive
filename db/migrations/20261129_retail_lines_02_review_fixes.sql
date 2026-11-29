@@ -1,13 +1,16 @@
 -- retail_lines_02 — bring the 28 Nov 2026 review fixes to the live retail-lines functions, 29 Nov 2026.
 -- Why: retail_lines_01 rev 2 was applied in production at 14:15 on 28 Nov, BEFORE the review fixes were merged into
 -- 20261128_retail_lines_01.sql. A rolled-back comparison on live (29 Nov) showed exactly two functions differ:
---   * delivery_retail_answer — a "new" answer is refused (409 sibling_in_setup) while another line for the same product
---     is still in set-up (sibling lock); stock_item_id must be a whole positive number; carton indicator 1-9.
+--   * delivery_retail_answer — an "existing" answer is refused (409 sibling_in_setup) while another line for the same
+--     product (same canonical supplier + identical description) has a "new" answer still in set-up; stock_item_id must
+--     be a whole positive number; carton indicator 1-9.
+--     CORRECTION (29 Nov 2026, Codex review): this guards existing answers only. Two "new" answers on sibling lines were
+--     NOT guarded (each could create a receipt), and the sibling row locks could deadlock: see retail_lines_03.
 --   * new_stock_apply — a 14-digit code starting 1-9 (not only 1-8) is a carton code, never the shelf barcode.
 -- STATUS: APPLIED 29 Nov 2026 (~14:02 Melbourne).
 -- Mutations on apply: function backups (label 'pre-retail-lines-02-2026-11-29') and two function replacements.
 -- No change to tables, stock, invoices, prices, mappings or Square. Run as ONE transaction.
--- Rollback: db/rollback/20261129_retail_lines_02_review_fixes_rollback.sql
+-- Rollback: db/rollback/20261129_retail_lines_02_review_fixes_rollback.sql (hardened 29 Nov: exact definition checks).
 -- Fresh databases: not needed — 20261128_retail_lines_01.sql already contains these fixes; this file refuses there.
 
 do $guard$ begin

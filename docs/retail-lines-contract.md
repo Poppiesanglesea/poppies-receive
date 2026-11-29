@@ -127,6 +127,12 @@ If the line does not book, everything is undone and the reply is 400 `booking_fa
 - `no_barcode: true` when the item really has none (Gift Store/Garden usually; Grocer must explain in `note`).
 - `name` optional (≤120); the set-up names the product from the invoice in house style.
 Returns status `setting_up` (or `with_josh` if set-up already resolved that way on a replay) and `receipt_id`.
+Same rule as for `existing` (retail_lines_03, 29 Nov 2026; staged): if another still-waiting line of the same supplier
+with the identical description already has a `new` answer (set-up planned or in progress), nothing is created and the
+reply is 409 `sibling_in_setup` with the line. Once that set-up finishes it books its line, the block lifts, and this
+line can be answered `existing` (or `new` if it really is a different product). Lines booked earlier never block.
+Retail-line receipts cannot be cancelled from the app (cancel refuses `submitted` receipts), so there is no separate
+cancelled case; a receipt cancelled by hand while its line is still waiting keeps blocking, as in 02 — Josh settles it.
 The Edge function hands the receipt to new-stock-setup straight away; the existing sweep retries a lost hand-off.
 Set-up uses the staff count and the invoice's ex-GST price for the unit cost, never uses the carton code as the shelf
 barcode or SKU, and sends a line the reader thinks is an existing product to Josh instead of mapping it.
@@ -144,7 +150,8 @@ barcode or SKU, and sends a line the reader thinks is an existing product to Jos
   - otherwise the first hard failure: `invalid` (bad body/name/units), `not_eligible`, `barcode_invalid`,
     `carton_barcode`, `barcode_known`, `barcode_required`.
 - 404 `{ "ok": false, "code": "not_found" }` — not a retail waiting line (or a produce line handled on /deliveries).
-- 409 `{ "ok": false, "code": "op_conflict" | "already_answered", "error", "line" }`
+- 409 `{ "ok": false, "code": "op_conflict" | "already_answered" | "sibling_in_setup", "error", "line" }`;
+  409 `line_changed` (with `line`) if the line's supplier or description changed while the answer waited for its group (retail_lines_03)
 - 503 `{ "ok": false, "code": "uncertain", "retry": true, "error" }` — no confirmed reply from the database; the save
   may have happened. Re-send the same `op_id` and body (never a new `op_id`): it replays or completes, never doubles.
 - 503 without `code` (settings unavailable) as today.
