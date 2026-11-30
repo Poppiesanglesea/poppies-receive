@@ -182,20 +182,33 @@ async function needsScreen() {
   $(`<h2>Waiting for a price</h2><div class="spinner"></div>`);
   RETRY = needsScreen;
   const v = VIEW;
-  const [r, a] = await Promise.all([api("/owner/needs"), api("/owner/awaiting")]);
+  const [r, a, rt] = await Promise.all([api("/owner/needs"), api("/owner/awaiting"), api("/owner/awaiting-retail")]);
   if (v !== VIEW) return;
   if (!r.ok || !Array.isArray(r.body) || !a.ok || !Array.isArray(a.body))
     return $(`<h2>Waiting for a price</h2>${loadErr(!r.ok ? r : a, "products waiting for a price", "needsScreen()")}<button class="secondary" onclick="homeScreen()">Back</button>`);
   const rows = r.body, aw = a.body;
+  // retail list is separate: if it fails (e.g. older back end), the rest of the screen still shows
+  const rtOk = rt.ok && Array.isArray(rt.body), ret = rtOk ? rt.body : [];
   $(`<h2>Waiting for a price</h2>
    ${aw.length ? `<h3>In Square at variable price — set the price in Square</h3><p class="muted">They're already selling (staff type the price at the register). Once you set a price in Square, it comes back to Supabase overnight and staff can print labels.</p><div class="card"><table><thead><tr><th>Product</th><th>Supplier</th><th>Cost ex GST</th><th>Days</th></tr></thead><tbody>${aw.map(x => `<tr><td>${esc(x.item || "")}${x.variation && x.variation !== "Regular" ? " — " + esc(x.variation) : ""}${x.sku ? `<div class="muted">${esc(x.sku)}</div>` : ""}</td><td>${esc(x.supplier)}</td><td>${x.unit_cost_ex != null ? "$" + Number(x.unit_cost_ex).toFixed(2) : "unknown"}</td><td>${esc(String(x.days_waiting ?? ""))}</td></tr>`).join("")}</tbody></table></div>` : ""}
-   ${rows.length ? `<h3>Needs checking</h3>` : aw.length ? "" : `<p>Nothing waiting.</p>`}
+   ${retailSection(rtOk, ret)}
+   ${rows.length ? `<h3>Needs checking</h3>` : aw.length || ret.length || !rtOk ? "" : `<p>Nothing waiting.</p>`}
    ${rows.map(x => { const d = x.decision || {}, i = x.input || {}, dr = x.delivery_receipts || {};
      return `<div class="card"><b>${esc(d.item_name || i.description)}${d.variation_name && d.variation_name!=="Regular" ? " — " + esc(d.variation_name) : ""}</b>
      <div class="muted">${esc(dr.supplier)} · ${esc(dr.department)} · cost ex GST ${d.unit_cost_ex != null ? "$" + Number(d.unit_cost_ex).toFixed(2) : "unknown"}</div>
      <div class="note">${esc(x.note || "")}</div>
      ${x.status === "needs_josh" && d.action && d.action !== "unsure" ? `<div class="row"><input id="p${x.id}" inputmode="decimal" placeholder="Shelf price incl. GST" style="max-width:220px"><button class="primary" id="sp${x.id}" onclick="setPrice(${x.id})">Set price and create</button></div><div id="m${x.id}"></div>` : `<p class="muted">Needs checking in a chat with Claude.</p>`}</div>`; }).join("")}
    <button class="secondary" onclick="homeScreen()">Back</button>`);
+}
+// Retail products booked from invoices (last 60 days) with no price in Square, or not linked to a Square product.
+function retailSection(ok, ret) {
+  if (!ok) return `<h3>Retail products</h3><div class="note err">Couldn't load retail products waiting for a price. <a href="#" onclick="needsScreen();return false">Try again</a></div>`;
+  const cost = x => x.last_cost_ex != null ? "$" + Number(x.last_cost_ex).toFixed(2) + (x.last_unit ? " / " + esc(x.last_unit) : "") : "unknown";
+  const days = d => d ? Math.max(0, Math.round((Date.now() - new Date(d + "T00:00:00").getTime()) / 86400000)) : "";
+  const table = list => `<div class="card"><table><thead><tr><th>Product</th><th>Supplier</th><th>Last invoice ex GST</th><th>Days</th></tr></thead><tbody>${list.map(x => `<tr><td>${esc(x.name)}<div class="muted">${esc(x.department)}${x.last_delivery ? " · delivered " + esc(dday(x.last_delivery)) : ""}</div></td><td>${esc(x.supplier || "")}</td><td>${cost(x)}</td><td>${esc(String(days(x.first_delivery)))}</td></tr>`).join("")}</tbody></table></div>`;
+  const np = ret.filter(x => x.state === "no_price"), nl = ret.filter(x => x.state === "not_in_square");
+  return (np.length ? `<h3>Retail in Square with no price — set the price in Square</h3><p class="muted">Booked from invoices in the last 60 days. Staff type the price at the register until you set one. A product drops off this list once Square has its price (within about 10 minutes, at most overnight). Days = since its first delivery.</p>${table(np)}` : "")
+       + (nl.length ? `<h3>Retail not linked to a Square product</h3><p class="muted">Booked from invoices, but the app can't find it in Square, so it can't tell what the register charges. Link it to the Square product, or create it.</p>${table(nl)}` : "");
 }
 function setPrice(id) {
   return once("price" + id, async () => {

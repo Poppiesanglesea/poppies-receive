@@ -1,14 +1,14 @@
 {
-  "build": "delivery-app v23 2026-11-29 square-only-match",
+  "build": "delivery-app v24 2026-11-30 retail-awaiting-price",
   "source_sha": {
-    "index": "6d9a7bb50701a0568504deffe0f049a58469379f39c1406dae5d4964a666a4be",
+    "index": "34e729b5729e5e29b06fdf48d94d0d9b51f6b0303645fcb92bf546a51a14c6d3",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
     "retail": "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa"
   },
   "file_sha256": {
-    "index.ts": "db9c50f8fd075b81f46992d4517cefed4c32900cddc6a604174085d605f7d089",
+    "index.ts": "47ef7ec3646c3e1b3fa49026e40d4bfc1dcfa5a5be8ee83861b7a00b40e4b674",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
