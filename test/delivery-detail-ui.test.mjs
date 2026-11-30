@@ -167,3 +167,78 @@ test('missing delivery, load error and a late load after leaving', async () => {
   await loading;
   assert.equal(a.app(), before);
 });
+
+// ---------- Codex review of db4accc: a confirmed close applies across both views, and stale reads can't resurrect it
+const inMin = (m) => new Date(Date.now() + m * 60000).toISOString();
+const BOARD = () => ({ date: '2026-12-08', unscheduled: [structuredClone(REQS[1])], suppliers: [
+  { supplier: 'Supplier A', cutoff_at: inMin(120), sheet_built_at: inMin(-5), lines: [
+    { source: 'suggested', stock_item_id: 5, name: 'Honey jar', needs_order: true, order_packs: 2, pack_label: '2 x 6', planning_basis: 'stock', requests: [] },
+    { source: 'both', stock_item_id: 17, name: 'Oat milk', needs_order: false, planning_basis: 'purchase_history', requests: [structuredClone(REQS[0])] } ] } ] });
+// routes with deferrable GETs and POSTs: hold(path) parks the next matching call until released
+function racePage() {
+  const held = [];
+  const holdNext = new Set();
+  const a = page(async (p, b) => {
+    const key = b ? 'POST' : p.split('?')[0];
+    const answer = () => p === '/order-requests' ? [200, { owner: true, staff: ['Fern'], requests: structuredClone(REQS) }]
+      : p.startsWith('/owner/due-today') ? [200, BOARD()]
+      : b ? [200, { ok: true, request: { id: Number(p.split('/')[3]), status: b.status } }] : [200, HOME];
+    if (holdNext.has(key)) { holdNext.delete(key); return new Promise(res => held.push({ key, release: () => res(answer()) })); }
+    return answer();
+  }, { owner: true });
+  return { ...a, hold: (k) => holdNext.add(k), release: (k) => { const i = held.findIndex(h => h.key === k); held.splice(i, 1)[0].release(); } };
+}
+
+test('Running low close while the board loads: the board drops it too, keeps its day and nudges', async () => {
+  const a = racePage();
+  await a.run('lowScreen()');
+  a.hold('POST');
+  const saving = a.run('lowStatus(2, "cancelled")');      // free-text request, also in the board's unscheduled list
+  await flush();
+  await a.run('dueScreen(1)');                             // Tomorrow board read before the cancel committed
+  a.run('nudge(0, 0, 1)');                                 // Honey 2 -> 3
+  assert.match(a.app(), /Paper bags/);
+  a.release('POST');
+  await saving;
+  assert.equal(a.run('DUE.unscheduled.some(x => x.id === 2)'), false);
+  assert.doesNotMatch(a.app(), /Paper bags/, 'board redrawn without it');
+  assert.match(a.app(), /Orders due tomorrow/);
+  assert.match(a.run('orderText(0)'), /- 3 x 2 x 6 Honey jar/, 'nudge kept');
+});
+
+test('board close while Running low loads: the list drops it too', async () => {
+  const a = racePage();
+  await a.run('dueScreen(0)');
+  a.hold('POST');
+  const saving = a.run('reqStatus(1, "received")');      // linked request merged on the board
+  await flush();
+  await a.run('lowScreen()');
+  assert.match(a.el('lowlist').innerHTML, /Oat milk/);
+  a.release('POST');
+  await saving;
+  assert.equal(a.run('LOW.requests.some(x => x.id === 1)'), false);
+  assert.doesNotMatch(a.el('lowlist').innerHTML, /Oat milk/, 'list redrawn without it');
+  assert.equal(a.run('SCREEN'), 'low');
+});
+
+test('a read issued before the close but answered after it cannot bring the item back (list and board)', async () => {
+  let a = racePage();
+  await a.run('lowScreen()');
+  a.hold('/order-requests');
+  const reload = a.run('lowScreen()');                    // GET issued, still open
+  await flush();
+  await a.run('lowStatus(2, "cancelled")');                // close confirmed meanwhile
+  a.release('/order-requests');                            // stale GET still lists request 2
+  await reload;
+  assert.equal(a.run('LOW.requests.some(x => x.id === 2)'), false);
+  assert.doesNotMatch(a.el('lowlist').innerHTML, /Paper bags/);
+
+  a = racePage();
+  await a.run('lowScreen()');
+  await a.run('lowStatus(2, "cancelled")');
+  await a.run('lowStatus(1, "received")');
+  await a.run('dueScreen(0)');                             // a board read after the closes still returns both
+  assert.equal(a.run('DUE.unscheduled.some(x => x.id === 2)'), false);
+  assert.equal(a.run('DUE.suppliers[0].lines.find(l => l.stock_item_id === 17).source'), 'suggested', 'merged line keeps the suggestion');
+  assert.doesNotMatch(a.run('orderText(0)'), /Paper bags|Oat milk \(qty to confirm\)/);
+});

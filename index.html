@@ -1096,6 +1096,7 @@ async function lowScreen(msg = "") {
   if (v !== VIEW) return;
   if (!r.ok || !Array.isArray(r.body.requests)) { document.getElementById("lowlist").innerHTML = loadErr(r, "the running-low list", "lowScreen()"); return; }
   LOW = r.body;
+  LOW.requests = (LOW.requests || []).filter(x => !CLOSED.has(x.id));
   drawLowList();
 }
 function drawLowList() {
@@ -1124,9 +1125,7 @@ async function lowStatus(id, status) {
       && ((r.ok && b.ok === true) || (r.status === 409 && b.code === "already_closed"));
     if (closed) {
       delete LOW_OPS[key];
-      LOW.requests = (LOW.requests || []).filter(x => x.id !== id);
-      if (SCREEN === "low") drawLowList();
-      return;
+      return markClosed(id, q.status);
     }
     if (r.status === 409) delete LOW_OPS[key];
     box = SCREEN === "low" && document.getElementById("lw" + id);
@@ -1142,8 +1141,8 @@ async function lowSearch() {
   const r = await api("/order-items/search?q=" + encodeURIComponent(q));
   if (seq !== LOW_SEQ || v !== VIEW || !document.getElementById("lowres")) return;
   if (!r.ok || !Array.isArray(r.body)) { box.innerHTML = `<div class="note err">Search isn't working right now. Try again.</div>`; return; }
-  LOW.results = r.body;
-  box.innerHTML = `<div class="grid">${r.body.map((x, i) => `<button class="big" style="text-align:left" onclick="lowPick(${i})"><b>${esc(x.name)}</b><br><span class="muted">${esc(x.department || "")}${x.supplier ? " · " + esc(x.supplier) : ""}</span>${x.open_request ? `<br><span class="pill warn">Already on the list</span>` : ""}</button>`).join("")}
+  LOW.results = r.body.map(x => x.open_request && CLOSED.has(x.open_request.id) ? { ...x, open_request: null } : x);
+  box.innerHTML = `<div class="grid">${LOW.results.map((x, i) => `<button class="big" style="text-align:left" onclick="lowPick(${i})"><b>${esc(x.name)}</b><br><span class="muted">${esc(x.department || "")}${x.supplier ? " · " + esc(x.supplier) : ""}</span>${x.open_request ? `<br><span class="pill warn">Already on the list</span>` : ""}</button>`).join("")}
     <button class="big" style="text-align:left" onclick="lowPick(-1)"><b>Not listed?</b><br><span class="muted">Add “${esc(q)}” as typed</span></button></div>`;
 }
 function lowPick(i) {
@@ -1200,6 +1199,7 @@ async function dueScreen(offset = 0, msg = "") {
   if (v !== VIEW) return;
   if (!r.ok || !Array.isArray(r.body.suppliers)) return $(`<h2>Orders due</h2>${loadErr(r, "today's orders", `dueScreen(${offset})`)}<button class="secondary" onclick="homeScreen()">Back</button>`);
   DUE = { ...r.body, offset };
+  for (const id of CLOSED) closeRequest(id, null, false);   // a read from before a confirmed close can't resurrect it
   drawDue(msg);
   startDueTick();
 }
@@ -1305,7 +1305,7 @@ async function reqStatus(id, status) {
       delete REQ_OPS[key];
       // cancelled and received are final, so a confirmed close applies to whatever board is loaded now (a Today/Tomorrow
       // reload may have read the request before this change committed); the selected day and other edits are kept
-      if (q.status === "cancelled" || q.status === "received") return closeRequest(id, q.status, SCREEN === "due");
+      if (q.status === "cancelled" || q.status === "received") return markClosed(id, q.status);
       if (model !== DUE) return;   // an open/on-order change: a newer load already has the server's state
       for (const s of DUE.suppliers) for (const l of s.lines) for (const x of l.requests || []) if (x.id === id) Object.assign(x, q);
       for (const x of DUE.unscheduled || []) if (x.id === id) Object.assign(x, q);
@@ -1319,6 +1319,17 @@ async function reqStatus(id, status) {
   });
 }
 
+// Requests confirmed cancelled or received in this session. Those states are final, so a confirmed close applies to every
+// view model (Running low list and the Orders due board), and any list or board loaded afterwards drops them, so a
+// read issued before the change committed can't bring the item back. Only the screen on show is redrawn; the board keeps
+// its day and quantity edits.
+const CLOSED = new Set();
+function markClosed(id, status) {
+  CLOSED.add(id);
+  LOW.requests = (LOW.requests || []).filter(x => x.id !== id);
+  closeRequest(id, status, SCREEN === "due");
+  if (SCREEN === "low") drawLowList();
+}
 // A cancelled or received request leaves the board: its staff-only line goes (with its quantity), a suggestion it was
 // merged with stays as a plain suggestion, and it drops off the "not ordering today" list. The board is redrawn (and its
 // countdown restarted) only while the user is still on it.
