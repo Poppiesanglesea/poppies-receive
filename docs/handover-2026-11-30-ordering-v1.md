@@ -1,7 +1,45 @@
 # Supplier ordering v1: handover, 30 Nov 2026
 
 Public repo: technical outcomes only. Supplier terms, prices and the schedule prefill stay in the restricted project record.
-Branch `ordering-v1-2026-12`, PR for Codex review. Nothing is applied, deployed or merged.
+
+## Live status (30 Nov 2026, from Codex's rollout receipts on PR #23)
+**Rolled out.** Josh approved apply, deploy and merge. Codex was the single operator, about 20:33–20:37 AEDT.
+This supersedes the "staged" wording further down: those sections record how the build was reviewed.
+
+The facts below are quoted from Codex's receipts on PR #23: [rollout receipt, 20:37 AEDT](https://github.com/Poppiesanglesea/poppies-receive/pull/23#issuecomment-7274470427) and [post-rollout verification, 20:43 AEDT](https://github.com/Poppiesanglesea/poppies-receive/pull/23#issuecomment-7274588238). They were not re-queried for this update.
+
+| Step | Status | Evidence (Codex) |
+|---|---|---|
+| Migration `ordering_v1_01` applied (from 03c0ce3) | Done | Preflight clean. After apply: `delivery_app_selfcheck()` ok, no anon/authenticated privilege violations, and the exact post-migration selfcheck backup matches |
+| Order-sheet snapshot | Done | Initial build 230 lines (metadata count = actual count, about 12 s). Cron `order-sheet-snapshot` `*/20 * * * *` active. **First scheduled run succeeded at 20:40 AEDT** (about 14 s), and metadata advanced |
+| Edge `delivery-app` v25 deployed | Done | ACTIVE, `verify_jwt=false` kept (auth is in the function). All 6 files match the manifest byte for byte. `/health` passed `check-edge.mjs --live` |
+| Live route smoke | 7/7 | Unauthenticated 401; staff list and search read; device key on the owner board 403; owner board and calendar read; malformed add 400 before any save. Temporary credentials removed |
+| PR #23 merged | Done | Expected-head guard; merge commit `eca82354377275fd67ac0220dffe90daa627bc55` |
+| GitHub Pages | Done | Serves `index.html` matching the reviewed commit (SHA-256 `09f659a4…f97e76f`). https://poppiesanglesea.github.io/poppies-receive/ |
+| Live staff add (Running low, Chrome) | **Verified** | A clearly labelled free-text smoke-test request was submitted through the live page |
+| Cancel of that test request | **Verified at database level only** | Cancelled through `order_request_set_status` (audit history kept); the live Running low list then showed empty |
+| Calendar fields | Empty | No calendar values entered; no order requests remain open |
+
+### Still unverified (needs Josh, or an owner-key device)
+1. **Owner screens in a live browser.** Owner UI interactions were not verified in this rollout. To check:
+   - "Orders due today": cards, countdown, Copy order, and the **On order / Cancel buttons**;
+   - the Today/Tomorrow toggle, including a cancelled request leaving the board;
+   - the "Supplier calendar" editor, including a save.
+
+   Codex's Chrome session had staff access only. Claude Code has no owner browser session either (this container can't reach the live site).
+2. **The physical iPad in Safari:**
+   - add a clearly labelled Running low item, then cancel it from the owner board;
+   - the camera barcode scanner (permission and scanning);
+   - Copy order (iOS clipboard permission, with the text-box fallback);
+   - the layout at iPad size in WebKit. The synthetic smoke test used Chromium only.
+3. **Calendar data.** Until order days are set, the board shows no supplier cards; staff requests still appear under "not ordering today".
+   - The prefill review list is kept in the restricted record: private repo `Poppiesanglesea/Poppie-s-build`, branch `claude/supplier-ordering-v1-wkixo4`, file `ordering/calendar-prefill-review-2026-11-30.md`. Its contents stay out of this public repo.
+   - Each entry needs Josh's review. Some cut-offs, for example one quoted in another time zone, are marked unresolved until the source wording is checked.
+
+No further apply, deploy or merge is needed for v1.
+
+### Original build record
+Built on branch `ordering-v1-2026-12` (PR #23) and reviewed by Codex. The sections below were written while it was staged.
 
 Ordering is suggest-only. Nothing in v1 places an order, emails a supplier, changes Square, stock, prices or invoices.
 
@@ -227,7 +265,7 @@ Evidence for rev 6 (local; not run against live):
   - It also covers auto-close (after, before, a negative delivery, a non-delivery movement, free text), idempotency, already-listed, status transitions, upsert validation, privileges and the selfcheck.
   - Inside the transaction, the order sheet is timed for real first, then replaced by a stub with the same columns so line merging is checked against known rows.
 
-## Rollout order (each step needs Josh's yes)
+## Rollout order (each step needs Josh's yes) — steps 1–4 done 30 Nov (see Live status)
 1. Codex reviews the PR.
 2. Apply `ordering_v1_01` as one transaction (about 10 s: it fills the snapshot once). Then run:
    - `select delivery_app_selfcheck();` (expect ok);

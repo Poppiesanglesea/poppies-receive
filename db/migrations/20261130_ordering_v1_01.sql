@@ -1,5 +1,6 @@
 -- ordering_v1_01 — supplier ordering calendar, staff "Running low" requests, owner "Due today" board. 30 Nov 2026.
--- STATUS: STAGED, NOT APPLIED. Needs Josh's yes. Handover: docs/handover-2026-11-30-ordering-v1.md.
+-- STATUS: APPLIED 30 Nov 2026 (~20:33-20:37 Melbourne, from reviewed commit 03c0ce3). Do not re-run (its guard refuses).
+-- Handover: docs/handover-2026-11-30-ordering-v1.md (Live status).
 -- Tests: db/tests/ordering_v1_rollback_test.sql (one query appended after this file; always raises, so it rolls back).
 --
 -- Suggest-only. Nothing here places an order, emails a supplier, changes Square, stock, prices or invoices.
