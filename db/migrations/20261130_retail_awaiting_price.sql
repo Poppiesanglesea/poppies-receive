@@ -1,4 +1,4 @@
--- Retail products waiting for a price (30 Nov 2026). STATUS: not applied.
+-- Retail products waiting for a price (30 Nov 2026). STATUS: APPLIED 30 Nov 2026 (~14:20 Melbourne).
 -- Josh's "Waiting for a price" screen (owner device) listed only products made by the new-stock set-up
 -- (v_new_stock_awaiting_price). Retail lines are now booked against products that have no price in Square (matched
 -- from invoices, adopted from Square, created at variable price), so this view lists every retail product
