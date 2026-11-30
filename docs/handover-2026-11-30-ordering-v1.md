@@ -38,6 +38,14 @@ The facts below are quoted from Codex's receipts on PR #23: [rollout receipt, 20
 
 No further apply, deploy or merge is needed for v1.
 
+### Follow-up staged 30 Nov (branch `delivery-detail-2026-12`; not applied or deployed)
+Josh decided on 30 Nov: the Running low list gets "Got it" and "Cancel", on his device only; delivery details hide costs from staff.
+- **Running low list.** On the owner device each request has **Got it** (received) and **Cancel**. These use the existing owner route, so no database or Edge change is needed for this part. Staff see no buttons, and the server refuses them anyway.
+- **Delivery details.** Tapping an invoice row under Recent deliveries opens its retail lines: as invoiced, qty and unit, status, and the booked product.
+  - Costs appear on the owner device only. The Edge rebuilds the reply from an allowlist of fields, so staff replies never carry cost fields or raw invoice data.
+  - This needs migration `20261130_delivery_invoice_lines` (read-only function) and Edge v26 (`recent.ts`).
+  - Rollout order: migration, then Edge, then merge the page.
+
 ### Original build record
 Built on branch `ordering-v1-2026-12` (PR #23) and reviewed by Codex. The sections below were written while it was staged.
 

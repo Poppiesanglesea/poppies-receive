@@ -38,6 +38,7 @@ import { createReceipt, reconcileReceipt, type Deps, type Receipt } from "./rece
 import { confirmTag, type RpcErr } from "./tags.ts";
 import { retailOwnerRoute, retailRoute } from "./retail.ts";
 import { orderOwnerRoute, orderRoute } from "./ordering.ts";
+import { recentLinesRoute } from "./recent.ts";
 
 // v23 (29 Nov 2026): "Match existing product" can pick a live Square product with no Supabase link yet:
 //   GET /retail-lines/:id/search?square=1 -> delivery_retail_search_all; POST .../existing with square_variation_id
@@ -47,9 +48,11 @@ import { orderOwnerRoute, orderRoute } from "./ordering.ts";
 // v25 (30 Nov 2026): supplier ordering v1 (ordering.ts; suggest-only, never orders, emails or changes Square). Staff:
 //   POST/GET /order-requests ("Running low"), GET /order-items/search. Owner: GET /owner/due-today[?date=],
 //   POST /owner/order-requests/:id/status, GET/POST /owner/supplier-schedules. Needs migration ordering_v1_01 first.
-export const BUILD = "delivery-app v25 2026-11-30 ordering-v1";
-// SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts and ordering.ts.
-export const SOURCE_SHA = { index: "d1c98eade9616c4d9dedab6760315f9d77c9f98779a13f869356576dc495b7c7", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445" };
+// v26 (30 Nov 2026): GET /recent-deliveries/:source_id (recent.ts) lists one invoice's retail lines for the Recent
+//   deliveries screen; costs only with the owner key (allowlisted reply). Needs migration delivery_invoice_lines first.
+export const BUILD = "delivery-app v26 2026-11-30 delivery-detail";
+// SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts and recent.ts.
+export const SOURCE_SHA = { index: "6ec357f8126eeb97bdf466408deca52c0cc0ba099a389ea52105a998abd512a0", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -274,6 +277,10 @@ Deno.serve(async (req) => {
         req.method, path, new URL(req.url), () => req.json(), staff, w.owner);
       if (out) return json(out.body, out.status);
     }
+    // ---- One invoice's lines (v26). Read-only; costs only for the owner key.
+    // deno-lint-ignore no-explicit-any
+    const rl = await recentLinesRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>, req.method, path, w.owner);
+    if (rl) return json(rl.body, rl.status);
     // ---- Recent retail deliveries (v13): last 14 days + older months folded; ?month=YYYY-MM opens one month
     if (req.method === "GET" && path === "/recent-deliveries") {
       const mo = new URL(req.url).searchParams.get("month");
