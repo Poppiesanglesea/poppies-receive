@@ -486,7 +486,7 @@ function deliveryScreen(sid, msg) {
    ${tags.length ? `<div class="card"><h3 style="margin-top:0">Change these shelf tags</h3><table><thead><tr><th>Product</th><th>Was</th><th>Now</th><th></th></tr></thead><tbody>
      ${tags.map(tagRows).join("")}
      </tbody></table></div>` : ""}
-   ${counts.length ? `<div class="card"><h3 style="margin-top:0">Count these boxes</h3><p class="muted" style="margin-top:-6px">The invoice doesn't say how many are in these. Count one box and pick what it is.</p>${counts.map(countRow).join("")}</div>` : ""}
+   ${counts.length ? `<div class="card"><h3 style="margin-top:0">Count these boxes</h3><p class="muted" style="margin-top:-6px">Pick what each one is. If the invoice gives the weight, it's filled in for you; otherwise count one box.</p>${counts.map(countRow).join("")}</div>` : ""}
    ${holds.length ? `<div class="card"><h3 style="margin-top:0">Leave these tags as they are</h3>${holds.map(holdRow).join("")}</div>` : ""}
    ${(c.boxes || []).length ? `<div class="card"><h3 style="margin-top:0">Boxes on this delivery</h3><p class="muted" style="margin-top:-6px">Only use this if a box wasn't the usual size. Things bought by the kg, each or bunch aren't listed.</p>${c.boxes.map(boxRow).join("")}</div>` : ""}
    <div class="row"><button class="primary" onclick="homeScreen()">Done for now</button><button class="secondary" onclick="refreshDelivery()">Refresh</button></div>`);
@@ -497,23 +497,47 @@ function countRow(t) {
   if (t.status === "done") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note ok">${esc(a.name || "Matched")}: ${esc(a.count)} per box. Counted by ${esc(t.done_by)}.</div></div>`;
   if (t.status === "escalated") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note">New product: ${esc(a.count)} ${esc(unitWord(String(a.note || "").replace(/^unit:\s*/, "") || "each", Number(a.count)))} per box, counted by ${esc(t.done_by)}. Josh will set it up. Don't put out a tag yet.</div></div>`;
   if (t.status === "closed") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note ok">Sorted already — nothing to do.</div></div>`;
-  const kg = String(i.description || "").match(/(\d+(?:\.\d+)?)\s*KG/i);
+  const kg = invoiceKg(i);
   const opts = (t.candidates || []).map(o => `<label style="display:block;padding:6px 0"><input type="radio" name="c${t.id}" value="${o.stock_item_id}" data-unit="${esc(o.count_unit)}" data-last="${o.last_count ?? ""}" style="width:auto" onchange="countUnit(${t.id})"> ${esc(o.name)}</label>`).join("");
   return `<div style="padding:10px 0;border-bottom:1px solid var(--line)" id="cr${t.id}">${head}
     <p style="margin:10px 0 4px">What is it?</p>${opts}
     <div id="cs${t.id}"></div>
     <label style="display:block;padding:6px 0"><input type="radio" name="c${t.id}" value="" data-unit="" style="width:auto" onchange="countUnit(${t.id})"> None of these — it's a new product</label>
     <div class="row" style="margin-top:4px"><input id="q${t.id}" placeholder="Not listed? Search our products" style="max-width:300px"><button class="secondary small" onclick="searchItems(${t.id})">Search</button></div>
-    <p style="margin:12px 0 4px">How many came in <b>one</b> box? <span id="u${t.id}" class="muted"></span>${kg ? ` <span class="muted">(invoice says ${esc(kg[1])} kg)</span>` : ""}</p>
-    <div class="row" style="margin-top:0"><input id="n${t.id}" inputmode="decimal" style="max-width:140px"><button class="primary" onclick="saveCount(${t.id})">Save count</button></div><div id="cm${t.id}"></div></div>`;
+    <p style="margin:12px 0 4px">How many came in <b>one</b> box? <span id="u${t.id}" class="muted"></span>${kg ? ` <span class="muted">(invoice says ${num(kg)} kg)</span>` : ""}</p>
+    <div class="row" style="margin-top:0"><input id="n${t.id}" inputmode="decimal" style="max-width:140px" oninput="this.dataset.auto=''"><button class="primary" onclick="saveCount(${t.id})">Save count</button></div><div id="cm${t.id}"></div></div>`;
+}
+// Weight of one invoice unit in kg, when the invoice states it: a per-kg line ("5 × Kg"),
+// or a weight printed in the line for a single sack/bag ("Onions BROWN 20 KG", "Turmeric 1KG", "500g").
+// Multipacks ("285g x 8", "Carton of 6") are not a weight per unit, so they return null.
+function invoiceKg(i) {
+  const unit = String(i.unit || "").toLowerCase().replace(/\*/g, "").trim(), d = String(i.description || "");
+  if (unit === "kg" || unit === "kgs") return 1;
+  if (/\d\s*[x×]\s*\d|[x×]\s*\d+\b|carton|ctn|case of|pack of|\(\d+\)\s*$/i.test(d)) return null;
+  const k = d.match(/(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilo)\b/i);
+  if (k) return Number(k[1]) || null;
+  const g = d.match(/(\d+(?:\.\d+)?)\s*(?:g|gm|gms|gram|grams)\b/i);
+  return g ? (Number(g[1]) / 1000) || null : null;
+}
+function countKgFill(id, isKg) {
+  // Weighed products: the invoice already gives the weight, so fill it in rather than ask staff to weigh it.
+  const t = DLV && DLV.cards.flatMap(c => c.tasks || []).find(x => x.id === id), kg = t ? invoiceKg(t.info || {}) : null, n = document.getElementById("n" + id);
+  if (!n) return null;
+  if (isKg && kg) { if (!n.value || n.dataset.auto) { n.value = String(kg); n.dataset.auto = "1"; } return kg; }
+  if (n.dataset.auto) { n.value = ""; n.dataset.auto = ""; }
+  return null;
 }
 function countUnit(id) {
   const r = document.querySelector(`input[name="c${id}"]:checked`), u = document.getElementById("u" + id);
   if (!u) return;
   if (r && !r.value) {
     // new product: staff say what they counted, so "4" can't be read as 4 mushrooms when it was 4 kg
-    u.innerHTML = `<select id="us${id}" style="font-size:16px;padding:6px;border-radius:8px"><option value="">counted in…</option><option value="kg">kg (weighed)</option><option value="each">items</option><option value="bunch">bunches</option></select>`;
-  } else u.textContent = r && r.dataset.unit ? "(" + unitWord(r.dataset.unit, 2) + ")" : "";
+    const kg = countKgFill(id, true);
+    u.innerHTML = `<select id="us${id}" style="font-size:16px;padding:6px;border-radius:8px" onchange="countKgFill(${id}, this.value === 'kg')"><option value="">counted in…</option><option value="kg"${kg ? " selected" : ""}>kg (weighed)</option><option value="each">items</option><option value="bunch">bunches</option></select>${kg ? " Filled in from the invoice." : ""}`;
+  } else {
+    const kg = countKgFill(id, !!(r && String(r.dataset.unit).toLowerCase() === "kg"));
+    u.textContent = kg ? "(kg — filled in from the invoice, no need to weigh it. Only change it if it's wrong.)" : r && r.dataset.unit ? "(" + unitWord(r.dataset.unit, 2) + ")" : "";
+  }
 }
 async function searchItems(id) {
   const q = document.getElementById("q" + id).value, box = document.getElementById("cs" + id);
