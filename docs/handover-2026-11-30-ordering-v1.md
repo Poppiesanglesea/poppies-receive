@@ -6,7 +6,7 @@ Public repo: technical outcomes only. Supplier terms, prices and the schedule pr
 **Rolled out.** Josh approved apply, deploy and merge. Codex was the single operator, about 20:33–20:37 AEDT.
 This supersedes the "staged" wording further down: those sections record how the build was reviewed.
 
-The facts below are quoted from Codex's receipts (PR #23 comments, 20:37 and 20:43 AEDT). They were not re-queried for this update.
+The facts below are quoted from Codex's receipts on PR #23: [rollout receipt, 20:37 AEDT](https://github.com/Poppiesanglesea/poppies-receive/pull/23#issuecomment-7274470427) and [post-rollout verification, 20:43 AEDT](https://github.com/Poppiesanglesea/poppies-receive/pull/23#issuecomment-7274588238). They were not re-queried for this update.
 
 | Step | Status | Evidence (Codex) |
 |---|---|---|
@@ -21,7 +21,7 @@ The facts below are quoted from Codex's receipts (PR #23 comments, 20:37 and 20:
 | Calendar fields | Empty | No calendar values entered; no order requests remain open |
 
 ### Still unverified (needs Josh, or an owner-key device)
-1. **Owner screens in a live browser.** Nobody has used the owner key on the live page yet. To check:
+1. **Owner screens in a live browser.** Owner UI interactions were not verified in this rollout. To check:
    - "Orders due today": cards, countdown, Copy order, and the **On order / Cancel buttons**;
    - the Today/Tomorrow toggle, including a cancelled request leaving the board;
    - the "Supplier calendar" editor, including a save.
