@@ -356,18 +356,21 @@ test('a late status reply never redraws a screen the user has left, but still up
   assert.equal(a.run('DUE.suppliers.find(s => s.supplier === "Supplier A").lines.some(l => l.name === "Paper bags")'), false, 'board data reconciled');
 });
 
-test('Today/Tomorrow while a change is pending: the old reply does not touch the newly loaded board', async () => {
+test('Today/Tomorrow while a cancel is pending: the confirmed close also applies to the newly loaded board', async () => {
   const a = deferredPage(reads);
   await a.run('dueScreen(0)');
   const saving = a.run('reqStatus(12, "cancelled")');
   await flush();
-  await a.run('dueScreen(1)');
-  const before = a.app();
+  await a.run('dueScreen(1)');                     // Tomorrow's board was read while request 12 was still open
+  const i = idxA(a);
+  a.run(`nudge(${i},0,1)`);                         // an unrelated edit on the new board
   a.pending[0].res([200, { ok: true, request: { id: 12, status: 'cancelled' } }]);
   await saving;
-  assert.equal(a.app(), before);
-  assert.match(a.app(), /Orders due tomorrow/);
-  assert.equal(a.run('DUE.suppliers.find(s => s.supplier === "Supplier A").lines.some(l => l.name === "Paper bags")'), true, 'new load untouched');
+  assert.match(a.app(), /Orders due tomorrow/, 'still on Tomorrow');
+  assert.doesNotMatch(a.app(), /Paper bags/);
+  await a.run(`copyOrder(${idxA(a)})`);
+  assert.doesNotMatch(a.copied(), /Paper bags/, 'a confirmed-closed request is never copyable');
+  assert.match(a.copied(), /- 3 x 2 x 6 Honey jar/, 'the unrelated nudge is kept');
 });
 
 test('calendar: Back (or Home) while a save is pending — the late reply updates the list but never redraws', async () => {

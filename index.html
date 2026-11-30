@@ -1249,8 +1249,10 @@ async function reqStatus(id, status) {
     const here = model === DUE && SCREEN === "due";
     if (saved) {
       delete REQ_OPS[key];
-      if (model !== DUE) return;   // the board was reloaded (e.g. Today/Tomorrow): that load has the server's state
-      if (q.status === "cancelled" || q.status === "received") return closeRequest(id, q.status, here);
+      // cancelled and received are final, so a confirmed close applies to whatever board is loaded now (a Today/Tomorrow
+      // reload may have read the request before this change committed); the selected day and other edits are kept
+      if (q.status === "cancelled" || q.status === "received") return closeRequest(id, q.status, SCREEN === "due");
+      if (model !== DUE) return;   // an open/on-order change: a newer load already has the server's state
       for (const s of DUE.suppliers) for (const l of s.lines) for (const x of l.requests || []) if (x.id === id) Object.assign(x, q);
       for (const x of DUE.unscheduled || []) if (x.id === id) Object.assign(x, q);
       box = here && document.getElementById("rq" + id);
@@ -1267,6 +1269,7 @@ async function reqStatus(id, status) {
 // merged with stays as a plain suggestion, and it drops off the "not ordering today" list. The board is redrawn (and its
 // countdown restarted) only while the user is still on it.
 function closeRequest(id, status, render = true) {
+  const had = DUE.suppliers.some(s => s.lines.some(l => (l.requests || []).some(x => x.id === id))) || (DUE.unscheduled || []).some(x => x.id === id);
   for (const s of DUE.suppliers) {
     s.lines = s.lines.filter((l, j) => {
       if (!(l.requests || []).some(x => x.id === id)) return true;
@@ -1279,7 +1282,7 @@ function closeRequest(id, status, render = true) {
     });
   }
   DUE.unscheduled = (DUE.unscheduled || []).filter(x => x.id !== id);
-  if (!render) return;
+  if (!render || !had) return;
   drawDue(status === "received" ? "That request was already received, so it's off the list." : "Request cancelled and taken off the list.");
   startDueTick();
 }

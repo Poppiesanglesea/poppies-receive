@@ -171,6 +171,13 @@ Evidence for rev 6 (local; not run against live):
 - Rollback and re-apply checks 17/17.
 - Browser smoke 10/10.
 
+## Rev 7, 30 Nov (Codex follow-up on 94b129a)
+- **A confirmed close applies to whatever board is loaded.** Cancelled and received never change again. So when a trusted cancelled or received reply arrives, the request is reconciled out of the board that is loaded now, even if a Today/Tomorrow reload read it before the change committed. The selected day and other edits are kept, and the board redraws only when it is showing and the request was on it.
+  - An open or on-order reply still leaves a newer load alone.
+  - The Today/Tomorrow test now expects the request removed while staying on Tomorrow, with an unrelated nudge kept. It fails on afb46e8.
+- Evidence (local): Node 193/193; browser smoke 10/10.
+  - Database unchanged since rev 6: SQL 114/114, concurrency 21/21, rollback 17/17.
+
 ## Decisions taken in the build
 - **Auto-close is a view-time rule, not a trigger or job.**
   - The rule: a request for a stock item is effectively `received` once `stock_ledger` has a `movement_type = 'delivery'`, `qty_base > 0` row for that item with `created_at > requested_at`.
