@@ -391,6 +391,32 @@ async function saveRetail() {
   } finally { f.pending = fields.disabled = button.disabled = false; }
 }
 
+// ---------- one invoice's lines (v26): read-only; costs come only with the owner key (the server leaves them out for staff)
+const LINE_STATUS = { booked: "Booked to stock", waiting: "Waiting to be matched", not_booked: "Not booked" };
+async function invoiceScreen(id) {
+  $(`<h2>Delivery</h2><div class="spinner"></div>`);
+  RETRY = () => invoiceScreen(id);
+  const v = VIEW, r = await api(`/recent-deliveries/${encodeURIComponent(id)}`);
+  if (v !== VIEW) return;   // left while loading
+  const back = `<div class="row"><button class="secondary" onclick="homeScreen()">Back to deliveries</button></div>`;
+  if (r.status === 404) return $(`<h2>Delivery</h2><p>This delivery has no retail lines to show.</p>${back}`);
+  if (!r.ok || !Array.isArray(r.body.lines)) return $(`<h2>Delivery</h2>${loadErr(r, "this delivery", `invoiceScreen(${ja(id)})`)}${back}`);
+  const b = r.body, cost = b.owner === true && "total_ex" in b;
+  const qty = l => l.qty == null ? "—" : `${num(l.qty)} ${esc(l.unit || "")}`;
+  const st = l => l.status === "booked"
+    ? `${LINE_STATUS.booked}${l.stock_name && l.stock_name !== l.description ? `<div class="muted">as ${esc(l.stock_name)}</div>` : ""}`
+    : l.status === "waiting" ? `<b style="color:var(--warn)">${LINE_STATUS.waiting}</b>` : `<span class="muted">${LINE_STATUS.not_booked}</span>`;
+  const waiting = b.lines.some(l => l.status === "waiting") && RETAIL.cards.some(c => c.source_id === id && c.open > 0);
+  $(`<h2>${esc(b.supplier || "Delivery")}${b.invoice_number ? " · #" + esc(b.invoice_number) : ""}</h2>
+    <p class="q">${esc(dday(b.invoice_date))} · ${b.lines.length} retail line${b.lines.length === 1 ? "" : "s"}${b.open_jobs ? ` · <b style="color:var(--warn)">${b.open_jobs} job${b.open_jobs === 1 ? "" : "s"} open</b>` : ""}</p>
+    <div class="card" style="padding:8px 12px"><table><thead><tr><th>Product (as invoiced)</th><th>Qty</th><th>Status</th>${cost ? "<th style=\"text-align:right\">Cost ex GST</th>" : ""}</tr></thead><tbody>
+    ${b.lines.map(l => `<tr style="border-top:1px solid var(--line)"><td>${esc(l.description || "")}${l.department ? `<div class="muted">${esc(l.department)}</div>` : ""}</td><td style="white-space:nowrap">${qty(l)}</td><td>${st(l)}</td>${cost ? `<td style="text-align:right;white-space:nowrap">${l.line_total_ex_gst != null ? money(l.line_total_ex_gst) : "—"}</td>` : ""}</tr>`).join("")}
+    ${cost && b.total_ex != null ? `<tr style="border-top:2px solid var(--line)"><td colspan="3"><b>Retail lines total</b></td><td style="text-align:right"><b>${money(b.total_ex)}</b></td></tr>` : ""}
+    </tbody></table></div>
+    ${waiting ? `<div class="row"><button class="primary" onclick="retailScreen(${ja(id)})">Review waiting lines</button></div>` : ""}${back}`);
+  SCREEN = "invoice";
+}
+
 // ---------- recent deliveries (all retail; last 14 days in full, older months folded)
 let RD = { dept: "All", recent: [], months: [], open: {}, photos: {}, err: false };
 const dayFmt = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
@@ -402,11 +428,12 @@ function rdRow(x) {
     ? `<span class="tag">photo</span> ${esc(p ? label(p) : "set-up")}`
     : `${x.invoice_number ? "#" + esc(x.invoice_number) + " · " : ""}${x.lines} line${x.lines === 1 ? "" : "s"}${x.booked != null && x.booked < x.lines ? ` · ${x.booked} booked` : ""}${x.waiting ? ` · <b style="color:var(--warn)">${x.waiting} waiting</b>` : ""}${x.open_jobs ? ` · <b style="color:var(--warn)">${x.open_jobs} job${x.open_jobs === 1 ? "" : "s"} open</b>` : ""}`;
   // Sent deliveries open their products; ones still being read or waiting for a check reopen so they can be finished.
-  const tap = x.kind !== "photo" || !p ? ""
+  const tap = x.kind === "invoice" ? ` onclick="invoiceScreen(${ja(x.id)})" style="cursor:pointer"`
+    : !p ? ""
     : p.status === "submitted" ? ` onclick="itemsScreen(${ja(x.id)})" style="cursor:pointer"`
     : p.status === "ready" || p.status === "reading" ? ` onclick="openReceipt(${ja(x.id)})" style="cursor:pointer"` : "";
   const waiting = x.kind === "invoice" && RETAIL.cards.some(c => c.source_id === x.id && c.open > 0);
-  const review = waiting ? ` <button class="secondary small" onclick="retailScreen(${ja(x.id)})">Review waiting lines</button>` : "";
+  const review = waiting ? ` <button class="secondary small" onclick="event.stopPropagation();retailScreen(${ja(x.id)})">Review waiting lines</button>` : "";
   return `<div${tap}><span>${esc(x.supplier || "Unknown supplier")} <span class="muted">· ${esc((x.depts || []).join(", "))}</span></span><span class="muted" style="text-align:right">${what} · ${dayFmt(x.date)}${review}</span></div>`;
 }
 function drawRecent() {
@@ -1063,6 +1090,7 @@ async function lowScreen(msg = "") {
     <div id="lowres" style="margin-top:12px"></div>
     <h3 style="margin-top:24px">On the list</h3><div id="lowlist"><span class="muted">Loading…</span></div>
     <div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+  SCREEN = "low";
   RETRY = () => lowScreen();
   const v = VIEW, r = await api("/order-requests");
   if (v !== VIEW) return;
@@ -1076,8 +1104,34 @@ function drawLowList() {
   for (const q of LOW.requests || []) (groups[q.supplier || "Supplier not known yet"] ||= []).push(q);
   const names = Object.keys(groups).sort((a, b) => a.localeCompare(b));
   box.innerHTML = names.length ? names.map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
-    `<div><span>${esc(q.name)}${q.status === "on_order" ? ' <span class="pill">on order</span>' : ""}</span><span class="muted" style="text-align:right">${reqWho(q)}</span></div>`).join("")}</div></div>`).join("")
+    `<div><span>${esc(q.name)}${q.status === "on_order" ? ' <span class="pill">on order</span>' : ""}</span><span class="muted" style="text-align:right">${reqWho(q)}${LOW.owner === true ? ` <span id="lw${Number(q.id)}"><button class="secondary small" onclick="lowStatus(${Number(q.id)},'received')">Got it</button> <button class="secondary small" onclick="lowStatus(${Number(q.id)},'cancelled')">Cancel</button></span>` : ""}</span></div>`).join("")}</div></div>`).join("")
     : `<p class="muted">Nothing on the list.</p>`;
+}
+// Josh's device only (owner key; the server refuses anyone else): "Got it" marks a request received, "Cancel" cancels it.
+// Same rules as the board: the same op_id is re-sent after an uncertain reply; only a reply naming this request with a
+// closed status is trusted (any other 409, e.g. op_conflict, is an error and the item stays); a closed request leaves the
+// current list even if it was reloaded meanwhile, and the list is redrawn only while it is on screen.
+const LOW_OPS = {};
+async function lowStatus(id, status) {
+  const key = id + ":" + status;
+  return once("low" + key, async () => {
+    LOW_OPS[key] ||= newOp();
+    let box = document.getElementById("lw" + id);
+    if (box) box.innerHTML = '<span class="muted">Saving…</span>';
+    const r = await api(`/owner/order-requests/${id}/status`, { method: "POST", body: JSON.stringify({ op_id: LOW_OPS[key], status }) });
+    const b = r.body || {}, q = b.request;
+    const closed = !!q && q.id === id && (q.status === "received" || q.status === "cancelled")
+      && ((r.ok && b.ok === true) || (r.status === 409 && b.code === "already_closed"));
+    if (closed) {
+      delete LOW_OPS[key];
+      LOW.requests = (LOW.requests || []).filter(x => x.id !== id);
+      if (SCREEN === "low") drawLowList();
+      return;
+    }
+    if (r.status === 409) delete LOW_OPS[key];
+    box = SCREEN === "low" && document.getElementById("lw" + id);
+    if (box) box.innerHTML = `<span class="note err" style="display:inline-block;margin:0">${esc(b.error || "Couldn't save.")}</span> <button class="secondary small" onclick="lowStatus(${id},'${status}')">Try again</button>`;
+  });
 }
 async function lowSearch() {
   const q = ((document.getElementById("lowq") || {}).value || "").trim(), box = document.getElementById("lowres");
