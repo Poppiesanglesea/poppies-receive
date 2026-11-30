@@ -311,3 +311,80 @@ test('suppliers due but no stock snapshot yet: a visible warning, not an empty-l
   await none.run('dueScreen(0)');
   assert.doesNotMatch(none.app(), /aren't available yet/);
 });
+
+// ---------- Codex hardening pass 2 (30 Nov)
+test('a refused change (409 op_conflict) is an error: the item stays and nothing is reported as saved', async () => {
+  const a = boardPage(() => [409, { ok: false, code: 'op_conflict', error: 'This change was already sent for a different request.' }]);
+  await a.run('dueScreen(0)');
+  await a.run('reqStatus(12, "cancelled")');
+  assert.match(a.el('rq12').innerHTML, /already sent for a different request/);
+  assert.match(a.app(), /Paper bags/);
+  assert.doesNotMatch(a.app(), /taken off the list/);
+  const i = idxA(a);
+  await a.run(`copyOrder(${i})`);
+  assert.match(a.copied(), /Paper bags/);
+  // a 200 that does not name this request with a real status is not trusted either
+  const b = boardPage(() => [200, { ok: true, request: { id: 999, status: 'cancelled' } }]);
+  await b.run('dueScreen(0)');
+  await b.run('reqStatus(12, "cancelled")');
+  assert.match(b.app(), /Paper bags/);
+});
+
+// a page whose writes wait until the test releases them
+function deferredPage(reads) {
+  const pending = [];
+  const a = page(async (p, b) => b ? new Promise(res => pending.push({ p, b, res })) : reads(p), { owner: true });
+  return { ...a, pending };
+}
+const CAL_ROWS = [{ supplier: 'Supplier B', orphan: false, missing: ['order_days'] }];
+const reads = (p) => p.startsWith('/owner/supplier-schedules') ? [200, structuredClone(CAL_ROWS)]
+  : p.startsWith('/owner/due-today') ? [200, DUE2()]
+  : [200, { owner: true, items: [], cards: [], recent: [], months: [], staff: [] }];   // home screen reads
+
+test('a late status reply never redraws a screen the user has left, but still updates the board data', async () => {
+  const a = deferredPage(reads);
+  await a.run('dueScreen(0)');
+  const saving = a.run('reqStatus(12, "cancelled")');
+  await flush();
+  await a.run('calScreen()'); a.run('calEdit(0)');
+  a.el('cal-tgt').value = 'typed but not saved';
+  const before = a.app();
+  a.pending[0].res([200, { ok: true, request: { id: 12, status: 'cancelled' } }]);
+  await saving;
+  assert.equal(a.app(), before, 'the calendar editor is still showing');
+  assert.equal(a.run('SCREEN'), 'cal-edit');
+  assert.equal(a.run('DUE.suppliers.find(s => s.supplier === "Supplier A").lines.some(l => l.name === "Paper bags")'), false, 'board data reconciled');
+});
+
+test('Today/Tomorrow while a change is pending: the old reply does not touch the newly loaded board', async () => {
+  const a = deferredPage(reads);
+  await a.run('dueScreen(0)');
+  const saving = a.run('reqStatus(12, "cancelled")');
+  await flush();
+  await a.run('dueScreen(1)');
+  const before = a.app();
+  a.pending[0].res([200, { ok: true, request: { id: 12, status: 'cancelled' } }]);
+  await saving;
+  assert.equal(a.app(), before);
+  assert.match(a.app(), /Orders due tomorrow/);
+  assert.equal(a.run('DUE.suppliers.find(s => s.supplier === "Supplier A").lines.some(l => l.name === "Paper bags")'), true, 'new load untouched');
+});
+
+test('calendar: Back (or Home) while a save is pending — the late reply updates the list but never redraws', async () => {
+  for (const leave of ['drawCal()', 'homeScreen()']) {
+    const a = deferredPage(reads);
+    await a.run('calScreen()'); a.run('calEdit(0)');
+    a.run('calToggle("order_days","Mon")');
+    for (const id of ['cal-cut', 'cal-ch', 'cal-tgt', 'cal-so', 'cal-son']) a.el(id).value = '';
+    const saving = a.run('calSave()');
+    await flush();
+    await a.run(leave);
+    await flush();
+    const before = a.app();
+    a.pending[0].res([200, { ok: true, schedule: { ...CAL_ROWS[0], order_days: ['Mon'], missing: [] } }]);
+    await saving;
+    assert.equal(a.app(), before, leave);
+    assert.doesNotMatch(a.app(), /Saved Supplier B/);
+    assert.deepEqual(a.run('JSON.parse(JSON.stringify(CAL.rows[0].order_days))'), ['Mon'], 'list data updated');
+  }
+});

@@ -331,6 +331,9 @@ begin
   if p_status is null or p_status not in ('open', 'on_order', 'received', 'cancelled') then
     return jsonb_build_object('http', 400, 'body', jsonb_build_object('ok', false, 'code', 'invalid', 'error', 'Unknown status.'));
   end if;
+  -- one call per op_id at a time (lock order: op_id, then the request row below; both held to commit), so a retry
+  -- racing its original replays, and a reuse for another request or status is op_conflict, never a key error
+  perform pg_advisory_xact_lock(hashtext('order_status_op:' || p_op_id::text));
   select * into o from order_request_ops where op_id = p_op_id;
   if found then
     if o.request_id = p_id and o.status = p_status then return jsonb_set(o.result, '{body,replayed}', 'true'); end if;

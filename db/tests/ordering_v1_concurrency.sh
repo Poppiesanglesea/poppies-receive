@@ -62,4 +62,18 @@ grep -q '"op_conflict"' <<<"$R" && ok "F: second call is op_conflict" || bad "F:
 [ "$(q "select count(*) from order_requests where stock_item_id = $IB")" = 0 ] && ok "F: no request made for the second item" || bad "F: request made"
 R=$(q "$(add "$IA" "$OY" 'Local B')")
 grep -q '"replayed": true' <<<"$R" && grep -q '"already_listed": true' <<<"$R" && ok "F: first call's retry replays already-listed" || bad "F: retry $R"
+# G. the same status change sent twice at once: no SQL error, the retry replays, one op row (Codex, 30 Nov)
+st() { echo "select order_request_set_status($1, '$2', '$3'::uuid, 'Josh')"; }
+I=$(item G); RQ=$(q "select (order_request_add(jsonb_build_object('stock_item_id', $I), gen_random_uuid(), 'Local A')->'body'->'request'->>'id')")
+OS=$(q "select gen_random_uuid()")
+R=$(race "$(st "$RQ" on_order "$OS")" "$(st "$RQ" on_order "$OS")" 2>&1)
+grep -q '"replayed": true' <<<"$R" && ! grep -q 'ERROR:' <<<"$R" && ok "G: identical retry replays, no SQL error" || bad "G: reply $R"
+[ "$(q "select count(*) from order_request_ops where op_id = '$OS'")" = 1 ] && ok "G: one op row" || bad "G: op rows"
+
+# H. the same status op_id reused for another request at once: op_conflict, no SQL error, the other request untouched
+I2=$(item H); RQ2=$(q "select (order_request_add(jsonb_build_object('stock_item_id', $I2), gen_random_uuid(), 'Local A')->'body'->'request'->>'id')")
+OH=$(q "select gen_random_uuid()")
+R=$(race "$(st "$RQ" cancelled "$OH")" "$(st "$RQ2" cancelled "$OH")" 2>&1)
+grep -q '"op_conflict"' <<<"$R" && ! grep -q 'ERROR:' <<<"$R" && ok "H: conflicting reuse is op_conflict, no SQL error" || bad "H: reply $R"
+[ "$(q "select status from order_requests where id = $RQ2")" = open ] && ok "H: other request unchanged" || bad "H: other request changed"
 exit $fail

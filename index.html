@@ -78,7 +78,10 @@ let S = { dept: "Garden", supplier: null, photos: [], receipt: null };
 let DRAFT = null;
 const newOp = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => (Math.random() * 16 | 0).toString(16)));
 let VIEW = 0; // bumped on every screen render; async work started on an older screen must not write into a newer one
-const $ = (h) => { VIEW++; RETRY = null; clearBusy(); document.getElementById("app").innerHTML = h; window.scrollTo(0,0); };
+// SCREEN names the screen now showing ("due", "cal-edit"), set by that screen after rendering; any render resets it.
+// A late reply checks it, so it never redraws a screen the user has since left.
+let SCREEN = null;
+const $ = (h) => { VIEW++; SCREEN = null; RETRY = null; clearBusy(); document.getElementById("app").innerHTML = h; window.scrollTo(0,0); };
 // JS string literal for use inside a double-quoted onclick="..." (JSON for JS, then HTML-escaped for the attribute)
 const ja = (v) => esc(JSON.stringify(String(v ?? "")));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1211,6 +1214,7 @@ function drawDue(msg = "") {
     ${Object.keys(groups).length ? `<h3>Running low — suppliers not ordering ${t ? "tomorrow" : "today"}</h3>${Object.keys(groups).sort().map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
       `<div><span>${esc(q.name)}</span><span class="muted" style="text-align:right">${reqWho(q)} ${reqButtons(q)}</span></div>`).join("")}</div></div>`).join("")}` : ""}
     <div class="row"><button class="secondary" onclick="calScreen()">Supplier calendar</button><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+  SCREEN = "due";
 }
 function orderText(i) {
   const s = DUE.suppliers[i], out = [];
@@ -1233,25 +1237,36 @@ async function reqStatus(id, status) {
   const key = id + ":" + status;
   return once("req" + key, async () => {
     REQ_OPS[key] ||= newOp();   // same op on a retry after an uncertain reply
-    const box = document.getElementById("rq" + id);
+    const model = DUE;          // the board data this change was made from
+    let box = document.getElementById("rq" + id);
     if (box) box.innerHTML = '<span class="muted">Saving…</span>';
     const r = await api(`/owner/order-requests/${id}/status`, { method: "POST", body: JSON.stringify({ op_id: REQ_OPS[key], status }) });
-    if (r.ok || r.status === 409) {
+    const b = r.body || {}, q = b.request;
+    // Trust only a reply that names this request with a real status: a success, or "already closed" (cancelled or
+    // received). Any other 409 (e.g. op_conflict) was refused: the item stays and the error shows.
+    const saved = !!q && q.id === id && ["open", "on_order", "received", "cancelled"].includes(q.status)
+      && ((r.ok && b.ok === true) || (r.status === 409 && b.code === "already_closed" && (q.status === "received" || q.status === "cancelled")));
+    const here = model === DUE && SCREEN === "due";
+    if (saved) {
       delete REQ_OPS[key];
-      const q = r.body.request || {}, now = q.status || status;
-      if (now === "cancelled" || now === "received") return closeRequest(id, now);
+      if (model !== DUE) return;   // the board was reloaded (e.g. Today/Tomorrow): that load has the server's state
+      if (q.status === "cancelled" || q.status === "received") return closeRequest(id, q.status, here);
       for (const s of DUE.suppliers) for (const l of s.lines) for (const x of l.requests || []) if (x.id === id) Object.assign(x, q);
       for (const x of DUE.unscheduled || []) if (x.id === id) Object.assign(x, q);
-      if (box) box.innerHTML = q.status === "on_order" ? '<span class="pill">on order</span>' : `<span class="pill${q.status === "cancelled" ? " bad" : ""}">${esc((q.status || status).replace("_", " "))}</span>`;
+      box = here && document.getElementById("rq" + id);
+      if (box) box.innerHTML = q.status === "on_order" ? '<span class="pill">on order</span>' : `<span class="pill">${esc(q.status.replace("_", " "))}</span>`;
       return;
     }
-    if (box) box.innerHTML = `<span class="note err" style="display:inline-block;margin:0">${esc(r.body.error || "Couldn't save.")}</span> <button class="secondary small" onclick="reqStatus(${id},'${status}')">Try again</button>`;
+    if (r.status === 409) delete REQ_OPS[key];   // refused for this op: a further try is a new change
+    box = here && document.getElementById("rq" + id);
+    if (box) box.innerHTML = `<span class="note err" style="display:inline-block;margin:0">${esc(b.error || "Couldn't save.")}</span> <button class="secondary small" onclick="reqStatus(${id},'${status}')">Try again</button>`;
   });
 }
 
 // A cancelled or received request leaves the board: its staff-only line goes (with its quantity), a suggestion it was
-// merged with stays as a plain suggestion, and it drops off the "not ordering today" list. Then the board is redrawn.
-function closeRequest(id, status) {
+// merged with stays as a plain suggestion, and it drops off the "not ordering today" list. The board is redrawn (and its
+// countdown restarted) only while the user is still on it.
+function closeRequest(id, status, render = true) {
   for (const s of DUE.suppliers) {
     s.lines = s.lines.filter((l, j) => {
       if (!(l.requests || []).some(x => x.id === id)) return true;
@@ -1264,6 +1279,7 @@ function closeRequest(id, status) {
     });
   }
   DUE.unscheduled = (DUE.unscheduled || []).filter(x => x.id !== id);
+  if (!render) return;
   drawDue(status === "received" ? "That request was already received, so it's off the list." : "Request cancelled and taken off the list.");
   startDueTick();
 }
@@ -1293,6 +1309,7 @@ async function calScreen(msg = "") {
   drawCal(msg);
 }
 function drawCal(msg = "") {
+  CALF = null;   // leaving the editor (Back or after a save): a late reply to its save must not reopen or redraw it
   const rows = CAL.rows.filter(x => !CAL.missingOnly || (x.missing || []).length);
   const done = CAL.rows.filter(x => !x.orphan && !(x.missing || []).length).length, total = CAL.rows.filter(x => !x.orphan).length;
   const cell = (x, f, v) => `<td class="${(x.missing || []).includes(f) ? "miss" : ""}">${v || '<span class="muted">—</span>'}</td>`;
@@ -1320,6 +1337,7 @@ function calEdit(i) {
     <p><label>Standing order note <input id="cal-son" maxlength="300" value="${esc(x.standing_order_note || "")}"></label></p>
     <p><label><input id="cal-conf" type="checkbox" style="width:auto"${x.schedule_confirmed_on ? " checked" : ""}> I've confirmed these with the supplier${x.schedule_confirmed_on ? ` (${esc(dday(x.schedule_confirmed_on))})` : ""}</label></p>
     <p id="cal-msg" role="status"></p><div class="row"><button id="cal-save" class="primary" onclick="calSave()">Save</button><button class="secondary" onclick="drawCal()">Back</button></div>`);
+  SCREEN = "cal-edit";
 }
 function calToggle(f, d) {
   if (!CALF) return;
@@ -1339,12 +1357,15 @@ async function calSave() {
     standing_order_note: val("cal-son") || null, schedule_confirmed_on: conf ? (x.schedule_confirmed_on || melDate(0)) : null };
   const msg = document.getElementById("cal-msg"), btn = document.getElementById("cal-save");
   f.pending = true; btn.disabled = true; msg.textContent = "Saving…";
+  const rows = CAL.rows;
   try {
     const r = await api("/owner/supplier-schedules", { method: "POST", body: JSON.stringify(body) });
-    if (CALF !== f) return;
-    if (r.ok && r.body.ok && r.body.schedule) { CAL.rows[f.i] = r.body.schedule; CALF = null; return drawCal(`Saved ${f.supplier}.`); }
+    const ok = r.ok && r.body.ok === true && r.body.schedule && r.body.schedule.supplier === f.supplier;
+    if (ok && rows === CAL.rows) rows[f.i] = r.body.schedule;     // keep the list current even if the user moved on
+    if (CALF !== f || SCREEN !== "cal-edit") return;               // left the editor: never redraw over another screen
+    if (ok) return drawCal(`Saved ${f.supplier}.`);
     msg.innerHTML = `<span class="note err" style="display:block">${esc(r.body.error || "Couldn't save. Try again.")}</span>`;
-  } finally { f.pending = false; if (btn) btn.disabled = false; }
+  } finally { f.pending = false; if (CALF === f && btn) btn.disabled = false; }
 }
 
 document.addEventListener("click", idle); document.addEventListener("input", idle);

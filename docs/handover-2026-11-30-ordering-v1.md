@@ -126,6 +126,26 @@ Evidence for rev 4 (local, disposable PostgreSQL 16; not run against live):
 - Concurrency 17/17.
 - Rollback and re-apply checks 17/17.
 
+## Rev 5, 30 Nov (Codex findings on 8002121; local verification only)
+1. **Status changes are serialised by op_id.** `order_request_set_status` takes an op_id-scoped lock before its replay lookup, then the row lock (the same order every time).
+   - Before this, an identical retry racing its original raised a duplicate-key SQL error (shown as "uncertain"), and so did a conflicting reuse.
+   - Now the retry replays, and a reuse for another request is `op_conflict`.
+   - Concurrency cases G and H fail on 8002121.
+2. **The board only believes a real answer.** A status reply is applied only when it names this request with a real status and is either a success or `already_closed` (cancelled or received).
+   - Any other 409, for example `op_conflict`, shows as an error and the item stays.
+   - The page no longer infers the saved state from the status it asked for.
+3. **Late replies never redraw a screen the user has left.** `SCREEN` records which screen is showing, and any render resets it.
+   - A late status reply still updates the board data it was made from, but redraws only if that board is still showing.
+   - After Today/Tomorrow, the new load is left untouched.
+   - Leaving the calendar editor (Back now clears `CALF`, or Home) means a late save updates the list but never redraws.
+   - The 4 page tests fail on 8002121.
+
+Evidence for rev 5 (local, disposable PostgreSQL 16; not run against live):
+- Node 193/193; check-edge ok.
+- SQL 113/113.
+- Concurrency 21/21.
+- Rollback and re-apply checks 17/17.
+
 ## Decisions taken in the build
 - **Auto-close is a view-time rule, not a trigger or job.**
   - The rule: a request for a stock item is effectively `received` once `stock_ledger` has a `movement_type = 'delivery'`, `qty_base > 0` row for that item with `created_at > requested_at`.
