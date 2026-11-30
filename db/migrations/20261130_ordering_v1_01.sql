@@ -17,10 +17,14 @@
 --    order_request_set_status (owner), order_item_search, order_due_today, order_schedule_list (owner),
 --    order_schedule_upsert (owner); helpers order_staff_ok, order_supplier_name, order_item_supplier,
 --    order_request_json, order_weekday.
+--  * Order-sheet snapshot: v_supplier_order_sheet takes 7-11 s to read (live, 30 Nov), longer than the API's 8 s
+--    statement timeout. order_sheet_refresh() copies the lines the board needs (needs_order, or held with a reason
+--    other than "above reorder point") into order_sheet_snapshot; pg_cron job 'order-sheet-snapshot' runs it every
+--    20 minutes with its own statement timeout. order_due_today reads the snapshot and reports when it was built.
 --  * delivery_app_selfcheck: now also checks order_% functions and that anon cannot read the new tables/view
 --    (anchored, asserted patch; backup label 'pre-ordering-v1-2026-11-30').
--- Mutations on apply: nine new empty columns, two new empty tables, one view, functions, one function replacement,
--- one function_backup row. No data written to supplier_schedules or any other existing table.
+-- Mutations on apply: nine new empty columns, three new tables (two empty; the snapshot is filled once from the order
+-- sheet), one view, functions, one function replacement, one function_backup row, one pg_cron job. No data written to supplier_schedules or any other existing table.
 -- Rollback: db/rollback/20261130_ordering_v1_01_rollback.sql
 
 -- re-run guard: a second run would overwrite the selfcheck rollback point with this migration's own definition.
@@ -36,6 +40,10 @@ do $rerun$ begin
   if to_regclass('public.supplier_schedules') is null or to_regclass('public.v_supplier_order_sheet') is null
      or to_regclass('public.supplier_product_map') is null or to_regclass('public.stock_ledger') is null then
     raise exception 'ordering_v1_01 refused: a table or view it reads is missing';
+  end if;
+  if to_regclass('cron.job') is null then raise exception 'ordering_v1_01 refused: pg_cron is not installed'; end if;
+  if exists (select 1 from cron.job where jobname = 'order-sheet-snapshot') then
+    raise exception 'ordering_v1_01 refused: cron job order-sheet-snapshot already exists';
   end if;
   if to_regprocedure('public.delivery_app_selfcheck()') is null or to_regprocedure('public.canonical_supplier(text)') is null then
     raise exception 'ordering_v1_01 refused: delivery_app_selfcheck or canonical_supplier is missing';
@@ -120,6 +128,17 @@ select r.id, r.stock_item_id, r.free_text, r.supplier, r.supplier_source, r.depa
                         and l.movement_type = 'delivery' and l.qty_base > 0 and l.created_at > r.requested_at) d on true;
 revoke all on public.v_order_requests from public, anon, authenticated;
 grant select on public.v_order_requests to service_role;
+
+-- 3b. order-sheet snapshot (the board reads this; see header)
+create table public.order_sheet_snapshot (
+  stock_item_id bigint, name text, supplier text, sname text, count_unit text, on_hand numeric, needs_order boolean,
+  order_packs numeric, pack_label text, pack_size numeric, line_value numeric, order_hold_reason text, planning_basis text,
+  last_delivery date);
+create index order_sheet_snapshot_sname_idx on public.order_sheet_snapshot (sname);
+create table public.order_sheet_snapshot_meta (id smallint primary key check (id = 1), built_at timestamptz not null, lines integer not null, ms integer not null);
+alter table public.order_sheet_snapshot enable row level security;
+alter table public.order_sheet_snapshot_meta enable row level security;
+revoke all on public.order_sheet_snapshot, public.order_sheet_snapshot_meta from public, anon, authenticated;
 
 -- 4. helpers
 create or replace function public.order_weekday(p_date date) returns text
@@ -311,16 +330,42 @@ begin
   return v_res;
 end $$;
 
+-- 8b. rebuild the snapshot from v_supplier_order_sheet (pg_cron; also run once below). Replaces all rows in one
+-- transaction, so readers see the old or the new snapshot, never half.
+create or replace function public.order_sheet_refresh() returns jsonb
+language plpgsql security definer set search_path to 'public' as $$
+declare t0 timestamptz := clock_timestamp(); n int;
+begin
+  perform pg_advisory_xact_lock(hashtext('order_sheet_refresh'));
+  delete from order_sheet_snapshot;
+  with o as materialized (
+    select o.stock_item_id, o.name, o.supplier, o.count_unit, o.on_hand, o.needs_order, o.order_packs, o.pack_label,
+           o.pack_size, o.line_value, o.order_hold_reason, o.planning_basis, o.last_delivery
+      from v_supplier_order_sheet o
+     where o.supplier is not null
+       and (o.needs_order or (o.order_hold_reason is not null and o.order_hold_reason <> 'above reorder point'))),
+  sn as (select distinct o.supplier, order_supplier_name(o.supplier) as n from o)
+  insert into order_sheet_snapshot
+  select o.stock_item_id, o.name, o.supplier, sn.n, o.count_unit, o.on_hand, o.needs_order, o.order_packs, o.pack_label,
+         o.pack_size, o.line_value, o.order_hold_reason, o.planning_basis, o.last_delivery
+    from o join sn on sn.supplier = o.supplier;
+  get diagnostics n = row_count;
+  insert into order_sheet_snapshot_meta (id, built_at, lines, ms)
+  values (1, now(), n, (extract(epoch from clock_timestamp() - t0) * 1000)::int)
+  on conflict (id) do update set built_at = excluded.built_at, lines = excluded.lines, ms = excluded.ms;
+  return jsonb_build_object('ok', true, 'lines', n, 'ms', (extract(epoch from clock_timestamp() - t0) * 1000)::int);
+end $$;
+
 -- 9. owner: suppliers due to order on p_date (Melbourne weekday in order_days). One row per supplier, soonest cut-off
--- first (no cut-off last). lines = order-sheet suggestions (needs_order, or held with a reason other than "above reorder
--- point") merged with open staff requests for that supplier; each line has source 'suggested', 'staff' or 'both'.
+-- first (no cut-off last). lines = order-sheet suggestions from the snapshot (needs_order, or held with a reason other
+-- than "above reorder point"; sheet_built_at says when it was built) merged with open staff requests for that supplier; each line has source 'suggested', 'staff' or 'both'.
 -- Quantities are suggestions only. p_now is for tests; the app leaves it as now().
 create or replace function public.order_due_today(p_date date default null, p_now timestamptz default now())
 returns table (supplier text, schedule_key text, weekday text, order_days text[], cutoff_local time, cutoff_at timestamptz,
                minutes_to_cutoff integer, cutoff_passed boolean, order_channel text, order_target text,
                min_order_value numeric, min_order_confirmed boolean, free_delivery_over numeric, delivery_fee numeric,
                standing_order boolean, standing_order_note text, delivery_days text[], departments text[], lead_days numeric,
-               schedule_confirmed_on date, basket_estimate numeric, basket_lines integer, lines jsonb)
+               schedule_confirmed_on date, basket_estimate numeric, basket_lines integer, sheet_built_at timestamptz, lines jsonb)
 language sql stable security definer set search_path to 'public' as $$
   with d as (select coalesce(p_date, (p_now at time zone 'Australia/Melbourne')::date) as day),
   due as (
@@ -330,11 +375,7 @@ language sql stable security definer set search_path to 'public' as $$
       cross join lateral (select order_supplier_name(coalesce(sc.supplier_label, sc.supplier_key)) as name) sn
      where sc.order_days @> array[order_weekday(d.day)]
      order by sn.name, sc.supplier_key),
-  sheet as materialized (
-    select o.*, order_supplier_name(o.supplier) as sname from v_supplier_order_sheet o
-     where o.supplier is not null
-       and order_supplier_name(o.supplier) in (select name from due)
-       and (o.needs_order or (o.order_hold_reason is not null and o.order_hold_reason <> 'above reorder point'))),
+  sheet as (select o.* from order_sheet_snapshot o where o.sname in (select name from due)),
   req as (
     select r.*, coalesce(si.name, r.free_text) as item_name from v_order_requests r
       left join stock_items si on si.id = r.stock_item_id
@@ -367,6 +408,7 @@ language sql stable security definer set search_path to 'public' as $$
          due.schedule_confirmed_on,
          (select sum(l.value) from lines l where l.supplier = due.name and l.need and l.value is not null),
          (select count(*)::int from lines l where l.supplier = due.name and l.need and l.value is not null),
+         (select m.built_at from order_sheet_snapshot_meta m where m.id = 1),
          coalesce((select jsonb_agg(l.line order by l.ord, (l.line->>'source') = 'both' desc, l.need desc, l.sort_name)
                      from lines l where l.supplier = due.name), '[]'::jsonb)
     from due
@@ -492,7 +534,7 @@ begin
   if d = o then raise exception 'delivery_app_selfcheck patch 1 (order_ functions) did not apply'; end if;
   o := d;
   d := replace(d, $a$'invoice_lines','stock_ledger','ingest_unmatched')$a$,
-                  $a$'invoice_lines','stock_ledger','ingest_unmatched','order_requests','order_request_ops','v_order_requests','supplier_schedules')$a$);
+                  $a$'invoice_lines','stock_ledger','ingest_unmatched','order_requests','order_request_ops','v_order_requests','supplier_schedules','order_sheet_snapshot','order_sheet_snapshot_meta')$a$);
   if d = o then raise exception 'delivery_app_selfcheck patch 2 (order tables) did not apply'; end if;
   execute d;
 end $$;
@@ -508,3 +550,7 @@ begin
     execute format('grant execute on function %s to service_role', f);
   end loop;
 end $$;
+
+-- 14. fill the snapshot once now, then every 20 minutes (own statement timeout, like refresh_grocer_supplier_products)
+select public.order_sheet_refresh();
+select cron.schedule('order-sheet-snapshot', '*/20 * * * *', $c$set statement_timeout = '2min'; select public.order_sheet_refresh();$c$);

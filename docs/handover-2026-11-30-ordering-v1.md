@@ -18,6 +18,8 @@ Ordering is suggest-only. Nothing in v1 places an order, emails a supplier, chan
     - `op_id` is unique; `op_body` tells a replay apart from a reuse of the same op_id with different details.
   - New table `order_request_ops`: op_id replay for owner status changes.
   - New view `v_order_requests` with the effective status (auto-close, below).
+  - New tables `order_sheet_snapshot` / `order_sheet_snapshot_meta` plus `order_sheet_refresh()`, and pg_cron job
+    `order-sheet-snapshot` every 20 minutes (sets its own 2-minute statement timeout). The migration fills the snapshot once.
   - RPCs, all `order_*`, SECURITY DEFINER like `delivery_*`, execute for service_role only:
     - `order_request_add(body, op_id, by)`;
     - `order_request_list_open([supplier])`;
@@ -79,6 +81,13 @@ Ordering is suggest-only. Nothing in v1 places an order, emails a supplier, chan
   - It uses `created_at` (when the delivery was booked), not `occurred_at` (the invoice date). A backdated invoice booked after the request still closes it, as asked.
   - Free-text requests never auto-close; Josh marks them on order or cancelled.
   - A later job can persist the effective status if history reports need it. No v1 screen does.
+- **The board reads a 20-minute snapshot of the order sheet, not the live view.**
+  - Measured live, 30 Nov: reading `v_supplier_order_sheet` takes 7–11 s, and a supplier filter does not push down into it.
+  - The API's statement timeout is 8 s (the `authenticator` role), so the board would fail intermittently if it read the view directly.
+  - The snapshot holds only the lines the board uses (about 230). Reading it takes milliseconds.
+  - The board shows "stock suggestions as at HH:MM". Staff requests are always live.
+  - The cron job follows the existing `refresh_grocer_supplier_products` pattern. The rollback unschedules it.
+  - Making the view itself faster is a separate job; it is not touched here.
 - **Supplier names.** Schedule rows use short keys ("harvey", "forage") while the order sheet uses `suppliers.name`.
   - `order_supplier_name` resolves through `canonical_supplier` (aliases), then retries without a leading "The ".
   - Live check, 30 Nov: all 27 existing schedule rows resolve to a supplier.
@@ -94,23 +103,27 @@ Ordering is suggest-only. Nothing in v1 places an order, emails a supplier, chan
   - That is the 151 existing tests, plus 23 Edge tests in `test/ordering-edge.test.mjs` and 9 page tests in `test/ordering-ui.test.mjs`.
   - Edge tests cover auth (owner-only, 403 before any database call), validation before any database call, idempotent retry with the same op_id after a 503, database code mapping, 500 on read errors, the 503 path for config failure, the date check and Melbourne "today".
 - `node scripts/check-edge.mjs` reports ok.
-- Local: `PGHOST=/tmp PGPORT=54329 PGUSER=postgres db/tests/run_ordering_local.sh` builds a disposable PostgreSQL 16 from `db/tests/local/ordering_base.sql`, which has production column lists and verbatim helper functions.
-  - SQL test 102/102, rolled back.
+- Local (`db/tests/local/ordering_base.sql` includes a pg_cron stand-in): `PGHOST=/tmp PGPORT=54329 PGUSER=postgres db/tests/run_ordering_local.sh` builds a disposable PostgreSQL 16 from `db/tests/local/ordering_base.sql`, which has production column lists and verbatim helper functions.
+  - SQL test 106/106, rolled back.
   - The selfcheck is ok after apply.
   - A re-run is refused.
   - A clean rollback drops the empty tables and the nine columns, and restores `delivery_app_selfcheck` byte-for-byte.
   - Rollback is refused, with nothing changed, while any calendar value is set.
   - A rollback with requests archives them (not readable by anon), and the migration re-applies afterwards.
 - Live rolled-back run (`db/tests/ordering_v1_rollback_test.sql` appended to the migration, one query, ends in a raise): see the PR description for the counts and timings.
+  - The first live run (board reading the view directly) passed 102/103. The failure was a 12.8 s board load, which led to the snapshot.
+  - Residue check afterwards: `db/tests/ordering_v1_residue_check.sql`.
   - It covers Melbourne weekday and cut-off: AEDT, AEST, the day DST starts, and the default date at UTC/Melbourne midnight.
   - It also covers auto-close (after, before, a negative delivery, a non-delivery movement, free text), idempotency, already-listed, status transitions, upsert validation, privileges and the selfcheck.
   - Inside the transaction, the order sheet is timed for real first, then replaced by a stub with the same columns so line merging is checked against known rows.
 
 ## Rollout order (each step needs Josh's yes)
 1. Codex reviews the PR.
-2. Apply `ordering_v1_01` as one transaction. Then run:
+2. Apply `ordering_v1_01` as one transaction (about 10 s: it fills the snapshot once). Then run:
    - `select delivery_app_selfcheck();` (expect ok);
-   - `select count(*) from supplier_schedules where order_days is not null;` (expect 0).
+   - `select count(*) from supplier_schedules where order_days is not null;` (expect 0);
+   - `select * from order_sheet_snapshot_meta;` (one row, built just now);
+   - `select jobname, schedule from cron.job where jobname = 'order-sheet-snapshot';` (one row).
 3. Deploy Edge v25 from `MANIFEST.json`. Then fetch `/health` and run `node scripts/check-edge.mjs --live '<json>'`.
    - The migration must come first: the new routes call the `order_*` RPCs.
    - Existing routes don't depend on it.

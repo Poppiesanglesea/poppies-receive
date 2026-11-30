@@ -25,10 +25,14 @@ begin
 end $$;
 
 select fn_backup_restore('delivery_app_selfcheck', 'pre-ordering-v1-2026-11-30');
+select cron.unschedule(jobid) from cron.job where jobname = 'order-sheet-snapshot';
 
 drop function if exists public.order_schedule_upsert(text, jsonb);
 drop function if exists public.order_schedule_list();
 drop function if exists public.order_due_today(date, timestamptz);
+drop function if exists public.order_sheet_refresh();
+drop table if exists public.order_sheet_snapshot_meta;
+drop table if exists public.order_sheet_snapshot;
 drop function if exists public.order_request_set_status(bigint, text, uuid, text);
 drop function if exists public.order_request_list_open(text);
 drop function if exists public.order_request_add(jsonb, uuid, text);

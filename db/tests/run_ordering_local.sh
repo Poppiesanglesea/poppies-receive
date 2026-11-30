@@ -30,6 +30,8 @@ $P -1 -d $D -f rollback/20261130_ordering_v1_01_rollback.sql >/dev/null || bad "
 [ "$(q $D "select count(*) from information_schema.columns where table_name = 'supplier_schedules'")" = 13 ] && ok "rollback removed the 9 columns" || bad "columns left"
 [ "$(q $D "select md5(pg_get_functiondef('delivery_app_selfcheck()'::regprocedure))")" = "$before" ] && ok "selfcheck restored byte-for-byte" || bad "selfcheck differs"
 [ "$(q $D "select count(*) from pg_proc where proname like 'order\_%'")" = 0 ] && ok "no order_ functions left" || bad "functions left"
+[ "$(q $D "select count(*) from cron.job where jobname = 'order-sheet-snapshot'")" = 0 ] && ok "cron job removed" || bad "cron job left"
+[ "$(q $D "select to_regclass('order_sheet_snapshot') is null")" = t ] && ok "snapshot tables dropped" || bad "snapshot left"
 
 $P -1 -d $D -f migrations/20261130_ordering_v1_01.sql >/dev/null || bad "re-apply after rollback failed"
 q $D "insert into supplier_schedules (supplier_key, cutoff_local) values ('local x', '13:00')" >/dev/null

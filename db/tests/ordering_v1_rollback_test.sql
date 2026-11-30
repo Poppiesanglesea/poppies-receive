@@ -20,6 +20,11 @@ declare t0 timestamptz; ms numeric; v_sup text; n int;
 begin
   select o.supplier into v_sup from v_supplier_order_sheet o where o.supplier is not null
    group by o.supplier order by count(*) filter (where o.needs_order or o.order_hold_reason <> 'above reorder point') desc limit 1;
+  perform pg_temp.ck('snapshot filled on apply, built just now', (select built_at = now() and lines = (select count(*) from order_sheet_snapshot) from order_sheet_snapshot_meta),
+                     (select row_to_json(m)::text from order_sheet_snapshot_meta m));
+  perform pg_temp.ck('cron job scheduled every 20 minutes with its own timeout', exists (select 1 from cron.job where jobname = 'order-sheet-snapshot'
+                     and schedule = '*/20 * * * *' and command like '%statement_timeout%order_sheet_refresh()%'));
+  perform pg_temp.ck('snapshot excludes "above reorder point"', not exists (select 1 from order_sheet_snapshot where order_hold_reason = 'above reorder point'));
   if v_sup is null then
     perform pg_temp.ck('real sheet: skipped (no order sheet rows here, e.g. a local copy)', true);
   else
@@ -28,10 +33,12 @@ begin
     t0 := clock_timestamp();
     select count(*) into n from order_due_today(date '2026-12-07', timestamptz '2026-12-07 10:00+11');
     ms := extract(epoch from clock_timestamp() - t0) * 1000;
-    perform pg_temp.ck('real sheet: due today runs under 3 s', ms < 3000, round(ms)::text || ' ms');
-    perform pg_temp.ck('real sheet: the timing supplier is listed with lines',
+    perform pg_temp.ck('real sheet: due today (from the snapshot) runs under 1 s', ms < 1000, round(ms)::text || ' ms');
+    perform pg_temp.ck('real sheet: the timing supplier is listed with lines and the snapshot time',
       exists (select 1 from order_due_today(date '2026-12-07', timestamptz '2026-12-07 10:00+11') x
-               where x.supplier = order_supplier_name(v_sup) and jsonb_array_length(x.lines) > 0));
+               where x.supplier = order_supplier_name(v_sup) and jsonb_array_length(x.lines) > 0 and x.sheet_built_at is not null));
+    perform pg_temp.ck('real sheet: snapshot = live view (same lines)', (select count(*) from order_sheet_snapshot)
+      = (select count(*) from v_supplier_order_sheet o where o.supplier is not null and (o.needs_order or (o.order_hold_reason is not null and o.order_hold_reason <> 'above reorder point'))));
     delete from supplier_schedules where supplier_key = 'zzt timing';
   end if;
   t0 := clock_timestamp();
@@ -234,6 +241,9 @@ begin
     (i4, 'ZZT Granola', 'zzt alias a', 'each', null, false, null, null, 6, null, 'Limited delivery history — choose quantity manually', 'purchase_history', date '2026-10-01'),
     (i1, 'ZZT Oat milk', sa, 'each', 3, true, 1, '1 x 12', 12, null, null, 'stock', null),
     (i7, 'ZZT Pot plant', sc, 'each', 0, true, 1, '1 x 1', 1, 5, null, 'stock', null);
+
+  perform order_sheet_refresh();
+  perform pg_temp.ck('refresh copies the stub (4 of 5 rows: above reorder point left out)', (select count(*) from order_sheet_snapshot) = 4);
 
   -- ---------- due today: Monday 7 Dec 2026, 10:50 in Melbourne (AEDT, +11)
   create temp table ov_due on commit drop as select * from order_due_today(date '2026-12-07', timestamptz '2026-12-07 10:50+11');

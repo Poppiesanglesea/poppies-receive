@@ -155,3 +155,10 @@ $function$;
 revoke all on function delivery_app_selfcheck() from public, anon, authenticated;
 revoke all on supplier_schedules from anon, authenticated;
 insert into app_config (key, value) values ('delivery_staff_names', 'Local A, Local B');
+
+-- pg_cron stand-in (schema and the two calls the migration and rollback use)
+create schema cron;
+create table cron.job (jobid bigserial primary key, schedule text, command text, jobname text unique, active boolean default true);
+create function cron.schedule(p_name text, p_schedule text, p_command text) returns bigint language sql as
+  $$ insert into cron.job (jobname, schedule, command) values (p_name, p_schedule, p_command) returning jobid $$;
+create function cron.unschedule(p_id bigint) returns boolean language sql as $$ delete from cron.job where jobid = p_id returning true $$;

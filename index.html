@@ -1198,7 +1198,7 @@ function drawDue(msg = "") {
   for (const q of DUE.unscheduled || []) (groups[q.supplier || "Supplier not known yet"] ||= []).push(q);
   $(`<h2>Orders due ${t ? "tomorrow" : "today"} · ${esc(dday(DUE.date))}</h2>
     <div class="row" style="margin-top:0"><button class="${t ? "secondary" : "primary"} small" onclick="dueScreen(0)">Today</button><button class="${t ? "primary" : "secondary"} small" onclick="dueScreen(1)">Tomorrow</button></div>
-    <p class="muted">Suggestions only — nothing is ordered from here. Quantity changes stay on this iPad.</p>
+    <p class="muted">Suggestions only — nothing is ordered from here. Quantity changes stay on this iPad.${DUE.suppliers[0] && DUE.suppliers[0].sheet_built_at ? ` Stock suggestions as at ${esc(melTime(DUE.suppliers[0].sheet_built_at))} (refreshed every 20 minutes).` : ""}</p>
     ${msg ? `<div class="note">${esc(msg)}</div>` : ""}
     ${DUE.suppliers.length ? dueOrder(DUE.suppliers).map(({ s, i }) => dueCard(s, i)).join("") : `<p>No supplier has ${t ? "tomorrow" : "today"} as an order day. Set order days in the supplier calendar.</p>`}
     ${Object.keys(groups).length ? `<h3>Running low — suppliers not ordering ${t ? "tomorrow" : "today"}</h3>${Object.keys(groups).sort().map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
