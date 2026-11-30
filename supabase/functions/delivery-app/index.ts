@@ -37,15 +37,19 @@ import { ConfigUnavailable, makeCfg, whoFromHeaders } from "./auth.ts";
 import { createReceipt, reconcileReceipt, type Deps, type Receipt } from "./receipts.ts";
 import { confirmTag, type RpcErr } from "./tags.ts";
 import { retailOwnerRoute, retailRoute } from "./retail.ts";
+import { orderOwnerRoute, orderRoute } from "./ordering.ts";
 
 // v23 (29 Nov 2026): "Match existing product" can pick a live Square product with no Supabase link yet:
 //   GET /retail-lines/:id/search?square=1 -> delivery_retail_search_all; POST .../existing with square_variation_id
 //   links it first (delivery_square_adopt, idempotent) and then runs the normal match. Without these the v22 behaviour is unchanged.
 // v24 (30 Nov 2026): GET /owner/awaiting-retail (owner key) lists retail products booked in the last 60 days that have no
 //   price in Square, or no Square link at all (view v_retail_awaiting_price). Read-only.
-export const BUILD = "delivery-app v24 2026-11-30 retail-awaiting-price";
-// SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts and retail.ts.
-export const SOURCE_SHA = { index: "34e729b5729e5e29b06fdf48d94d0d9b51f6b0303645fcb92bf546a51a14c6d3", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa" };
+// v25 (30 Nov 2026): supplier ordering v1 (ordering.ts; suggest-only, never orders, emails or changes Square). Staff:
+//   POST/GET /order-requests ("Running low"), GET /order-items/search. Owner: GET /owner/due-today[?date=],
+//   POST /owner/order-requests/:id/status, GET/POST /owner/supplier-schedules. Needs migration ordering_v1_01 first.
+export const BUILD = "delivery-app v25 2026-11-30 ordering-v1";
+// SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts and ordering.ts.
+export const SOURCE_SHA = { index: "d1c98eade9616c4d9dedab6760315f9d77c9f98779a13f869356576dc495b7c7", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -228,6 +232,9 @@ Deno.serve(async (req) => {
         }
         return json(ro.body, ro.status);
       }
+      // deno-lint-ignore no-explicit-any
+      const oo = await orderOwnerRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>, req.method, path, new URL(req.url), () => req.json(), w.owner);
+      if (oo) return json(oo.body, oo.status);
       const om = path.match(/^\/owner\/tasks\/(\d+)\/decide$/);
       if (req.method === "POST" && om) {
         const b = await req.json().catch(() => ({}));
@@ -258,6 +265,14 @@ Deno.serve(async (req) => {
         }
         return json(out.body, out.status);
       }
+    }
+    // ---- Supplier ordering v1 (v25): staff "Running low" list and product search
+    if (path.startsWith("/order-")) {
+      const staff = async () => (await cfg("delivery_staff_names")).split(",").map((n) => n.trim()).filter(Boolean);
+      // deno-lint-ignore no-explicit-any
+      const out = await orderRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>,
+        req.method, path, new URL(req.url), () => req.json(), staff, w.owner);
+      if (out) return json(out.body, out.status);
     }
     // ---- Recent retail deliveries (v13): last 14 days + older months folded; ?month=YYYY-MM opens one month
     if (req.method === "GET" && path === "/recent-deliveries") {

@@ -1,0 +1,221 @@
+// Supplier ordering v1: page behaviour (index.html) with a fake DOM and fetch. Fixtures are synthetic.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+
+const script = readFileSync(new URL('../index.html', import.meta.url), 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+const OPEN = { id: 4, stock_item_id: 2, name: 'Honey jar', supplier: 'Supplier A', requested_by: 'Rach', requested_at: '2026-12-06T23:14:00Z', status: 'open', qty_hint: '1 left' };
+
+function page(routes, { owner = false } = {}) {
+  const elements = new Map(), calls = [];
+  const el = id => {
+    if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '', textContent: '', checked: false, className: '', disabled: false });
+    return elements.get(id);
+  };
+  let copied = null;
+  const ctx = vm.createContext({
+    location: { hash: '', pathname: '/' }, history: { replaceState() {} },
+    localStorage: { getItem: k => (k === 'pd_key' ? 'd'.repeat(48) : owner && k === 'pd_owner' ? 'e'.repeat(48) : null), setItem() {} },
+    window: { scrollTo() {} }, navigator: { clipboard: { writeText: async t => { copied = t; } } },
+    document: { getElementById: el, querySelector: () => null, addEventListener() {}, createElement: () => ({ style: {} }), head: { appendChild() {} }, body: { appendChild() {} } },
+    setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, Intl, Date, Math, JSON, Promise, crypto: { randomUUID: () => 'op-' + (calls.length + Math.random()).toString(36) },
+    fetch: async (url, opts = {}) => {
+      const path = url.replace(/^.*delivery-app/, '');
+      const body = opts.body ? JSON.parse(opts.body) : null;
+      calls.push({ path, method: opts.method || 'GET', body, headers: opts.headers });
+      const [status, json] = await routes(path, body, calls.length);
+      return { ok: status >= 200 && status < 300, status, json: async () => json };
+    },
+  });
+  const run = s => vm.runInContext(s, ctx);
+  run(script);
+  return { run, el, calls, copied: () => copied, app: () => el('app').innerHTML };
+}
+const flush = () => new Promise(r => setImmediate(r));
+
+test('home shows a big Running low button; owner sees the ordering buttons, staff do not', async () => {
+  const routes = async (p) => p === '/recent' ? [200, { owner: true, items: [] }] : [200, { cards: [], recent: [], months: [], staff: [] }];
+  const josh = page(routes, { owner: true });
+  await josh.run('homeScreen()'); await flush();
+  assert.match(josh.app(), /onclick="lowScreen\(\)">Running low/);
+  assert.match(josh.el('own-needs').innerHTML, /orders due today/);
+  assert.match(josh.el('own-needs').innerHTML, /supplier calendar/);
+  const staff = page(async (p) => p === '/recent' ? [200, { owner: false, items: [] }] : [200, { cards: [], recent: [], months: [], staff: [] }]);
+  await staff.run('homeScreen()'); await flush();
+  assert.match(staff.app(), /Running low/);
+  assert.doesNotMatch(staff.el('own-needs').innerHTML, /orders due/);
+});
+
+test('Running low: search, tap the product, tap your name -> one POST with item, name and an op_id', async () => {
+  const a = page(async (p, b) => {
+    if (p === '/order-requests' && !b) return [200, { owner: false, staff: ['Fern', 'Rach'], requests: [OPEN] }];
+    if (p.startsWith('/order-items/search')) return [200, [{ stock_item_id: 17, name: 'Oat milk', department: 'Cafe', supplier: 'Supplier A', open_request: null }]];
+    return [200, { ok: true, request: { id: 9, name: 'Oat milk', supplier: 'Supplier A', requested_by: b.by, status: 'open' } }];
+  });
+  await a.run('lowScreen()');
+  assert.match(a.el('lowlist').innerHTML, /Supplier A/);
+  assert.match(a.el('lowlist').innerHTML, /Honey jar/);
+  a.el('lowq').value = 'oat';
+  await a.run('lowSearch()');
+  assert.match(a.el('lowres').innerHTML, /Oat milk/);
+  assert.match(a.el('lowres').innerHTML, /Not listed\?/);
+  a.run('lowPick(0)');
+  assert.match(a.app(), /Tap your name/);
+  a.el('low-qty').value = '2 left';
+  await a.run('lowSave(1)');
+  const post = a.calls.filter(c => c.method === 'POST');
+  assert.equal(post.length, 1);
+  assert.equal(post[0].path, '/order-requests');
+  assert.equal(post[0].body.stock_item_id, 17);
+  assert.equal(post[0].body.by, 'Rach');
+  assert.equal(post[0].body.qty_hint, '2 left');
+  assert.ok(post[0].body.op_id);
+  assert.match(a.app(), /Added to the list/);
+});
+
+test('Running low: an item already on the list says so without saving again', async () => {
+  const a = page(async (p) => p.startsWith('/order-items/search') ? [200, [{ stock_item_id: 2, name: 'Honey jar', open_request: OPEN }]]
+    : [200, { staff: ['Fern'], requests: [] }]);
+  await a.run('lowScreen()');
+  a.el('lowq').value = 'honey';
+  await a.run('lowSearch()');
+  assert.match(a.el('lowres').innerHTML, /Already on the list/);
+  a.run('lowPick(0)');
+  assert.match(a.app(), /Already on the list/);
+  assert.match(a.app(), /Rach/);
+  assert.equal(a.calls.filter(c => c.method === 'POST').length, 0);
+});
+
+test('Running low: "not listed" free text; a lost reply re-sends the same op_id, a changed note gets a new one', async () => {
+  let n = 0;
+  const a = page(async (p, b) => {
+    if (!b) return [200, { staff: ['Fern'], requests: [] }];
+    n++;
+    if (n === 1) return [503, { ok: false, code: 'uncertain', error: "The app couldn't confirm whether this was saved. Tap again — it won't be saved twice." }];
+    if (n === 2) return [400, { ok: false, code: 'invalid', error: 'Too much text.' }];
+    return [200, { ok: true, request: { id: 3, name: 'Paper bags' } }];
+  });
+  await a.run('lowScreen()');
+  a.el('lowq').value = 'Paper bags';
+  a.run('lowPick(-1)');
+  a.run('lowDept("Grocer")');
+  await a.run('lowSave(0)');
+  assert.match(a.el('low-msg').innerHTML, /saved twice/);
+  await a.run('lowSave(0)');
+  a.el('low-note').value = 'shorter';
+  await a.run('lowSave(0)');
+  const posts = a.calls.filter(c => c.method === 'POST').map(c => c.body);
+  assert.equal(posts[0].free_text, 'Paper bags');
+  assert.equal(posts[0].department, 'Grocer');
+  assert.equal(posts[0].op_id, posts[1].op_id);
+  assert.notEqual(posts[2].op_id, posts[1].op_id);
+  assert.match(a.app(), /Added to the list/);
+});
+
+const inMin = m => new Date(Date.now() + m * 60000).toISOString();
+const DUE = {
+  date: '2026-12-07',
+  suppliers: [
+    { supplier: 'Closed Co', cutoff_at: inMin(-30), cutoff_local: '09:00:00', order_channel: 'email', order_target: 'orders inbox', min_order_value: null, lines: [], schedule_confirmed_on: '2026-11-30' },
+    { supplier: 'Supplier A', cutoff_at: inMin(130.5), cutoff_local: '13:00:00', order_channel: 'ordermentum', order_target: null, min_order_value: 100, min_order_confirmed: false,
+      basket_estimate: 20, basket_lines: 1, standing_order: false, schedule_confirmed_on: null,
+      lines: [
+        { source: 'suggested', stock_item_id: 2, name: 'Honey jar', needs_order: true, order_packs: 2, pack_label: '2 x 6', planning_basis: 'stock', requests: [] },
+        { source: 'both', stock_item_id: 4, name: 'Granola', needs_order: false, order_packs: null, planning_basis: 'purchase_history', check_count: true,
+          hold_reason: 'Limited delivery history — choose quantity manually', requests: [{ ...OPEN, id: 11, name: 'Granola' }] },
+        { source: 'suggested', stock_item_id: 5, name: 'Shelf thing', needs_order: false, planning_basis: 'manual_retail_sales', hold_reason: 'Manual order — check shelves', requests: [] },
+        { source: 'staff', stock_item_id: null, name: 'Paper bags', requests: [{ ...OPEN, id: 12, name: 'Paper bags', requested_by: 'Fern' }] } ] },
+    { supplier: 'No Cutoff Co', cutoff_at: null, lines: [] } ],
+  unscheduled: [{ ...OPEN, id: 13, name: 'Candle', supplier: 'Supplier C' }],
+};
+
+test('Due today: cards open-first by cut-off, countdown, method, minimum, hold reasons and who asked', async () => {
+  const a = page(async () => [200, structuredClone(DUE)], { owner: true });
+  await a.run('dueScreen(0)');
+  const h = a.app();
+  assert.ok(h.indexOf('Supplier A') < h.indexOf('No Cutoff Co') && h.indexOf('No Cutoff Co') < h.indexOf('Closed Co'), 'open, then no cut-off, then closed');
+  assert.match(h, /closes in 2h 10m/);
+  assert.match(h, /no cut-off set/);
+  assert.match(h, />closed</);
+  assert.match(h, /Ordermentum/);
+  assert.match(h, /Minimum \$100\.00 \(unconfirmed\)/);
+  assert.match(h, /basket about \$20\.00 from 1 line/);
+  assert.match(h, /Limited delivery history — choose quantity manually/, 'purchase-history hold reason shown');
+  assert.match(h, /schedule not confirmed/);
+  assert.match(h, /Check shelves — manual lines \(1\)/);
+  assert.match(h, /Paper bags/);
+  assert.match(h, /Fern/);
+  assert.match(h, /suppliers not ordering today/);
+  assert.match(h, /Candle/);
+  assert.match(h, /Suggestions only/);
+  assert.ok(a.calls.some(c => c.path.startsWith('/owner/due-today?date=')));
+});
+
+test('Due today: Tomorrow asks for the next Melbourne date', async () => {
+  const a = page(async () => [200, structuredClone(DUE)], { owner: true });
+  await a.run('dueScreen(1)');
+  const d0 = a.run('melDate(0)'), d1 = a.run('melDate(1)');
+  assert.ok(a.calls.some(c => c.path === '/owner/due-today?date=' + d1));
+  assert.equal(new Date(d1 + 'T00:00:00Z') - new Date(d0 + 'T00:00:00Z'), 86400000);
+  assert.match(a.app(), /Orders due tomorrow/);
+});
+
+test('Due today: quantity nudges stay client-side and go into the copied order', async () => {
+  const a = page(async () => [200, structuredClone(DUE)], { owner: true });
+  await a.run('dueScreen(0)');
+  const i = a.run('DUE.suppliers.findIndex(s => s.supplier === "Supplier A")');
+  a.run(`nudge(${i},0,1)`);          // honey 2 -> 3
+  a.run(`nudge(${i},1,1)`);          // granola 0 -> 1
+  await a.run(`copyOrder(${i})`);
+  const text = a.copied();
+  assert.match(text, /^Order for Supplier A/);
+  assert.match(text, /- 3 x 2 x 6 Honey jar/);
+  assert.match(text, /- 1 x Granola/);
+  assert.match(text, /- Paper bags \(qty to confirm\)/);
+  assert.doesNotMatch(text, /Shelf thing/);
+  assert.equal(a.calls.filter(c => c.method === 'POST').length, 0, 'nothing is saved or sent');
+});
+
+test('Due today: mark a request on order / cancelled; a retry after an uncertain reply re-uses the op_id', async () => {
+  let n = 0;
+  const a = page(async (p, b) => {
+    if (!b) return [200, structuredClone(DUE)];
+    n++;
+    return n === 1 ? [503, { ok: false, code: 'uncertain', error: 'Not sure' }] : [200, { ok: true, request: { id: 11, status: b.status } }];
+  }, { owner: true });
+  await a.run('dueScreen(0)');
+  await a.run('reqStatus(11, "on_order")');
+  assert.match(a.el('rq11').innerHTML, /Try again/);
+  await a.run('reqStatus(11, "on_order")');
+  const posts = a.calls.filter(c => c.method === 'POST');
+  assert.equal(posts[0].path, '/owner/order-requests/11/status');
+  assert.equal(posts[0].body.op_id, posts[1].body.op_id);
+  assert.match(a.el('rq11').innerHTML, /on order/);
+  await a.run('reqStatus(12, "cancelled")');
+  assert.equal(a.calls.filter(c => c.method === 'POST').at(-1).body.status, 'cancelled');
+  assert.notEqual(a.calls.filter(c => c.method === 'POST').at(-1).body.op_id, posts[0].body.op_id);
+});
+
+test('Supplier calendar: missing fields highlighted; save sends the calendar fields only', async () => {
+  const rows = [
+    { supplier: 'Supplier A', orphan: false, order_days: ['Mon'], cutoff_local: '13:00', order_channel: 'ordermentum', missing: ['delivery_days', 'departments', 'schedule_confirmed_on'] },
+    { supplier: 'Supplier B', orphan: false, missing: ['order_days', 'cutoff_local', 'order_channel', 'delivery_days', 'departments', 'schedule_confirmed_on'] },
+    { supplier: 'Done Co', orphan: false, order_days: ['Tue'], missing: [] } ];
+  const a = page(async (p, b) => !b ? [200, structuredClone(rows)] : [200, { ok: true, schedule: { ...rows[1], supplier: 'Supplier B', order_days: b.order_days, missing: [] } }], { owner: true });
+  await a.run('calScreen()');
+  assert.match(a.app(), /1 of 3 regular suppliers complete/);
+  assert.equal((a.app().match(/class="miss"/g) || []).length, 7, 'Supplier A: delivers + confirmed; Supplier B: all five shown columns');
+  a.run('CAL.missingOnly = true; drawCal()');
+  assert.doesNotMatch(a.app(), /Done Co/);
+  a.run('calEdit(1)');
+  a.run('calToggle("order_days","Wed"); calToggle("order_days","Mon"); calToggle("departments","Grocer")');
+  a.el('cal-cut').value = '16:00'; a.el('cal-ch').value = 'email'; a.el('cal-tgt').value = 'orders inbox'; a.el('cal-so').value = 'no';
+  a.el('cal-son').value = ''; a.el('cal-conf').checked = false;
+  await a.run('calSave()');
+  const post = a.calls.find(c => c.method === 'POST');
+  assert.equal(post.path, '/owner/supplier-schedules');
+  assert.deepEqual(post.body, { supplier: 'Supplier B', order_days: ['Mon', 'Wed'], delivery_days: null, departments: ['Grocer'], cutoff_local: '16:00',
+    order_channel: 'email', order_target: 'orders inbox', standing_order: false, standing_order_note: null, schedule_confirmed_on: null });
+  assert.match(a.app(), /Saved Supplier B/);
+});

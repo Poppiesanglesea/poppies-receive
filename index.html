@@ -43,6 +43,20 @@ tr.sub td{padding-top:0}
 @keyframes s{to{transform:rotate(360deg)}}
 .list div{padding:10px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}
 .hidden{display:none}
+.lowbtn{font-size:22px;padding:20px 34px;border-radius:14px}
+.pill{display:inline-block;font-size:13px;border-radius:999px;padding:2px 9px;margin:2px 4px 2px 0;background:#e6efe9;color:var(--green)}
+.pill.warn{background:#fbf1e8;color:var(--warn)}
+.pill.bad{background:#f8e6e6;color:var(--bad)}
+.pill.staff{background:var(--accent);color:#fff}
+.due{border-left:6px solid var(--accent)}
+.due.soon{border-left-color:var(--warn)}
+.due.closed{border-left-color:var(--line);opacity:.8}
+.qty{display:inline-flex;align-items:center;gap:4px}
+.qty input{width:64px;text-align:center;padding:8px 4px}
+.qty button{width:40px;height:40px;font-size:20px;padding:0}
+td.miss{background:#fbf1e8}
+.days button{min-width:52px}
+.days button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 </style>
 </head>
 <body>
@@ -105,7 +119,7 @@ async function homeScreen() {
   if (S.photos.length && !S.receipt) DRAFT = { dept: S.dept, supplier: S.supplier, photos: S.photos, op: S.op, uncertain: !!S.uncertain };
   S = { dept: S.dept, supplier: null, photos: [], receipt: null }; WHO = null;
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries below. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div class="row" style="margin:0 0 18px"><button class="big" style="width:auto;padding:14px 22px" onclick="pricesScreen()">Shelf prices</button></div><div id="dlv"></div><div id="retail"></div><h2>New delivery</h2><p class="q">Which department is it for?</p>
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div class="row" style="margin:0 0 18px"><button class="primary lowbtn" onclick="lowScreen()">Running low</button><button class="big" style="width:auto;padding:14px 22px" onclick="pricesScreen()">Shelf prices</button></div><div id="dlv"></div><div id="retail"></div><h2>New delivery</h2><p class="q">Which department is it for?</p>
   <div class="grid">${DEPTS.map(d=>`<button class="big" onclick="S.dept='${d}';supplierScreen()">${d}</button>`).join("")}</div>
   <h2 style="margin-top:28px">Recent deliveries</h2><p class="muted" style="margin:-8px 0 6px">All retail deliveries from the last 14 days. Tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
   <div class="row" style="margin:0 0 6px">${["All", ...DEPTS].map(d => `<button id="rd-${d.replace(" ","")}" class="secondary small" onclick="RD.dept='${d}';drawRecent()">${d}</button>`).join("")}</div>
@@ -121,7 +135,7 @@ async function homeScreen() {
   RD.photos = {}; for (const x of ((r.body && r.body.items) || [])) RD.photos[x.id] = x;
   RD.recent = (rd.ok && rd.body.recent) || []; RD.months = (rd.ok && rd.body.months) || []; RD.open = {}; RD.err = !rd.ok;
   drawRecent();
-  if (r.body && r.body.owner) document.getElementById("own-needs").innerHTML = `<div class="row" style="margin:0 0 18px"><button class="secondary" onclick="needsScreen()">Josh: products waiting for a price</button></div>`;
+  if (r.body && r.body.owner) document.getElementById("own-needs").innerHTML = `<div class="row" style="margin:0 0 18px"><button class="secondary" onclick="needsScreen()">Josh: products waiting for a price</button><button class="secondary" onclick="dueScreen()">Josh: orders due today</button><button class="secondary" onclick="calScreen()">Josh: supplier calendar</button></div>`;
 }
 
 // ---------- shelf prices: retail produce list (read-only; copy of Square refreshed every ~10 min)
@@ -1013,6 +1027,283 @@ async function cancelRec(){
     return;
   }
   S.receipt = null; homeScreen();
+}
+
+// ---------- Supplier ordering v1 (30 Nov 2026). Suggest-only: nothing here orders, emails a supplier or changes Square.
+// Staff "Running low": find the product (type or scan), tap it, tap your name. Josh: "Orders due today" and the
+// supplier calendar. Quantity nudges on the board stay on this iPad (not saved in v1).
+const CHANNEL = { ordermentum: "Ordermentum", portal: "Supplier website", email: "Email", excel_form: "Order form (Excel)", phone: "Phone", rep: "Rep visit", other: "Other" };
+const WEEK = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const ODEPTS = ["Cafe","Garden","Gift Store","Grocer"];
+const melDate = (offsetDays = 0) => {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const d = new Date(today + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+};
+const melTime = (t) => t ? new Date(t).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+function untilText(mins) {
+  if (mins == null) return "no cut-off set";
+  if (mins <= 0) return "closed";
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return "closes in " + (h ? h + "h " : "") + m + "m";
+}
+const reqWho = (q) => `${esc(q.requested_by)} · ${esc(melTime(q.requested_at))}${q.qty_hint ? " · " + esc(q.qty_hint) : ""}${q.note ? " · " + esc(q.note) : ""}`;
+
+// ---------- staff: Running low
+let LOW = { staff: [], requests: [], owner: false }, LOWF = null, lowT, LOW_SEQ = 0;
+async function lowScreen(msg = "") {
+  LOWF = null;
+  $(`<h2>Running low</h2><p class="q">Type or scan what's running low, then tap it. Josh sees it on his ordering list.</p>
+    ${msg ? `<div class="note ok">${msg}</div>` : ""}
+    <div class="row" style="margin-top:0"><input id="lowq" type="search" placeholder="Product name or barcode" autocomplete="off" style="flex:1;min-width:220px"
+      oninput="clearTimeout(lowT);lowT=setTimeout(lowSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('lowq');if(i){i.value=v;lowSearch();}})">Scan barcode</button></div>
+    <div id="lowres" style="margin-top:12px"></div>
+    <h3 style="margin-top:24px">On the list</h3><div id="lowlist"><span class="muted">Loading…</span></div>
+    <div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+  RETRY = () => lowScreen();
+  const v = VIEW, r = await api("/order-requests");
+  if (v !== VIEW) return;
+  if (!r.ok || !Array.isArray(r.body.requests)) { document.getElementById("lowlist").innerHTML = loadErr(r, "the running-low list", "lowScreen()"); return; }
+  LOW = r.body;
+  drawLowList();
+}
+function drawLowList() {
+  const box = document.getElementById("lowlist"); if (!box) return;
+  const groups = {};
+  for (const q of LOW.requests || []) (groups[q.supplier || "Supplier not known yet"] ||= []).push(q);
+  const names = Object.keys(groups).sort((a, b) => a.localeCompare(b));
+  box.innerHTML = names.length ? names.map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
+    `<div><span>${esc(q.name)}${q.status === "on_order" ? ' <span class="pill">on order</span>' : ""}</span><span class="muted" style="text-align:right">${reqWho(q)}</span></div>`).join("")}</div></div>`).join("")
+    : `<p class="muted">Nothing on the list.</p>`;
+}
+async function lowSearch() {
+  const q = ((document.getElementById("lowq") || {}).value || "").trim(), box = document.getElementById("lowres");
+  if (!box) return;
+  if (q.length < 2) { box.innerHTML = ""; return; }
+  const seq = ++LOW_SEQ, v = VIEW;
+  box.innerHTML = `<span class="muted">Searching…</span>`;
+  const r = await api("/order-items/search?q=" + encodeURIComponent(q));
+  if (seq !== LOW_SEQ || v !== VIEW || !document.getElementById("lowres")) return;
+  if (!r.ok || !Array.isArray(r.body)) { box.innerHTML = `<div class="note err">Search isn't working right now. Try again.</div>`; return; }
+  LOW.results = r.body;
+  box.innerHTML = `<div class="grid">${r.body.map((x, i) => `<button class="big" style="text-align:left" onclick="lowPick(${i})"><b>${esc(x.name)}</b><br><span class="muted">${esc(x.department || "")}${x.supplier ? " · " + esc(x.supplier) : ""}</span>${x.open_request ? `<br><span class="pill warn">Already on the list</span>` : ""}</button>`).join("")}
+    <button class="big" style="text-align:left" onclick="lowPick(-1)"><b>Not listed?</b><br><span class="muted">Add “${esc(q)}” as typed</span></button></div>`;
+}
+function lowPick(i) {
+  const q = ((document.getElementById("lowq") || {}).value || "").trim();
+  const item = i >= 0 ? (LOW.results || [])[i] : null;
+  if (!item && !q) return;
+  if (item && item.open_request) return lowDone({ already_listed: true, request: item.open_request });
+  LOWF = { op: newOp(), item, text: item ? "" : q.slice(0, 120), pending: false };
+  const names = (LOW.staff && LOW.staff.length ? LOW.staff : DLV.staff) || [];
+  $(`<h2>${esc(item ? item.name : LOWF.text)}</h2><p class="q">${item ? esc([item.department, item.supplier].filter(Boolean).join(" · ")) : "Not in the product list — Josh will sort out the supplier."}</p>
+    <div class="row" style="margin-top:0"><label style="flex:1;min-width:200px">How many left? (optional)<input id="low-qty" maxlength="40" placeholder="e.g. 2 left, none"></label>
+    <label style="flex:2;min-width:240px">Note (optional)<input id="low-note" maxlength="300" placeholder="e.g. back shelf empty"></label></div>
+    ${item ? "" : `<p class="q" style="margin-top:12px">Department (optional)</p><div class="row days" style="margin-top:0">${ODEPTS.map(d => `<button class="secondary small" id="low-d-${d.replace(" ", "")}" onclick="lowDept('${d}')">${d}</button>`).join("")}</div>`}
+    <h3>Tap your name to add it</h3><div class="grid">${names.map((n, k) => `<button class="big" onclick="lowSave(${k})">${esc(n)}</button>`).join("")}</div>
+    <p id="low-msg" role="status"></p><div class="row"><button class="secondary" onclick="lowScreen()">Back</button></div>`);
+}
+function lowDept(d) {
+  if (!LOWF) return;
+  LOWF.dept = LOWF.dept === d ? null : d;
+  for (const x of ODEPTS) { const b = document.getElementById("low-d-" + x.replace(" ", "")); if (b) b.className = "secondary small" + (LOWF.dept === x ? " on" : ""); }
+}
+async function lowSave(k) {
+  const f = LOWF; if (!f || f.pending) return;
+  const names = (LOW.staff && LOW.staff.length ? LOW.staff : DLV.staff) || [];
+  const by = names[k], msg = document.getElementById("low-msg");
+  const body = { op_id: f.op, by, qty_hint: document.getElementById("low-qty").value.trim(), note: document.getElementById("low-note").value.trim() };
+  if (f.item) body.stock_item_id = f.item.stock_item_id; else { body.free_text = f.text; if (f.dept) body.department = f.dept; }
+  // the same op_id is re-sent on retry; a change of what is sent needs a new one (the database refuses a reused op_id)
+  const sig = JSON.stringify({ ...body, op_id: null });
+  if (f.sig && f.sig !== sig) f.op = body.op_id = newOp();
+  f.sig = sig; f.pending = true; msg.textContent = "Saving…";
+  try {
+    const r = await api("/order-requests", { method: "POST", body: JSON.stringify(body) });
+    if (LOWF !== f) return;
+    if (r.ok && r.body.ok) { WHO = by; return lowDone(r.body); }
+    msg.innerHTML = `<span class="note err" style="display:block">${esc(r.body.error || "Couldn't save. Try again.")}</span>`;
+  } finally { f.pending = false; }
+}
+function lowDone(b) {
+  const q = b.request || {};
+  const head = b.already_listed ? "Already on the list" : "Added to the list";
+  const sub = b.already_listed ? `Added by ${reqWho(q)}${q.status === "on_order" ? " — already on order." : "."}` : `${esc(q.name)}${q.supplier ? " · " + esc(q.supplier) : ""}`;
+  LOWF = null;
+  $(`<h2>${head}</h2><p class="q">${sub}</p><div class="row"><button class="primary" onclick="lowScreen()">Add another</button><button class="secondary" onclick="homeScreen()">Done</button></div>`);
+}
+
+// ---------- Josh: orders due today
+let DUE = { date: null, suppliers: [], unscheduled: [] }, QTY = {}, dueTick = null;
+async function dueScreen(offset = 0, msg = "") {
+  const date = melDate(offset);
+  $(`<h2>Orders due ${offset ? "tomorrow" : "today"}</h2><div class="spinner"></div>`);
+  RETRY = () => dueScreen(offset);
+  const v = VIEW, r = await api("/owner/due-today?date=" + date);
+  if (v !== VIEW) return;
+  if (!r.ok || !Array.isArray(r.body.suppliers)) return $(`<h2>Orders due</h2>${loadErr(r, "today's orders", `dueScreen(${offset})`)}<button class="secondary" onclick="homeScreen()">Back</button>`);
+  DUE = { ...r.body, offset };
+  drawDue(msg);
+  clearInterval(dueTick);
+  const v2 = VIEW;
+  dueTick = setInterval(() => { if (v2 !== VIEW) return clearInterval(dueTick); tickDue(); }, 30000);
+}
+// minutes to cut-off recomputed on the iPad between loads (the server's value is for the moment it answered)
+const minsLeft = (s) => s.cutoff_at ? Math.floor((new Date(s.cutoff_at).getTime() - Date.now()) / 60000) : null;
+function tickDue() { for (const [i, s] of DUE.suppliers.entries()) { const el = document.getElementById("cd" + i); if (el) el.textContent = untilText(minsLeft(s)); } }
+function dueOrder(list) {
+  // still open first (soonest cut-off), then no cut-off, then closed
+  const rank = s => { const m = minsLeft(s); return m == null ? 1 : m > 0 ? 0 : 2; };
+  return list.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || (minsLeft(a.s) ?? 0) - (minsLeft(b.s) ?? 0) || a.s.supplier.localeCompare(b.s.supplier));
+}
+const qtyKey = (s, l, j) => `${DUE.date}|${s.supplier}|${l.stock_item_id ?? "t" + j}`;
+function lineQty(s, l, j) { const k = qtyKey(s, l, j); return k in QTY ? QTY[k] : (l.needs_order && l.order_packs != null ? Number(l.order_packs) : 0); }
+function nudge(i, j, d) {
+  const s = DUE.suppliers[i], l = s.lines[j], k = qtyKey(s, l, j);
+  QTY[k] = Math.max(0, lineQty(s, l, j) + d);
+  const el = document.getElementById(`q${i}_${j}`); if (el) el.value = QTY[k];
+}
+function setQty(i, j, val) { const s = DUE.suppliers[i], l = s.lines[j], n = Number(val); QTY[qtyKey(s, l, j)] = Number.isFinite(n) && n >= 0 ? n : 0; }
+function reqButtons(q) {
+  return `<span id="rq${q.id}">${q.status === "on_order" ? '<span class="pill">on order</span> ' : `<button class="secondary small" onclick="reqStatus(${q.id},'on_order')">On order</button> `}<button class="secondary small" onclick="reqStatus(${q.id},'cancelled')">Cancel</button></span>`;
+}
+function lineRow(s, i, l, j) {
+  const src = l.source === "staff" ? '<span class="pill staff">Staff</span>' : l.source === "both" ? '<span class="pill staff">Staff</span><span class="pill">Suggested</span>' : '<span class="pill">Suggested</span>';
+  const hold = l.hold_reason ? `<div class="note" style="margin:4px 0;padding:6px 10px">${esc(l.hold_reason)}</div>` : l.check_count && l.source !== "staff" ? `<span class="pill warn">check the count</span>` : "";
+  const reqs = (l.requests || []).map(q => `<div class="muted">${reqWho(q)} ${reqButtons(q)}</div>`).join("");
+  const info = [l.pack_label, l.on_hand != null ? "on hand " + num(l.on_hand) : "", l.last_delivery ? "last in " + dday(l.last_delivery) : ""].filter(Boolean).map(esc).join(" · ");
+  return `<tr style="border-top:1px solid var(--line)"><td><b>${esc(l.name)}</b> ${src}${info ? `<div class="muted">${info}</div>` : ""}${hold}${reqs}</td>
+    <td style="text-align:right;white-space:nowrap"><span class="qty"><button class="secondary" onclick="nudge(${i},${j},-1)">−</button><input id="q${i}_${j}" inputmode="numeric" value="${esc(lineQty(s, l, j))}" onchange="setQty(${i},${j},this.value)"><button class="secondary" onclick="nudge(${i},${j},1)">+</button></span></td></tr>`;
+}
+function dueCard(s, i) {
+  const m = minsLeft(s), cls = m == null ? "" : m <= 0 ? " closed" : m <= 60 ? " soon" : "";
+  const main = [], manual = [];
+  s.lines.forEach((l, j) => ((l.planning_basis === "manual_retail_sales" && !(l.requests || []).length && !l.needs_order) ? manual : main).push([l, j]));
+  const target = [CHANNEL[s.order_channel] || (s.order_channel ? esc(s.order_channel) : ""), s.order_target ? esc(s.order_target) : ""].filter(Boolean).join(" · ") || '<span class="pill warn">order method not set</span>';
+  const min = s.min_order_value != null ? `Minimum ${money(s.min_order_value)}${s.min_order_confirmed ? "" : " (unconfirmed)"}` : "Minimum not known";
+  const basket = s.basket_estimate != null ? ` · basket about ${money(s.basket_estimate)} from ${s.basket_lines} line${s.basket_lines === 1 ? "" : "s"} with a known cost` : "";
+  return `<div class="card due${cls}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3 style="margin:0">${esc(s.supplier)}</h3>
+    <b id="cd${i}" style="color:${m != null && m <= 60 ? "var(--warn)" : "var(--ink)"}">${untilText(m)}</b></div>
+    <p class="muted" style="margin:4px 0">${s.cutoff_local ? "Cut-off " + esc(String(s.cutoff_local).slice(0, 5)) + " · " : ""}${target}</p>
+    <p class="muted" style="margin:4px 0">${min}${basket}</p>
+    ${s.standing_order ? `<p style="margin:4px 0"><span class="pill">Standing order</span> ${esc(s.standing_order_note || "")}</p>` : ""}
+    ${s.schedule_confirmed_on ? "" : '<span class="pill warn">schedule not confirmed</span>'}
+    ${main.length ? `<table style="margin-top:8px">${main.map(([l, j]) => lineRow(s, i, l, j)).join("")}</table>` : `<p class="muted">No suggestions or staff requests.</p>`}
+    ${manual.length ? `<details style="margin-top:8px"><summary>Check shelves — manual lines (${manual.length})</summary><p class="muted">Recent sales are a guide only.</p><table>${manual.map(([l, j]) => lineRow(s, i, l, j)).join("")}</table></details>` : ""}
+    <div class="row"><button class="secondary" onclick="copyOrder(${i})">Copy order</button><span id="cp${i}" class="muted"></span></div></div>`;
+}
+function drawDue(msg = "") {
+  const t = DUE.offset ? 1 : 0;
+  const groups = {};
+  for (const q of DUE.unscheduled || []) (groups[q.supplier || "Supplier not known yet"] ||= []).push(q);
+  $(`<h2>Orders due ${t ? "tomorrow" : "today"} · ${esc(dday(DUE.date))}</h2>
+    <div class="row" style="margin-top:0"><button class="${t ? "secondary" : "primary"} small" onclick="dueScreen(0)">Today</button><button class="${t ? "primary" : "secondary"} small" onclick="dueScreen(1)">Tomorrow</button></div>
+    <p class="muted">Suggestions only — nothing is ordered from here. Quantity changes stay on this iPad.</p>
+    ${msg ? `<div class="note">${esc(msg)}</div>` : ""}
+    ${DUE.suppliers.length ? dueOrder(DUE.suppliers).map(({ s, i }) => dueCard(s, i)).join("") : `<p>No supplier has ${t ? "tomorrow" : "today"} as an order day. Set order days in the supplier calendar.</p>`}
+    ${Object.keys(groups).length ? `<h3>Running low — suppliers not ordering ${t ? "tomorrow" : "today"}</h3>${Object.keys(groups).sort().map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
+      `<div><span>${esc(q.name)}</span><span class="muted" style="text-align:right">${reqWho(q)} ${reqButtons(q)}</span></div>`).join("")}</div></div>`).join("")}` : ""}
+    <div class="row"><button class="secondary" onclick="calScreen()">Supplier calendar</button><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+}
+function orderText(i) {
+  const s = DUE.suppliers[i], out = [];
+  s.lines.forEach((l, j) => {
+    const n = lineQty(s, l, j);
+    if (l.source === "staff" && !n) out.push(`- ${l.name} (qty to confirm)`);
+    else if (n > 0) out.push(`- ${num(n)} x ${l.pack_label ? l.pack_label + " " : ""}${l.name}`);
+  });
+  return `Order for ${s.supplier} — ${dday(DUE.date)}\n${out.join("\n") || "(no lines)"}\n`;
+}
+async function copyOrder(i) {
+  const text = orderText(i), el = document.getElementById("cp" + i);
+  try { await navigator.clipboard.writeText(text); if (el) el.textContent = "Copied."; }
+  catch (e) { if (el) el.innerHTML = `<textarea style="width:100%;height:140px;font-size:15px" readonly>${esc(text)}</textarea>`; }
+}
+const REQ_OPS = {};
+async function reqStatus(id, status) {
+  const key = id + ":" + status;
+  return once("req" + key, async () => {
+    REQ_OPS[key] ||= newOp();   // same op on a retry after an uncertain reply
+    const box = document.getElementById("rq" + id);
+    if (box) box.innerHTML = '<span class="muted">Saving…</span>';
+    const r = await api(`/owner/order-requests/${id}/status`, { method: "POST", body: JSON.stringify({ op_id: REQ_OPS[key], status }) });
+    if (r.ok || r.status === 409) {
+      delete REQ_OPS[key];
+      const q = r.body.request || {};
+      for (const s of DUE.suppliers) for (const l of s.lines) for (const x of l.requests || []) if (x.id === id) Object.assign(x, q);
+      for (const x of DUE.unscheduled || []) if (x.id === id) Object.assign(x, q);
+      if (box) box.innerHTML = q.status === "on_order" ? '<span class="pill">on order</span>' : `<span class="pill${q.status === "cancelled" ? " bad" : ""}">${esc((q.status || status).replace("_", " "))}</span>`;
+      return;
+    }
+    if (box) box.innerHTML = `<span class="note err" style="display:inline-block;margin:0">${esc(r.body.error || "Couldn't save.")}</span> <button class="secondary small" onclick="reqStatus(${id},'${status}')">Try again</button>`;
+  });
+}
+
+// ---------- Josh: supplier calendar
+let CAL = { rows: [], missingOnly: false }, CALF = null;
+const FIELD_LABEL = { order_days: "order days", cutoff_local: "cut-off", order_channel: "method", delivery_days: "delivery days", departments: "departments", schedule_confirmed_on: "confirmed" };
+async function calScreen(msg = "") {
+  $(`<h2>Supplier calendar</h2><div class="spinner"></div>`);
+  RETRY = () => calScreen();
+  const v = VIEW, r = await api("/owner/supplier-schedules");
+  if (v !== VIEW) return;
+  if (!r.ok || !Array.isArray(r.body)) return $(`<h2>Supplier calendar</h2>${loadErr(r, "the supplier calendar", "calScreen()")}<button class="secondary" onclick="homeScreen()">Back</button>`);
+  CAL.rows = r.body;
+  drawCal(msg);
+}
+function drawCal(msg = "") {
+  const rows = CAL.rows.filter(x => !CAL.missingOnly || (x.missing || []).length);
+  const done = CAL.rows.filter(x => !x.orphan && !(x.missing || []).length).length, total = CAL.rows.filter(x => !x.orphan).length;
+  const cell = (x, f, v) => `<td class="${(x.missing || []).includes(f) ? "miss" : ""}">${v || '<span class="muted">—</span>'}</td>`;
+  $(`<h2>Supplier calendar</h2><p class="q">${done} of ${total} regular suppliers complete. Orange = missing. Tap a supplier to edit.</p>
+    ${msg ? `<div class="note ok">${esc(msg)}</div>` : ""}
+    <div class="row" style="margin-top:0"><button class="${CAL.missingOnly ? "primary" : "secondary"} small" onclick="CAL.missingOnly=!CAL.missingOnly;drawCal()">Missing only</button></div>
+    <div class="card" style="padding:8px 12px;overflow-x:auto"><table><thead><tr><th>Supplier</th><th>Order days</th><th>Cut-off</th><th>Method</th><th>Delivers</th><th>Confirmed</th></tr></thead><tbody>
+    ${rows.map(x => { const i = CAL.rows.indexOf(x); return `<tr style="border-top:1px solid var(--line);cursor:pointer" onclick="calEdit(${i})"><td><b>${esc(x.supplier)}</b>${x.orphan ? ' <span class="pill bad">no supplier match</span>' : ""}${x.standing_order ? ' <span class="pill">standing</span>' : ""}</td>
+      ${cell(x, "order_days", esc((x.order_days || []).join(" ")))}${cell(x, "cutoff_local", esc(x.cutoff_local || ""))}${cell(x, "order_channel", esc(CHANNEL[x.order_channel] || ""))}
+      ${cell(x, "delivery_days", esc((x.delivery_days || []).join(" ")))}${cell(x, "schedule_confirmed_on", x.schedule_confirmed_on ? esc(dday(x.schedule_confirmed_on)) : "")}</tr>`; }).join("")}
+    </tbody></table></div><div class="row"><button class="secondary" onclick="dueScreen(0)">Orders due today</button><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+}
+function calEdit(i) {
+  const x = CAL.rows[i]; if (!x || x.orphan) return;
+  CALF = { i, supplier: x.supplier, order_days: [...(x.order_days || [])], delivery_days: [...(x.delivery_days || [])], departments: [...(x.departments || [])], pending: false };
+  const dayRow = (f) => `<div class="row days" style="margin-top:4px">${WEEK.map(d => `<button type="button" id="${f}-${d}" class="secondary small${CALF[f].includes(d) ? " on" : ""}" onclick="calToggle('${f}','${d}')">${d}</button>`).join("")}</div>`;
+  $(`<h2>${esc(x.supplier)}</h2>${x.notes ? `<p class="muted">Notes: ${esc(x.notes)}</p>` : ""}
+    <p><b>Order days</b> (the days Josh places the order)</p>${dayRow("order_days")}
+    <p><label><b>Cut-off</b> (Melbourne time on an order day) <input id="cal-cut" type="time" value="${esc(x.cutoff_local || "")}" style="max-width:180px"></label></p>
+    <p><label><b>How we order</b> <select id="cal-ch"><option value="">Not set</option>${Object.entries(CHANNEL).map(([k, v]) => `<option value="${k}"${x.order_channel === k ? " selected" : ""}>${v}</option>`).join("")}</select></label></p>
+    <p><label><b>Where</b> (app, website, form or contact name — no passwords) <input id="cal-tgt" maxlength="300" value="${esc(x.order_target || "")}"></label></p>
+    <p><b>Delivery days</b></p>${dayRow("delivery_days")}
+    <p><b>Departments</b></p><div class="row days" style="margin-top:4px">${ODEPTS.map(d => `<button type="button" id="departments-${d.replace(" ", "")}" class="secondary small${CALF.departments.includes(d) ? " on" : ""}" onclick="calToggle('departments','${d}')">${d}</button>`).join("")}</div>
+    <p><label><b>Standing order</b> <select id="cal-so"><option value="">Not known</option><option value="yes"${x.standing_order === true ? " selected" : ""}>Yes</option><option value="no"${x.standing_order === false ? " selected" : ""}>No</option></select></label></p>
+    <p><label>Standing order note <input id="cal-son" maxlength="300" value="${esc(x.standing_order_note || "")}"></label></p>
+    <p><label><input id="cal-conf" type="checkbox" style="width:auto"${x.schedule_confirmed_on ? " checked" : ""}> I've confirmed these with the supplier${x.schedule_confirmed_on ? ` (${esc(dday(x.schedule_confirmed_on))})` : ""}</label></p>
+    <p id="cal-msg" role="status"></p><div class="row"><button id="cal-save" class="primary" onclick="calSave()">Save</button><button class="secondary" onclick="drawCal()">Back</button></div>`);
+}
+function calToggle(f, d) {
+  if (!CALF) return;
+  const a = CALF[f], k = a.indexOf(d);
+  if (k >= 0) a.splice(k, 1); else a.push(d);
+  const b = document.getElementById(f + "-" + d.replace(" ", "")); if (b) b.className = "secondary small" + (a.includes(d) ? " on" : "");
+}
+async function calSave() {
+  const f = CALF; if (!f || f.pending) return;
+  const x = CAL.rows[f.i], val = id => document.getElementById(id).value.trim();
+  const sort = (a, ref) => [...a].sort((p, q) => ref.indexOf(p) - ref.indexOf(q));
+  const so = val("cal-so"), conf = document.getElementById("cal-conf").checked;
+  const body = { supplier: f.supplier,
+    order_days: f.order_days.length ? sort(f.order_days, WEEK) : null, delivery_days: f.delivery_days.length ? sort(f.delivery_days, WEEK) : null,
+    departments: f.departments.length ? sort(f.departments, ODEPTS) : null, cutoff_local: val("cal-cut") ? val("cal-cut").slice(0, 5) : null,
+    order_channel: val("cal-ch") || null, order_target: val("cal-tgt") || null, standing_order: so === "yes" ? true : so === "no" ? false : null,
+    standing_order_note: val("cal-son") || null, schedule_confirmed_on: conf ? (x.schedule_confirmed_on || melDate(0)) : null };
+  const msg = document.getElementById("cal-msg"), btn = document.getElementById("cal-save");
+  f.pending = true; btn.disabled = true; msg.textContent = "Saving…";
+  try {
+    const r = await api("/owner/supplier-schedules", { method: "POST", body: JSON.stringify(body) });
+    if (CALF !== f) return;
+    if (r.ok && r.body.ok && r.body.schedule) { CAL.rows[f.i] = r.body.schedule; CALF = null; return drawCal(`Saved ${f.supplier}.`); }
+    msg.innerHTML = `<span class="note err" style="display:block">${esc(r.body.error || "Couldn't save. Try again.")}</span>`;
+  } finally { f.pending = false; if (btn) btn.disabled = false; }
 }
 
 document.addEventListener("click", idle); document.addEventListener("input", idle);

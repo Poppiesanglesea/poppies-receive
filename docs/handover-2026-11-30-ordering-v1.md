@@ -1,0 +1,130 @@
+# Supplier ordering v1: handover, 30 Nov 2026
+
+Public repo: technical outcomes only. Supplier terms, prices and the schedule prefill stay in the restricted project record.
+Branch `ordering-v1-2026-12`, PR for Codex review. Nothing is applied, deployed or merged.
+
+Ordering is suggest-only. Nothing in v1 places an order, emails a supplier, changes Square, stock, prices or invoices.
+
+## What is staged
+- **Migration** `db/migrations/20261130_ordering_v1_01.sql`, with rollback `db/rollback/20261130_ordering_v1_01_rollback.sql`.
+  - `supplier_schedules`: nine new nullable columns with checks: `order_days`, `cutoff_local` (Melbourne wall-clock),
+    `delivery_days`, `order_channel` (ordermentum, portal, email, excel_form, phone, rep, other), `order_target`,
+    `standing_order`, `standing_order_note`, `departments`, `schedule_confirmed_on`.
+    - No defaults, so no row is written on apply and unknown stays null.
+    - Existing columns are unchanged.
+  - New table `order_requests` (staff "Running low"). Either `stock_item_id` or `free_text` is required.
+    - `supplier` comes from the newest `supplier_product_map` row; it can be overridden.
+    - `requested_by` must be in `app_config.delivery_staff_names`; the database checks this as well as the Edge.
+    - `op_id` is unique; `op_body` tells a replay apart from a reuse of the same op_id with different details.
+  - New table `order_request_ops`: op_id replay for owner status changes.
+  - New view `v_order_requests` with the effective status (auto-close, below).
+  - RPCs, all `order_*`, SECURITY DEFINER like `delivery_*`, execute for service_role only:
+    - `order_request_add(body, op_id, by)`;
+    - `order_request_list_open([supplier])`;
+    - `order_request_set_status(id, status, op_id, by)`;
+    - `order_item_search(q)`: active items, name words in any order, or the barcode of the linked Square variation;
+    - `order_due_today([date], [now])`;
+    - `order_schedule_list()`;
+    - `order_schedule_upsert(supplier, body)`.
+    - Helpers: `order_staff_ok`, `order_supplier_name`, `order_item_supplier`, `order_request_json`, `order_weekday`.
+  - `delivery_app_selfcheck` now also covers `order\_%` functions. It also checks that anon cannot read `order_requests`,
+    `order_request_ops`, `v_order_requests` and `supplier_schedules`.
+    - This is an anchored, asserted patch; the backup label is `pre-ordering-v1-2026-11-30`.
+  - Guarded: it refuses to re-run, refuses if a new column already exists, and refuses if a table it reads is missing.
+- **Edge** build `delivery-app v25 2026-11-30 ordering-v1`. `ordering.ts` is new; `index.ts` gains the routes;
+  `MANIFEST.json` and `scripts/check-edge.mjs` now include `ordering.ts`.
+
+  | Route | Key | RPC |
+  |---|---|---|
+  | `POST /order-requests` | device | `order_request_add` (op_id, staff name) |
+  | `GET /order-requests` | device | `order_request_list_open` (+ staff names, owner flag) |
+  | `GET /order-items/search?q=` | device | `order_item_search` |
+  | `GET /owner/due-today[?date=YYYY-MM-DD]` | owner | `order_due_today` + `order_request_list_open` (requests for suppliers not due) |
+  | `POST /owner/order-requests/:id/status` | owner | `order_request_set_status` (op_id; actor "Josh") |
+  | `GET /owner/supplier-schedules` | owner | `order_schedule_list` |
+  | `POST /owner/supplier-schedules` | owner | `order_schedule_upsert` (calendar fields only) |
+
+  - Auth reuses `auth.ts`: owner routes sit behind the existing `/owner` check, and `orderOwnerRoute` also refuses without the owner flag.
+  - Errors follow `retail.ts`:
+    - a config read failure is 503;
+    - a failed read is 500, never an empty success;
+    - a failed or lost write is 503 `uncertain`, and re-sending the same op_id replays the stored answer.
+  - Schedule saves set values, so re-sending one is safe.
+- **Page** `index.html`:
+  - Home has a large "Running low" button. Flow: type or scan, tap the product (or "Not listed?"), optional "how many left" and note, then tap your name, which saves.
+    - "Already on the list" shows who added it and when, without saving again.
+    - The list below is grouped by supplier.
+  - Owner only, "Orders due today", with a Today/Tomorrow toggle. There is one card per supplier, ordered by cut-off: still open first, then no cut-off, then closed.
+    - Each card has a countdown that refreshes every 30 s on the iPad, the method and target, the minimum (marked unconfirmed when it is), and a basket estimate from lines with a known value.
+    - Lines are order-sheet suggestions merged with staff requests, tagged Suggested/Staff.
+    - Hold reasons are shown in full, and purchase-history lines carry "check the count".
+    - Manual-retail lines with no request fold into "Check shelves — manual lines (n)". They are still listed when opened.
+    - Each request has On order / Cancel buttons.
+    - − / + quantity nudges stay client-side and are not saved.
+    - "Copy order" puts a plain-text order on the clipboard, or in a text box where the clipboard isn't allowed.
+    - Requests for suppliers not ordering that day are listed under the cards.
+  - Owner only, "Supplier calendar": every regular supplier (`suppliers.ad_hoc = false`). Missing fields are orange, there is a "Missing only" filter, and editing uses day toggles, a time field, a method list, the target, departments, standing order and "confirmed".
+    - A schedule row that matches no regular supplier is flagged "no supplier match".
+
+## Decisions taken in the build
+- **Auto-close is a view-time rule, not a trigger or job.**
+  - The rule: a request for a stock item is effectively `received` once `stock_ledger` has a `movement_type = 'delivery'`, `qty_base > 0` row for that item with `created_at > requested_at`.
+  - It applies to `open` and `on_order` requests.
+  - Why:
+    - `ingest_invoice_line` (a large, patched booking function) is untouched;
+    - nothing extra runs on every booking;
+    - there is no scheduler to monitor;
+    - the answer is never stale.
+  - The stored `status` column stays `open` and `v_order_requests.effective_status` says `received`. Every RPC reads the view.
+  - It uses `created_at` (when the delivery was booked), not `occurred_at` (the invoice date). A backdated invoice booked after the request still closes it, as asked.
+  - Free-text requests never auto-close; Josh marks them on order or cancelled.
+  - A later job can persist the effective status if history reports need it. No v1 screen does.
+- **Supplier names.** Schedule rows use short keys ("harvey", "forage") while the order sheet uses `suppliers.name`.
+  - `order_supplier_name` resolves through `canonical_supplier` (aliases), then retries without a leading "The ".
+  - Live check, 30 Nov: all 27 existing schedule rows resolve to a supplier.
+  - A new schedule row made from the editor uses the supplier name as its key.
+- **What goes on a card:** `needs_order`, or a hold reason other than "above reorder point". "Above reorder point" (about 580 lines) is left off.
+  - Purchase-history lines never show an on-hand figure, because the sheet can't see one.
+- **Minutes to cut-off** come from the database at load and are recomputed on the iPad from `cutoff_at`.
+  - `cutoff_at = (date + cutoff_local) at time zone 'Australia/Melbourne'`, so daylight saving is handled by Postgres.
+- **Staff requests use the device key with no sign-in**, as agreed. The name must be on the staff list.
+
+## Evidence
+- Node: `node --experimental-strip-types --test test/*.test.mjs` passes 183/183.
+  - That is the 151 existing tests, plus 23 Edge tests in `test/ordering-edge.test.mjs` and 9 page tests in `test/ordering-ui.test.mjs`.
+  - Edge tests cover auth (owner-only, 403 before any database call), validation before any database call, idempotent retry with the same op_id after a 503, database code mapping, 500 on read errors, the 503 path for config failure, the date check and Melbourne "today".
+- `node scripts/check-edge.mjs` reports ok.
+- Local: `PGHOST=/tmp PGPORT=54329 PGUSER=postgres db/tests/run_ordering_local.sh` builds a disposable PostgreSQL 16 from `db/tests/local/ordering_base.sql`, which has production column lists and verbatim helper functions.
+  - SQL test 102/102, rolled back.
+  - The selfcheck is ok after apply.
+  - A re-run is refused.
+  - A clean rollback drops the empty tables and the nine columns, and restores `delivery_app_selfcheck` byte-for-byte.
+  - Rollback is refused, with nothing changed, while any calendar value is set.
+  - A rollback with requests archives them (not readable by anon), and the migration re-applies afterwards.
+- Live rolled-back run (`db/tests/ordering_v1_rollback_test.sql` appended to the migration, one query, ends in a raise): see the PR description for the counts and timings.
+  - It covers Melbourne weekday and cut-off: AEDT, AEST, the day DST starts, and the default date at UTC/Melbourne midnight.
+  - It also covers auto-close (after, before, a negative delivery, a non-delivery movement, free text), idempotency, already-listed, status transitions, upsert validation, privileges and the selfcheck.
+  - Inside the transaction, the order sheet is timed for real first, then replaced by a stub with the same columns so line merging is checked against known rows.
+
+## Rollout order (each step needs Josh's yes)
+1. Codex reviews the PR.
+2. Apply `ordering_v1_01` as one transaction. Then run:
+   - `select delivery_app_selfcheck();` (expect ok);
+   - `select count(*) from supplier_schedules where order_days is not null;` (expect 0).
+3. Deploy Edge v25 from `MANIFEST.json`. Then fetch `/health` and run `node scripts/check-edge.mjs --live '<json>'`.
+   - The migration must come first: the new routes call the `order_*` RPCs.
+   - Existing routes don't depend on it.
+4. Merge the PR (GitHub Pages).
+5. Smoke check on the iPad: add one Running low item, see it under Josh's "Orders due today" (Tomorrow toggle if needed), then cancel it.
+6. Calendar data: Josh reviews the prefill list (restricted record) and enters or approves values through the editor or a reviewed data script. Each save is a write to `supplier_schedules`.
+
+## Rollback
+- Roll back the Edge function to v24 first; the page's new buttons then show "couldn't load".
+- Then run the rollback file. It refuses while any calendar value is set, so clear or copy those first (owner decision).
+
+## Known limits / open
+- Quantity nudges are not saved. Reloading the board resets them.
+- No cart, no order history, no supplier email/portal hand-off (v2).
+- `order_item_search` matches names and Square UPCs. Products with no Square link can only be found by name.
+- Two schedule rows that resolve to the same supplier: the board and editor use the first by key. The editor flags schedule rows that match no regular supplier.
+- The order sheet lists some suppliers under two spellings (for example with and without "The "). Both resolve to one supplier here, but the source data still has both.
