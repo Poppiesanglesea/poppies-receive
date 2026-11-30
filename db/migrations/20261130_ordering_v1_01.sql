@@ -271,6 +271,10 @@ begin
   v_norm := jsonb_build_object('stock_item_id', v_item, 'free_text', v_text, 'supplier', v_sup, 'department', v_dept,
                                'qty_hint', v_qty, 'note', v_note, 'by', btrim(p_by));
 
+  -- one call per op_id at a time, whatever item it names: order_requests.op_id and order_request_add_ops.op_id are
+  -- separate unique indexes, so without this two calls with the same op_id for different items could each record it.
+  -- Lock order is always op_id, then item (below); held to commit.
+  perform pg_advisory_xact_lock(hashtext('order_request_op:' || p_op_id::text));
   -- replay (a new request or an "already on the list" answer, stored per op_id)
   v_rep := order_request_replay(p_op_id, v_norm);
   if v_rep is not null then return v_rep; end if;

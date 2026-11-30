@@ -111,6 +111,21 @@ Evidence for rev 3 (local, disposable PostgreSQL 16; not run against live):
 
 Live evidence is unchanged from rev 2 (115/115 on the 1093193 migration, residue 13/13). Rev 3 adds only the replay re-check to the database side.
 
+## Rev 4, 30 Nov (Codex finding on 3cc01b4; local verification only)
+- **op_id is serialised across both add tables.** `order_request_add` now takes an op_id-scoped transaction lock before the replay check, then the item lock. Both are held to commit, and the order is always op_id then item.
+  - Before this, two calls with the same op_id for different items took different item locks. One could record the op in `order_requests` and the other in `order_request_add_ops`, which broke later replays.
+  - Concurrency cases E (new request first, then "already on the list") and F (the reverse) each check:
+    - one success and one `op_conflict`;
+    - the op recorded once;
+    - the first call's retry still replays.
+  - E and F fail on 3cc01b4 and pass now.
+
+Evidence for rev 4 (local, disposable PostgreSQL 16; not run against live):
+- Node 189/189; check-edge ok.
+- SQL 113/113.
+- Concurrency 17/17.
+- Rollback and re-apply checks 17/17.
+
 ## Decisions taken in the build
 - **Auto-close is a view-time rule, not a trigger or job.**
   - The rule: a request for a stock item is effectively `received` once `stock_ledger` has a `movement_type = 'delivery'`, `qty_base > 0` row for that item with `created_at > requested_at`.

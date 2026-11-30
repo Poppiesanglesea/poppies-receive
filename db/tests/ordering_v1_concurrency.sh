@@ -44,4 +44,22 @@ I=$(item D); OD=$(q "select gen_random_uuid()")
 R=$(race "$(add "$I" "$OD" 'Local A')" "$(add "$I" "$OD" 'Local A' ", 'qty_hint', 'none'")")
 grep -q '"op_conflict"' <<<"$R" && ok "D: conflicting reuse is op_conflict" || bad "D: reply $R"
 [ "$(q "select count(*) from order_requests where stock_item_id = $I")" = 1 ] && ok "D: one request" || bad "D: duplicate"
+# E. same op_id, different items, new request vs "already on the list" (Codex, 30 Nov): one success, one op_conflict,
+#    the op recorded once, and the first call's retry still replays
+IA=$(item E1); q "select order_request_add(jsonb_build_object('stock_item_id', $IA), gen_random_uuid(), 'Local A')" >/dev/null
+IB=$(item E2); OX=$(q "select gen_random_uuid()")
+R=$(race "$(add "$IB" "$OX" 'Local A')" "$(add "$IA" "$OX" 'Local A')")
+grep -q '"op_conflict"' <<<"$R" && ok "E: second call is op_conflict" || bad "E: reply $R"
+[ "$(q "select (select count(*) from order_requests where op_id = '$OX') + (select count(*) from order_request_add_ops where op_id = '$OX')")" = 1 ] && ok "E: op recorded once" || bad "E: op recorded twice"
+R=$(q "$(add "$IB" "$OX" 'Local A')")
+grep -q '"replayed": true' <<<"$R" && ok "E: first call's retry replays" || bad "E: retry $R"
+
+# F. the reverse: "already on the list" first, then a new item with the same op_id
+IA=$(item F1); q "select order_request_add(jsonb_build_object('stock_item_id', $IA), gen_random_uuid(), 'Local A')" >/dev/null
+IB=$(item F2); OY=$(q "select gen_random_uuid()")
+R=$(race "$(add "$IA" "$OY" 'Local B')" "$(add "$IB" "$OY" 'Local B')")
+grep -q '"op_conflict"' <<<"$R" && ok "F: second call is op_conflict" || bad "F: reply $R"
+[ "$(q "select count(*) from order_requests where stock_item_id = $IB")" = 0 ] && ok "F: no request made for the second item" || bad "F: request made"
+R=$(q "$(add "$IA" "$OY" 'Local B')")
+grep -q '"replayed": true' <<<"$R" && grep -q '"already_listed": true' <<<"$R" && ok "F: first call's retry replays already-listed" || bad "F: retry $R"
 exit $fail
