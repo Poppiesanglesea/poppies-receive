@@ -87,6 +87,11 @@ Ordering is suggest-only. Nothing in v1 places an order, emails a supplier, chan
 5. (Optional item) **Snapshot age.** The board shows the full date and age of the stock suggestions. After 45 minutes it shows a red "out of date" note.
 
 Each fix has a regression test that fails on a2e5dec: 4 page tests, 6 SQL checks and 2 local rollback checks.
+Rev 2 evidence:
+- Node 187/187; check-edge ok.
+- Local SQL 113/113, plus 17 rollback checks.
+- Live rolled-back run **115/115**.
+- Residue check 13/13 clean.
 
 ## Decisions taken in the build
 - **Auto-close is a view-time rule, not a trigger or job.**
