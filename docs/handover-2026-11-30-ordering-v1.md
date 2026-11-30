@@ -146,6 +146,31 @@ Evidence for rev 5 (local, disposable PostgreSQL 16; not run against live):
 - Concurrency 21/21.
 - Rollback and re-apply checks 17/17.
 
+## Rev 6, 30 Nov (closes the Codex hardening pass; local verification only)
+- **Daylight-saving test now actually runs.** For two checks the fixture gets a Sunday order day; before, the query returned no row and passed anyway.
+  - Each check requires exactly one row, with the right UTC instant and 13:00 local.
+  - DST starts Sun 4 Oct 2026 (AEDT, 02:00 UTC); DST ends Sun 5 Apr 2026 (AEST, 03:00 UTC).
+- **Browser smoke** `scripts/smoke-ordering.mjs` (Playwright, not a repo dependency): real Chromium at iPad size (820×1180, touch), this repo's `index.html`, with the API mocked in the page (synthetic data, no network or keys). It walks through:
+  - Running low: search, tap, then a name saves (two taps after search); "already on the list" saves nothing; "Not listed?" with a department;
+  - the board: countdown, hold reason, who asked, snapshot age, a + nudge, Copy order, Cancel, and the countdown still running;
+  - Tomorrow;
+  - the calendar: missing fields highlighted, edit and save;
+  - no page or console errors throughout.
+  - Result: 10/10.
+- **Not covered by any automated check (interaction gap):**
+  - a real iPad and Safari (WebKit; the smoke test uses Chromium);
+  - the camera barcode scanner (ZXing, camera permission);
+  - iOS clipboard permission for Copy order (falls back to a text box);
+  - the deployed Edge function and live database together.
+  - These are covered by rollout step 5, the iPad smoke check after Josh approves the deploy.
+
+Evidence for rev 6 (local; not run against live):
+- Node 193/193; check-edge ok.
+- SQL 114/114.
+- Concurrency 21/21.
+- Rollback and re-apply checks 17/17.
+- Browser smoke 10/10.
+
 ## Decisions taken in the build
 - **Auto-close is a view-time rule, not a trigger or job.**
   - The rule: a request for a stock item is effectively `received` once `stock_ledger` has a `movement_type = 'delivery'`, `qty_base > 0` row for that item with `created_at > requested_at`.

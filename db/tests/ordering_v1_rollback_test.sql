@@ -298,9 +298,19 @@ begin
                      (select bool_and(weekday = 'Mon') and count(*) = 3 from order_due_today(null, timestamptz '2026-12-06 14:00Z')));
   perform pg_temp.ck('due: winter (AEST, +10) cut-off 13:00 = 03:00 UTC',
                      (select cutoff_at = timestamptz '2026-06-01 03:00:00Z' from order_due_today(date '2026-06-01', timestamptz '2026-06-01 09:00+10') where supplier = sa));
-  perform pg_temp.ck('due: DST change day (Sun 4 Oct 2026) still 13:00 local',
-                     (select (cutoff_at at time zone 'Australia/Melbourne')::time = '13:00' from order_due_today(date '2026-10-04', timestamptz '2026-10-04 09:00+11')
-                       where supplier = sa) is not false);
+  -- daylight saving change days are Sundays: give A a Sunday order day for these two checks, then put it back
+  update supplier_schedules set order_days = array['Mon','Wed','Sun'] where supplier_key = 'zzt a';
+  perform pg_temp.ck('due: DST starts (Sun 4 Oct 2026, AEDT +11): exactly one row, 13:00 local = 02:00 UTC',
+                     (select count(*) = 1 and bool_and(cutoff_at = timestamptz '2026-10-04 02:00:00Z'
+                             and (cutoff_at at time zone 'Australia/Melbourne')::time = '13:00')
+                        from order_due_today(date '2026-10-04', timestamptz '2026-10-04 09:00+11') where supplier = sa),
+                     (select string_agg(cutoff_at::text, ',') from order_due_today(date '2026-10-04', timestamptz '2026-10-04 09:00+11') where supplier = sa));
+  perform pg_temp.ck('due: DST ends (Sun 5 Apr 2026, AEST +10): exactly one row, 13:00 local = 03:00 UTC',
+                     (select count(*) = 1 and bool_and(cutoff_at = timestamptz '2026-04-05 03:00:00Z'
+                             and (cutoff_at at time zone 'Australia/Melbourne')::time = '13:00')
+                        from order_due_today(date '2026-04-05', timestamptz '2026-04-05 09:00+10') where supplier = sa),
+                     (select string_agg(cutoff_at::text, ',') from order_due_today(date '2026-04-05', timestamptz '2026-04-05 09:00+10') where supplier = sa));
+  update supplier_schedules set order_days = array['Mon','Wed'] where supplier_key = 'zzt a';
   perform pg_temp.ck('due: a day nobody orders is empty', not exists (select 1 from order_due_today(date '2026-12-13', timestamptz '2026-12-13 09:00+11') where supplier like 'ZZT%'));
 
   -- ---------- privileges
