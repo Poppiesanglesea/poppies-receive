@@ -4,6 +4,7 @@
 -- Usage: psql -v ON_ERROR_STOP=1 -d <scratch db> -f db/tests/retail_awaiting_price_test.sql   (all in one transaction, rolled back)
 begin;
 \ir ../migrations/20261130_retail_awaiting_price.sql
+\ir ../migrations/20261130_retail_awaiting_price_02_no_meat.sql
 
 create temp table t_res (name text, ok boolean);
 create or replace function pg_temp.chk(p_name text, p_ok boolean) returns void language sql as
@@ -26,6 +27,19 @@ insert into stock_items (id, name, department, count_unit, is_active, archived) 
  (990014, 'RAP N first delivery long ago', 'Grocer',     'each', true,  false),
  (990015, 'RAP O not yet in either copy',  'Grocer',     'each', true,  false),
  (990016, 'RAP P stale 10-minute row',     'Grocer',     'each', true,  false);
+insert into stock_items (id, name, department, count_unit, is_active, archived, category) overriding system value values
+ (990017, 'RAP Q meat by stock category',  'Grocer', 'kg',   true, false, 'Meat & Seafood'),
+ (990018, 'RAP R meat by Square category', 'Grocer', 'each', true, false, 'Pantry'),
+ (990019, 'RAP S meat by Square root',     'Grocer', 'each', true, false, null),
+ (990020, 'RAP T unlinked meat',           'Grocer', 'kg',   true, false, 'Meat & Seafood');
+insert into square_categories (square_category_id, name) values ('RAPCATMEAT', 'Meat & Seafood'), ('RAPCATROOT', 'Meat & Seafood');
+insert into square_categories (square_category_id, name, root_id) values ('RAPCATSUB', 'Sausages', 'RAPCATROOT');
+insert into square_variation_identity (variation_id, item_name, variation_name, price, live, is_archived, reporting_category_id) values
+ ('RAPVARQ0000000000000000Q', 'RAP Q item', 'Regular', null, true, false, null),
+ ('RAPVARR0000000000000000R', 'RAP R item', 'Regular', null, true, false, 'RAPCATMEAT'),
+ ('RAPVARS0000000000000000S', 'RAP S item', 'Regular', null, true, false, 'RAPCATSUB');
+insert into square_sync_map (stock_item_id, square_variation_id) values
+ (990017, 'RAPVARQ0000000000000000Q'), (990018, 'RAPVARR0000000000000000R'), (990019, 'RAPVARS0000000000000000S');
 
 insert into square_variation_identity (variation_id, item_name, variation_name, price, live, is_archived) values
  ('RAPVARA0000000000000000A', 'RAP A item', 'Regular', null, true, false),
@@ -53,7 +67,7 @@ insert into square_sales_map (id, square_variation_id, active, retail_stock_item
 insert into retail_part_variation_price (square_variation_id, stock_item_id, price) values ('RAPVARL0000000000000000L', 990012, 3.20);
 
 insert into stock_ledger (stock_item_id, qty_base, movement_type, occurred_at)
-select id, 6, 'delivery', now() - interval '3 days' from stock_items where id between 990001 and 990016 and id not in (990007, 990013);
+select id, 6, 'delivery', now() - interval '3 days' from stock_items where id between 990001 and 990020 and id not in (990007, 990013);
 insert into stock_ledger (stock_item_id, qty_base, movement_type, occurred_at) values
  (990007, 6, 'delivery', now() - interval '70 days'),
  (990013, -2, 'delivery', now() - interval '2 days'),
@@ -67,7 +81,7 @@ insert into delivery_receipts (id, source_id, supplier, department, is_fixture) 
 insert into new_stock_lines (receipt_id, line_no, input, status, stock_item_id, square_variation_id, awaiting_price)
 values ('00000000-0000-4000-8000-00000000e910', 1, '{}', 'created', 990010, 'RAPVARJ0000000000000000J', true);
 
-create temp table t_v as select * from v_retail_awaiting_price where stock_item_id between 990001 and 990016;
+create temp table t_v as select * from v_retail_awaiting_price where stock_item_id between 990001 and 990020;
 select pg_temp.chk('A sync-linked, live, no price -> no_price',
   (select state = 'no_price' and square_item = 'RAP A item' from t_v where stock_item_id = 990001));
 select pg_temp.chk('B priced in the 10-minute copy -> not listed', not exists (select 1 from t_v where stock_item_id = 990002));
@@ -91,6 +105,10 @@ select pg_temp.chk('N first_delivery is the earliest ever, last_delivery the lat
       and last_delivery = ((now() - interval '3 days') at time zone 'Australia/Melbourne')::date from t_v where stock_item_id = 990014));
 select pg_temp.chk('O linked variation in neither Square copy -> not listed (cannot tell yet)', not exists (select 1 from t_v where stock_item_id = 990015));
 select pg_temp.chk('P 10-minute row older than the overnight price -> overnight price wins, not listed', not exists (select 1 from t_v where stock_item_id = 990016));
+select pg_temp.chk('Q meat by Supabase category -> not listed', not exists (select 1 from t_v where stock_item_id = 990017));
+select pg_temp.chk('R meat by Square reporting category -> not listed', not exists (select 1 from t_v where stock_item_id = 990018));
+select pg_temp.chk('S meat by Square root category -> not listed', not exists (select 1 from t_v where stock_item_id = 990019));
+select pg_temp.chk('T unlinked meat -> not listed', not exists (select 1 from t_v where stock_item_id = 990020));
 select pg_temp.chk('exactly 5 rows (A C E F N)', (select count(*) = 5 from t_v));
 select pg_temp.chk('anon cannot read the view', not has_table_privilege('anon', 'public.v_retail_awaiting_price', 'select'));
 select pg_temp.chk('authenticated cannot read the view', not has_table_privilege('authenticated', 'public.v_retail_awaiting_price', 'select'));
@@ -106,6 +124,9 @@ set local role service_role;
 create temp table t_svc as select count(*) n from v_retail_awaiting_price;
 reset role;
 select pg_temp.chk('service_role query works', (select n >= 5 from t_svc));
+\ir ../rollback/20261130_retail_awaiting_price_02_rollback.sql
+select pg_temp.chk('rev 2 rollback restores rev 1 (meat listed again)', (select count(*) = 4 from v_retail_awaiting_price where stock_item_id in (990017, 990018, 990019, 990020)));
+select pg_temp.chk('rev 2 rollback keeps grants', has_table_privilege('service_role', 'public.v_retail_awaiting_price', 'select') and not has_table_privilege('anon', 'public.v_retail_awaiting_price', 'select'));
 \ir ../rollback/20261130_retail_awaiting_price_rollback.sql
 select pg_temp.chk('rollback drops the view', to_regclass('public.v_retail_awaiting_price') is null);
 
