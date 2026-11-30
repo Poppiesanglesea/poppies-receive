@@ -1144,6 +1144,11 @@ async function dueScreen(offset = 0, msg = "") {
   if (!r.ok || !Array.isArray(r.body.suppliers)) return $(`<h2>Orders due</h2>${loadErr(r, "today's orders", `dueScreen(${offset})`)}<button class="secondary" onclick="homeScreen()">Back</button>`);
   DUE = { ...r.body, offset };
   drawDue(msg);
+  startDueTick();
+}
+// The countdowns refresh every 30 s while the board is on screen; every redraw of the board (e.g. after a request
+// closes) starts a fresh timer bound to that view, and leaving the board stops it.
+function startDueTick() {
   clearInterval(dueTick);
   const v2 = VIEW;
   dueTick = setInterval(() => { if (v2 !== VIEW) return clearInterval(dueTick); tickDue(); }, 30000);
@@ -1260,11 +1265,13 @@ function closeRequest(id, status) {
   }
   DUE.unscheduled = (DUE.unscheduled || []).filter(x => x.id !== id);
   drawDue(status === "received" ? "That request was already received, so it's off the list." : "Request cancelled and taken off the list.");
+  startDueTick();
 }
 // How old the stock suggestions are. The snapshot refreshes every 20 minutes; after 45 the board says so plainly.
 function sheetAge() {
   const at = (DUE.suppliers.find(x => x.sheet_built_at) || {}).sheet_built_at;
-  if (!at) return "";
+  // suppliers are due but no snapshot has ever been built: say so, rather than showing an empty-looking board
+  if (!at) return DUE.suppliers.length ? `<div class="note err">Stock suggestions aren't available yet (the order sheet hasn't been worked out). Staff requests below are current — check counts before ordering.</div>` : "";
   const mins = Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 60000));
   const full = new Date(at).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   const age = mins < 60 ? `${mins} min ago` : mins < 2880 ? `${Math.round(mins / 60)} hours ago` : `${Math.round(mins / 1440)} days ago`;

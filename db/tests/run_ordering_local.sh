@@ -5,6 +5,7 @@
 # 2. clean rollback: tables dropped, columns gone, delivery_app_selfcheck restored byte-for-byte
 # 3. rollback refuses while supplier_schedules holds calendar values (nothing changed)
 # 4. rollback with staff requests archives them; the migration re-applies afterwards
+# 5. concurrency: two sessions racing order_request_add (tests/ordering_v1_concurrency.sh)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 P="psql -X -q -v ON_ERROR_STOP=1"
@@ -20,6 +21,11 @@ out=$(cat migrations/20261130_ordering_v1_01.sql tests/ordering_v1_rollback_test
 res=$(grep -o 'OV-RESULTS .*' <<<"$out" | head -1)
 if [ -z "$res" ]; then bad "test did not reach OV-RESULTS"; echo "$out" | tail -20; else echo "$res"; grep -q '"failed": 0' <<<"$res" || fail=1; fi
 [ "$(q $D "select to_regclass('order_requests') is null")" = t ] && ok "test left nothing behind" || bad "test residue"
+
+C=poppies_ordering_conc
+fresh $C
+$P -1 -d $C -f migrations/20261130_ordering_v1_01.sql >/dev/null || bad "migration did not apply (concurrency db)"
+tests/ordering_v1_concurrency.sh $C || fail=1
 
 before=$(q $D "select md5(pg_get_functiondef('delivery_app_selfcheck()'::regprocedure))")
 $P -1 -d $D -f migrations/20261130_ordering_v1_01.sql >/dev/null || bad "migration did not apply"

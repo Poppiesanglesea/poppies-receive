@@ -286,6 +286,9 @@ begin
 
   -- one open request per item (or per free text): serialise concurrent adds of the same thing
   perform pg_advisory_xact_lock(hashtext('order_request:' || coalesce(v_item::text, 'text:' || lower(v_text))));
+  -- a concurrent retry of this op_id may have committed while this call waited for the lock: replay it, don't re-decide
+  v_rep := order_request_replay(p_op_id, v_norm);
+  if v_rep is not null then return v_rep; end if;
   select r2.id into v_id from v_order_requests r2
    where r2.effective_status in ('open', 'on_order')
      and ((v_item is not null and r2.stock_item_id = v_item)

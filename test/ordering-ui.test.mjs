@@ -289,3 +289,25 @@ test('stock suggestion age: full date when fresh, a visible warning when the ref
   assert.match(old.app(), /out of date/);
   assert.match(old.app(), /7 days ago/);
 });
+
+// ---------- Codex hardening pass (30 Nov)
+test('countdowns keep running after a request closes and the board redraws', async () => {
+  const a = boardPage((b, p) => [200, { ok: true, request: { id: Number(p.split('/')[3]), status: b.status } }]);
+  a.run('globalThis.__tick = null; setInterval = (f) => { globalThis.__tick = f; return 1; }; clearInterval = () => { globalThis.__cleared = (globalThis.__cleared || 0) + 1; };');
+  await a.run('dueScreen(0)');
+  await a.run('reqStatus(12, "cancelled")');      // redraws the board
+  const i = a.run('DUE.suppliers.findIndex(s => s.supplier === "Supplier A")');
+  a.el('cd' + i).textContent = 'stale';
+  a.run('__cleared = 0; __tick()');
+  assert.match(a.el('cd' + i).textContent, /closes in/, 'the timer bound to the redrawn board still ticks');
+  assert.equal(a.run('__cleared'), 0);
+});
+
+test('suppliers due but no stock snapshot yet: a visible warning, not an empty-looking board', async () => {
+  const a = page(async () => [200, structuredClone(DUE)], { owner: true });   // fixture has no sheet_built_at
+  await a.run('dueScreen(0)');
+  assert.match(a.app(), /Stock suggestions aren't available yet/);
+  const none = page(async () => [200, { date: '2026-12-07', suppliers: [], unscheduled: [] }], { owner: true });
+  await none.run('dueScreen(0)');
+  assert.doesNotMatch(none.app(), /aren't available yet/);
+});

@@ -93,6 +93,24 @@ Rev 2 evidence:
 - Live rolled-back run **115/115**.
 - Residue check 13/13 clean.
 
+## Rev 3, 30 Nov (Codex hardening pass on 28d7657; local verification only)
+1. **Concurrent adds.** `order_request_add` re-checks the op_id replay after it takes the item lock.
+   - Before this, a retry racing its original, or a conflicting reuse of the op_id, answered "already on the list".
+   - That stored the op twice; the op_conflict was missed.
+   - New `db/tests/ordering_v1_concurrency.sh` races two real sessions in 4 cases: same op; two ops on one item; the same already-listed op; the same op with other details.
+   - Cases A and D fail on 28d7657 and pass now. `run_ordering_local.sh` runs it.
+2. **Countdowns survive a redraw.** Closing a request redraws the board, and the redraw now starts a fresh 30 s timer for that view (`startDueTick`). Before this, the countdowns froze.
+3. **Missing snapshot is visible.** Suppliers due with no stock snapshot ever built now show a red "stock suggestions aren't available yet" note, instead of what looked like an empty board.
+
+Evidence for rev 3 (local, disposable PostgreSQL 16; not run against live):
+- Node 189/189; check-edge ok.
+- SQL 113/113.
+- Concurrency 11/11.
+- Rollback and re-apply checks 17/17.
+- The 2 new page tests and concurrency cases A and D fail on 28d7657.
+
+Live evidence is unchanged from rev 2 (115/115 on the 1093193 migration, residue 13/13). Rev 3 adds only the replay re-check to the database side.
+
 ## Decisions taken in the build
 - **Auto-close is a view-time rule, not a trigger or job.**
   - The rule: a request for a stock item is effectively `received` once `stock_ledger` has a `movement_type = 'delivery'`, `qty_base > 0` row for that item with `created_at > requested_at`.
