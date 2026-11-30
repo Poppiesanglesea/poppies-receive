@@ -12,6 +12,7 @@ Ordering is suggest-only. Nothing in v1 places an order, emails a supplier, chan
     `standing_order`, `standing_order_note`, `departments`, `schedule_confirmed_on`.
     - No defaults, so no row is written on apply and unknown stays null.
     - Existing columns are unchanged.
+  - New table `order_request_add_ops` (rev 2): op_id replay for "already on the list" answers.
   - New table `order_requests` (staff "Running low"). Either `stock_item_id` or `free_text` is required.
     - `supplier` comes from the newest `supplier_product_map` row; it can be overridden.
     - `requested_by` must be in `app_config.delivery_staff_names`; the database checks this as well as the Edge.
@@ -68,6 +69,25 @@ Ordering is suggest-only. Nothing in v1 places an order, emails a supplier, chan
   - Owner only, "Supplier calendar": every regular supplier (`suppliers.ad_hoc = false`). Missing fields are orange, there is a "Missing only" filter, and editing uses day toggles, a time field, a method list, the target, departments, standing order and "confirmed".
     - A schedule row that matches no regular supplier is flagged "no supplier match".
 
+## Rev 2, 30 Nov (after Codex review of a2e5dec)
+1. **Rollback guard is exact.** The migration records the patched `delivery_app_selfcheck` as `post-ordering-v1-2026-11-30`.
+   The rollback restores the backup only while the live definition equals that record byte for byte. Any later edit, including one that keeps the `order_` check, makes it refuse.
+   - Local test: a later edit that keeps the predicate is refused, and the edit is kept.
+2. **"Already on the list" answers are stored per op_id** in the new table `order_request_add_ops` (op_id, normalised input, request). New helper `order_request_replay`.
+   - A retry after the request closes replays the first answer and creates no new row.
+   - Reusing that op_id with other details is `op_conflict`.
+   - The rollback drops this table, or archives it with the requests.
+3. **Copy order keeps unquantified staff requests.** A line with an open staff request and no quantity chosen is copied as "qty to confirm", whether it is staff-only or merged with a held suggestion. A quantity Josh set to 0 on purpose leaves it out.
+4. **Closed requests leave the board.** After Cancel, or a 409 `already_closed` / received reply:
+   - the request is removed;
+   - a staff-only line goes, along with its quantity;
+   - a suggestion it was merged with stays as a plain suggestion and keeps its nudged quantity;
+   - it drops off the "not ordering today" list.
+   - Quantities are now keyed by product or by request, not by position.
+5. (Optional item) **Snapshot age.** The board shows the full date and age of the stock suggestions. After 45 minutes it shows a red "out of date" note.
+
+Each fix has a regression test that fails on a2e5dec: 4 page tests, 6 SQL checks and 2 local rollback checks.
+
 ## Decisions taken in the build
 - **Auto-close is a view-time rule, not a trigger or job.**
   - The rule: a request for a stock item is effectively `received` once `stock_ledger` has a `movement_type = 'delivery'`, `qty_base > 0` row for that item with `created_at > requested_at`.
@@ -99,12 +119,12 @@ Ordering is suggest-only. Nothing in v1 places an order, emails a supplier, chan
 - **Staff requests use the device key with no sign-in**, as agreed. The name must be on the staff list.
 
 ## Evidence
-- Node: `node --experimental-strip-types --test test/*.test.mjs` passes 183/183.
-  - That is the 151 existing tests, plus 23 Edge tests in `test/ordering-edge.test.mjs` and 9 page tests in `test/ordering-ui.test.mjs`.
+- Node: `node --experimental-strip-types --test test/*.test.mjs` passes 187/187.
+  - That is the 151 existing tests, plus 23 Edge tests in `test/ordering-edge.test.mjs` and 13 page tests in `test/ordering-ui.test.mjs`.
   - Edge tests cover auth (owner-only, 403 before any database call), validation before any database call, idempotent retry with the same op_id after a 503, database code mapping, 500 on read errors, the 503 path for config failure, the date check and Melbourne "today".
 - `node scripts/check-edge.mjs` reports ok.
 - Local (`db/tests/local/ordering_base.sql` includes a pg_cron stand-in): `PGHOST=/tmp PGPORT=54329 PGUSER=postgres db/tests/run_ordering_local.sh` builds a disposable PostgreSQL 16 from `db/tests/local/ordering_base.sql`, which has production column lists and verbatim helper functions.
-  - SQL test 106/106, rolled back.
+  - SQL test 113/113, rolled back.
   - The selfcheck is ok after apply.
   - A re-run is refused.
   - A clean rollback drops the empty tables and the nine columns, and restores `delivery_app_selfcheck` byte-for-byte.

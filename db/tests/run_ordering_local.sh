@@ -34,6 +34,11 @@ $P -1 -d $D -f rollback/20261130_ordering_v1_01_rollback.sql >/dev/null || bad "
 [ "$(q $D "select to_regclass('order_sheet_snapshot') is null")" = t ] && ok "snapshot tables dropped" || bad "snapshot left"
 
 $P -1 -d $D -f migrations/20261130_ordering_v1_01.sql >/dev/null || bad "re-apply after rollback failed"
+# review 30 Nov: a later selfcheck edit that keeps the order_ check must block the rollback (nothing changed)
+q $D "do \$\$ begin execute replace(pg_get_functiondef('delivery_app_selfcheck()'::regprocedure), '''checked_at''', '''checked_at_later'''); end \$\$" >/dev/null
+$P -1 -d $D -f rollback/20261130_ordering_v1_01_rollback.sql >/dev/null 2>&1 && bad "rollback ran over a later selfcheck edit" || ok "rollback refused after a later selfcheck edit"
+[ "$(q $D "select delivery_app_selfcheck() ? 'checked_at_later' and to_regclass('order_requests') is not null")" = t ] && ok "later selfcheck edit kept" || bad "later edit lost"
+q $D "select fn_backup_restore('delivery_app_selfcheck', 'post-ordering-v1-2026-11-30')" >/dev/null
 q $D "insert into supplier_schedules (supplier_key, cutoff_local) values ('local x', '13:00')" >/dev/null
 $P -1 -d $D -f rollback/20261130_ordering_v1_01_rollback.sql >/dev/null 2>&1 && bad "rollback ran with calendar values" || ok "rollback refused with calendar values"
 [ "$(q $D "select to_regclass('order_requests') is not null and exists (select 1 from supplier_schedules where cutoff_local is not null)")" = t ] && ok "refused rollback changed nothing" || bad "refused rollback changed data"
@@ -43,6 +48,7 @@ q $D "insert into stock_items (name, department, count_unit) values ('Local item
 q $D "select order_request_add(jsonb_build_object('stock_item_id', (select max(id) from stock_items)), gen_random_uuid(), 'Local A')" >/dev/null
 $P -1 -d $D -f rollback/20261130_ordering_v1_01_rollback.sql >/dev/null || bad "rollback with requests failed"
 [ "$(q $D "select count(*) from order_requests_archived")" = 1 ] && ok "requests archived" || bad "requests not archived"
+[ "$(q $D "select to_regclass('order_request_add_ops_archived') is not null")" = t ] && ok "add ops archived" || bad "add ops not archived"
 [ "$(q $D "select has_table_privilege('anon', 'order_requests_archived', 'select')")" = f ] && ok "archive not readable by anon" || bad "archive readable"
 $P -1 -d $D -f migrations/20261130_ordering_v1_01.sql >/dev/null && ok "re-applies after an archiving rollback" || bad "re-apply after archive failed"
 exit $fail

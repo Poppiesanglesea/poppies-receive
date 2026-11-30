@@ -219,3 +219,73 @@ test('Supplier calendar: missing fields highlighted; save sends the calendar fie
     order_channel: 'email', order_target: 'orders inbox', standing_order: false, standing_order_note: null, schedule_confirmed_on: null });
   assert.match(a.app(), /Saved Supplier B/);
 });
+
+// ---------- review 30 Nov (Codex): regressions
+const DUE2 = () => {
+  const d = structuredClone(DUE);
+  const a = d.suppliers.find(s => s.supplier === 'Supplier A');
+  a.lines[0] = { ...a.lines[0], source: 'both', requests: [{ ...OPEN, id: 14, name: 'Honey jar' }] };   // valid suggestion + staff request
+  return d;
+};
+const boardPage = (reply) => page(async (p, b) => !b ? [200, DUE2()] : reply(b, p), { owner: true });
+const idxA = (a) => a.run('DUE.suppliers.findIndex(s => s.supplier === "Supplier A")');
+
+test('copy: a staff request merged with a held suggestion is kept with "qty to confirm" without any nudge', async () => {
+  const a = boardPage(() => [200, { ok: true }]);
+  await a.run('dueScreen(0)');
+  const i = idxA(a);
+  await a.run(`copyOrder(${i})`);
+  assert.match(a.copied(), /- Granola \(qty to confirm\)/);
+  assert.match(a.copied(), /- Paper bags \(qty to confirm\)/);
+  assert.match(a.copied(), /- 2 x 2 x 6 Honey jar/);
+  a.run(`setQty(${i},1,0)`);                      // Josh chose 0 on purpose: left out
+  await a.run(`copyOrder(${i})`);
+  assert.doesNotMatch(a.copied(), /Granola/);
+});
+
+test('cancel: a staff-only line leaves the board and the copied order; a suggestion keeps its own quantity', async () => {
+  const a = boardPage((b, p) => [200, { ok: true, request: { id: Number(p.split('/')[3]), status: b.status } }]);
+  await a.run('dueScreen(0)');
+  let i = idxA(a);
+  a.run(`nudge(${i},0,1)`);                       // honey 2 -> 3
+  await a.run('reqStatus(12, "cancelled")');      // staff-only Paper bags
+  i = idxA(a);
+  await a.run(`copyOrder(${i})`);
+  assert.doesNotMatch(a.copied(), /Paper bags/);
+  assert.doesNotMatch(a.app(), /Paper bags/);
+  assert.match(a.app(), /taken off the list/);
+  await a.run('reqStatus(14, "cancelled")');      // the request on the honey suggestion
+  i = idxA(a);
+  await a.run(`copyOrder(${i})`);
+  assert.match(a.copied(), /- 3 x 2 x 6 Honey jar/, 'suggestion and its nudged quantity stay');
+  assert.equal(a.run(`DUE.suppliers[${i}].lines[0].source`), 'suggested');
+});
+
+test('an already_closed (received) reply also takes the request off the board and the unscheduled list', async () => {
+  const a = boardPage((b, p) => [409, { ok: false, code: 'already_closed', request: { id: Number(p.split('/')[3]), status: 'received' } }]);
+  await a.run('dueScreen(0)');
+  await a.run('reqStatus(13, "on_order")');       // unscheduled Candle, received meanwhile
+  assert.doesNotMatch(a.app(), /Candle/);
+  assert.match(a.app(), /already received/);
+  await a.run('reqStatus(11, "on_order")');       // Granola request, received meanwhile
+  const i = idxA(a);
+  await a.run(`copyOrder(${i})`);
+  assert.doesNotMatch(a.copied(), /Granola/);
+  assert.match(a.app(), /Granola/, 'the held suggestion itself stays on the board');
+});
+
+test('stock suggestion age: full date when fresh, a visible warning when the refresh has stopped', async () => {
+  const mk = (minsAgo) => page(async () => {
+    const d = structuredClone(DUE);
+    for (const s of d.suppliers) s.sheet_built_at = new Date(Date.now() - minsAgo * 60000).toISOString();
+    return [200, d];
+  }, { owner: true });
+  const fresh = mk(12);
+  await fresh.run('dueScreen(0)');
+  assert.match(fresh.app(), /Stock suggestions as at .+ \(12 min ago\)/);
+  assert.doesNotMatch(fresh.app(), /out of date/);
+  const old = mk(7 * 1440);
+  await old.run('dueScreen(0)');
+  assert.match(old.app(), /out of date/);
+  assert.match(old.app(), /7 days ago/);
+});

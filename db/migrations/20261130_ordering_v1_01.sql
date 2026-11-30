@@ -8,7 +8,8 @@
 --  * supplier_schedules: nine new nullable columns (order_days, cutoff_local, delivery_days, order_channel,
 --    order_target, standing_order, standing_order_note, departments, schedule_confirmed_on) with checks.
 --    No existing column, row or value changes. No defaults, so unknown stays unknown (null).
---  * New table order_requests (staff "Running low"); new table order_request_ops (op_id replay for owner status changes).
+--  * New table order_requests (staff "Running low"); new tables order_request_add_ops (op_id replay when an add points
+--    at an existing request) and order_request_ops (op_id replay for owner status changes).
 --  * New view v_order_requests: the effective status of each request. Auto-close is a view-time rule: an open or
 --    on-order request for a stock item reads as 'received' once a delivery for that item is booked into stock_ledger
 --    (movement_type 'delivery', qty_base > 0) with created_at after requested_at. ingest_invoice_line is not touched,
@@ -24,7 +25,7 @@
 --  * delivery_app_selfcheck: now also checks order_% functions and that anon cannot read the new tables/view
 --    (anchored, asserted patch; backup label 'pre-ordering-v1-2026-11-30').
 -- Mutations on apply: nine new empty columns, three new tables (two empty; the snapshot is filled once from the order
--- sheet), one view, functions, one function replacement, one function_backup row, one pg_cron job. No data written to supplier_schedules or any other existing table.
+-- sheet), one view, functions, one function replacement, two function_backup rows (before and after the selfcheck patch), one pg_cron job. No data written to supplier_schedules or any other existing table.
 -- Rollback: db/rollback/20261130_ordering_v1_01_rollback.sql
 
 -- re-run guard: a second run would overwrite the selfcheck rollback point with this migration's own definition.
@@ -111,9 +112,18 @@ create table public.order_request_ops (
   result jsonb not null,
   created_at timestamptz not null default now()
 );
+-- an add whose answer was "already on the list": the op_id, its normalised input and the request it pointed at, so a
+-- retry replays that answer (even after the request closes) and a reuse with other details is an op_conflict
+create table public.order_request_add_ops (
+  op_id uuid primary key,
+  request_id bigint not null references public.order_requests(id),
+  op_body jsonb not null,
+  created_at timestamptz not null default now()
+);
 alter table public.order_requests enable row level security;
 alter table public.order_request_ops enable row level security;
-revoke all on public.order_requests, public.order_request_ops from public, anon, authenticated;
+alter table public.order_request_add_ops enable row level security;
+revoke all on public.order_requests, public.order_request_ops, public.order_request_add_ops from public, anon, authenticated;
 
 -- 3. effective status (auto-close at read time). A request with no stock item (free text) never auto-closes.
 create view public.v_order_requests as
@@ -209,6 +219,21 @@ language sql stable security definer set search_path to 'public' as $$
     from hits h
 $$;
 
+-- 6a. replay of an add by op_id (order_requests.op_id for a new request, order_request_add_ops for "already on the
+-- list"). Null when the op_id is unused.
+create or replace function public.order_request_replay(p_op_id uuid, p_norm jsonb) returns jsonb
+language plpgsql stable security definer set search_path to 'public' as $$
+declare r record;
+begin
+  select id, op_body, false as listed into r from order_requests where op_id = p_op_id;
+  if not found then select request_id as id, op_body, true as listed into r from order_request_add_ops where op_id = p_op_id; end if;
+  if not found then return null; end if;
+  if r.op_body is distinct from p_norm then
+    return jsonb_build_object('http', 409, 'body', jsonb_build_object('ok', false, 'code', 'op_conflict', 'error', 'This request was already sent with different details.'));
+  end if;
+  return jsonb_build_object('http', 200, 'body', jsonb_build_object('ok', true, 'replayed', true, 'already_listed', r.listed, 'request', order_request_json(r.id)));
+end $$;
+
 -- 6. staff: add a request. Returns {http, body}. Idempotent per op_id: a retry with the same op_id and the same request
 -- replays the stored answer; the same op_id with a different request is 409 op_conflict. An item (or the same free
 -- text) that is already open or on order is not added twice: 200 with already_listed and the existing request.
@@ -216,7 +241,7 @@ create or replace function public.order_request_add(p_body jsonb, p_op_id uuid, 
 language plpgsql security definer set search_path to 'public' as $$
 declare
   v_item bigint; v_text text; v_sup text; v_src text := 'none'; v_dept text; v_qty text; v_note text; v_norm jsonb;
-  s record; r record; v_id bigint; v_raw text;
+  s record; r record; v_id bigint; v_raw text; v_rep jsonb;
 begin
   if p_op_id is null then return jsonb_build_object('http', 400, 'body', jsonb_build_object('ok', false, 'code', 'invalid', 'error', 'Missing op_id.')); end if;
   if not order_staff_ok(p_by) then return jsonb_build_object('http', 400, 'body', jsonb_build_object('ok', false, 'code', 'invalid', 'error', 'Pick your name first.')); end if;
@@ -246,14 +271,9 @@ begin
   v_norm := jsonb_build_object('stock_item_id', v_item, 'free_text', v_text, 'supplier', v_sup, 'department', v_dept,
                                'qty_hint', v_qty, 'note', v_note, 'by', btrim(p_by));
 
-  -- replay
-  select * into r from order_requests where op_id = p_op_id;
-  if found then
-    if r.op_body = v_norm then
-      return jsonb_build_object('http', 200, 'body', jsonb_build_object('ok', true, 'replayed', true, 'request', order_request_json(r.id)));
-    end if;
-    return jsonb_build_object('http', 409, 'body', jsonb_build_object('ok', false, 'code', 'op_conflict', 'error', 'This request was already sent with different details.'));
-  end if;
+  -- replay (a new request or an "already on the list" answer, stored per op_id)
+  v_rep := order_request_replay(p_op_id, v_norm);
+  if v_rep is not null then return v_rep; end if;
 
   if v_item is not null then
     select * into s from stock_items where id = v_item;
@@ -272,6 +292,7 @@ begin
           or (v_item is null and r2.stock_item_id is null and lower(btrim(r2.free_text)) = lower(v_text)))
    order by r2.requested_at desc limit 1;
   if v_id is not null then
+    insert into order_request_add_ops (op_id, request_id, op_body) values (p_op_id, v_id, v_norm);
     return jsonb_build_object('http', 200, 'body', jsonb_build_object('ok', true, 'already_listed', true, 'request', order_request_json(v_id)));
   end if;
 
@@ -281,11 +302,8 @@ begin
   return jsonb_build_object('http', 200, 'body', jsonb_build_object('ok', true, 'request', order_request_json(v_id)));
 exception when unique_violation then
   -- a concurrent retry of the same op_id committed first: replay it
-  select * into r from order_requests where op_id = p_op_id;
-  if found and r.op_body = v_norm then
-    return jsonb_build_object('http', 200, 'body', jsonb_build_object('ok', true, 'replayed', true, 'request', order_request_json(r.id)));
-  end if;
-  return jsonb_build_object('http', 409, 'body', jsonb_build_object('ok', false, 'code', 'op_conflict', 'error', 'This request was already sent with different details.'));
+  return coalesce(order_request_replay(p_op_id, v_norm),
+    jsonb_build_object('http', 409, 'body', jsonb_build_object('ok', false, 'code', 'op_conflict', 'error', 'This request was already sent with different details.')));
 end $$;
 
 -- 7. open requests (effective open or on order), newest first; optional supplier filter. Read-only.
@@ -534,10 +552,15 @@ begin
   if d = o then raise exception 'delivery_app_selfcheck patch 1 (order_ functions) did not apply'; end if;
   o := d;
   d := replace(d, $a$'invoice_lines','stock_ledger','ingest_unmatched')$a$,
-                  $a$'invoice_lines','stock_ledger','ingest_unmatched','order_requests','order_request_ops','v_order_requests','supplier_schedules','order_sheet_snapshot','order_sheet_snapshot_meta')$a$);
+                  $a$'invoice_lines','stock_ledger','ingest_unmatched','order_requests','order_request_ops','order_request_add_ops','v_order_requests','supplier_schedules','order_sheet_snapshot','order_sheet_snapshot_meta')$a$);
   if d = o then raise exception 'delivery_app_selfcheck patch 2 (order tables) did not apply'; end if;
   execute d;
 end $$;
+-- the exact post-migration definition: the rollback restores the backup only while the live function still equals it
+insert into public.function_backup (label, fn_name, signature, definition)
+select 'post-ordering-v1-2026-11-30', p.proname, p.oid::regprocedure::text, pg_get_functiondef(p.oid)
+  from pg_proc p
+ where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname = 'delivery_app_selfcheck';
 
 -- 13. privileges: service role only
 do $$

@@ -1156,7 +1156,9 @@ function dueOrder(list) {
   const rank = s => { const m = minsLeft(s); return m == null ? 1 : m > 0 ? 0 : 2; };
   return list.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || (minsLeft(a.s) ?? 0) - (minsLeft(b.s) ?? 0) || a.s.supplier.localeCompare(b.s.supplier));
 }
-const qtyKey = (s, l, j) => `${DUE.date}|${s.supplier}|${l.stock_item_id ?? "t" + j}`;
+// keyed by product, or by the staff request for a typed item, so removing a closed line never shifts another line's quantity
+const qtyKey = (s, l, j) => `${DUE.date}|${s.supplier}|${l.stock_item_id ?? "r" + (((l.requests || [])[0] || {}).id ?? j)}`;
+const activeReqs = (l) => (l.requests || []).filter(q => q.status === "open" || q.status === "on_order");
 function lineQty(s, l, j) { const k = qtyKey(s, l, j); return k in QTY ? QTY[k] : (l.needs_order && l.order_packs != null ? Number(l.order_packs) : 0); }
 function nudge(i, j, d) {
   const s = DUE.suppliers[i], l = s.lines[j], k = qtyKey(s, l, j);
@@ -1198,7 +1200,7 @@ function drawDue(msg = "") {
   for (const q of DUE.unscheduled || []) (groups[q.supplier || "Supplier not known yet"] ||= []).push(q);
   $(`<h2>Orders due ${t ? "tomorrow" : "today"} · ${esc(dday(DUE.date))}</h2>
     <div class="row" style="margin-top:0"><button class="${t ? "secondary" : "primary"} small" onclick="dueScreen(0)">Today</button><button class="${t ? "primary" : "secondary"} small" onclick="dueScreen(1)">Tomorrow</button></div>
-    <p class="muted">Suggestions only — nothing is ordered from here. Quantity changes stay on this iPad.${DUE.suppliers[0] && DUE.suppliers[0].sheet_built_at ? ` Stock suggestions as at ${esc(melTime(DUE.suppliers[0].sheet_built_at))} (refreshed every 20 minutes).` : ""}</p>
+    <p class="muted">Suggestions only — nothing is ordered from here. Quantity changes stay on this iPad.</p>${sheetAge()}
     ${msg ? `<div class="note">${esc(msg)}</div>` : ""}
     ${DUE.suppliers.length ? dueOrder(DUE.suppliers).map(({ s, i }) => dueCard(s, i)).join("") : `<p>No supplier has ${t ? "tomorrow" : "today"} as an order day. Set order days in the supplier calendar.</p>`}
     ${Object.keys(groups).length ? `<h3>Running low — suppliers not ordering ${t ? "tomorrow" : "today"}</h3>${Object.keys(groups).sort().map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
@@ -1208,9 +1210,11 @@ function drawDue(msg = "") {
 function orderText(i) {
   const s = DUE.suppliers[i], out = [];
   s.lines.forEach((l, j) => {
-    const n = lineQty(s, l, j);
-    if (l.source === "staff" && !n) out.push(`- ${l.name} (qty to confirm)`);
-    else if (n > 0) out.push(`- ${num(n)} x ${l.pack_label ? l.pack_label + " " : ""}${l.name}`);
+    // a quantity above 0 is ordered; an open staff request with no quantity chosen is listed to confirm (staff-only or
+    // merged with a held suggestion alike); a quantity Josh set to 0 on purpose leaves the line out
+    const n = lineQty(s, l, j), chosen = qtyKey(s, l, j) in QTY;
+    if (n > 0) out.push(`- ${num(n)} x ${l.pack_label ? l.pack_label + " " : ""}${l.name}`);
+    else if (!chosen && activeReqs(l).length) out.push(`- ${l.name} (qty to confirm)`);
   });
   return `Order for ${s.supplier} — ${dday(DUE.date)}\n${out.join("\n") || "(no lines)"}\n`;
 }
@@ -1229,7 +1233,8 @@ async function reqStatus(id, status) {
     const r = await api(`/owner/order-requests/${id}/status`, { method: "POST", body: JSON.stringify({ op_id: REQ_OPS[key], status }) });
     if (r.ok || r.status === 409) {
       delete REQ_OPS[key];
-      const q = r.body.request || {};
+      const q = r.body.request || {}, now = q.status || status;
+      if (now === "cancelled" || now === "received") return closeRequest(id, now);
       for (const s of DUE.suppliers) for (const l of s.lines) for (const x of l.requests || []) if (x.id === id) Object.assign(x, q);
       for (const x of DUE.unscheduled || []) if (x.id === id) Object.assign(x, q);
       if (box) box.innerHTML = q.status === "on_order" ? '<span class="pill">on order</span>' : `<span class="pill${q.status === "cancelled" ? " bad" : ""}">${esc((q.status || status).replace("_", " "))}</span>`;
@@ -1237,6 +1242,35 @@ async function reqStatus(id, status) {
     }
     if (box) box.innerHTML = `<span class="note err" style="display:inline-block;margin:0">${esc(r.body.error || "Couldn't save.")}</span> <button class="secondary small" onclick="reqStatus(${id},'${status}')">Try again</button>`;
   });
+}
+
+// A cancelled or received request leaves the board: its staff-only line goes (with its quantity), a suggestion it was
+// merged with stays as a plain suggestion, and it drops off the "not ordering today" list. Then the board is redrawn.
+function closeRequest(id, status) {
+  for (const s of DUE.suppliers) {
+    s.lines = s.lines.filter((l, j) => {
+      if (!(l.requests || []).some(x => x.id === id)) return true;
+      const key = qtyKey(s, l, j);
+      l.requests = l.requests.filter(x => x.id !== id);
+      if (l.requests.length) return true;
+      if (l.source === "staff") { delete QTY[key]; return false; }
+      if (l.source === "both") l.source = "suggested";
+      return true;
+    });
+  }
+  DUE.unscheduled = (DUE.unscheduled || []).filter(x => x.id !== id);
+  drawDue(status === "received" ? "That request was already received, so it's off the list." : "Request cancelled and taken off the list.");
+}
+// How old the stock suggestions are. The snapshot refreshes every 20 minutes; after 45 the board says so plainly.
+function sheetAge() {
+  const at = (DUE.suppliers.find(x => x.sheet_built_at) || {}).sheet_built_at;
+  if (!at) return "";
+  const mins = Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 60000));
+  const full = new Date(at).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const age = mins < 60 ? `${mins} min ago` : mins < 2880 ? `${Math.round(mins / 60)} hours ago` : `${Math.round(mins / 1440)} days ago`;
+  return mins > 45
+    ? `<div class="note err">Stock suggestions are out of date: last worked out ${esc(full)} (${age}). The 20-minute refresh may have stopped — check counts before ordering, and tell Claude.</div>`
+    : `<p class="muted" style="margin-top:-8px">Stock suggestions as at ${esc(full)} (${age}).</p>`;
 }
 
 // ---------- Josh: supplier calendar

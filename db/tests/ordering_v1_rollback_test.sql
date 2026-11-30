@@ -198,6 +198,25 @@ begin
   perform pg_temp.ck('status: unknown status 400', (order_request_set_status(req4, 'lost', gen_random_uuid(), 'Josh')->>'http')::int = 400);
   perform pg_temp.ck('status: unknown id 404', (order_request_set_status(-1, 'open', gen_random_uuid(), 'Josh')->>'http')::int = 404);
 
+  -- ---------- review 30 Nov: an "already on the list" answer is stored per op_id and replays after the request closes
+  declare opa uuid := gen_random_uuid(); opb uuid := gen_random_uuid(); rx bigint; rb jsonb;
+  begin
+    r := order_request_add(jsonb_build_object('stock_item_id', i3), opa, 'ZZT Fern'); rx := (r->'body'->'request'->>'id')::bigint;
+    rb := order_request_add(jsonb_build_object('stock_item_id', i3, 'qty_hint', 'none'), opb, 'ZZT Rach');
+    perform pg_temp.ck('listed op: first answer already_listed', (rb->'body'->>'already_listed')::boolean and (rb->'body'->'request'->>'id')::bigint = rx);
+    perform order_request_set_status(rx, 'cancelled', gen_random_uuid(), 'Josh');
+    r := order_request_add(jsonb_build_object('stock_item_id', i3, 'qty_hint', 'none'), opb, 'ZZT Rach');   -- lost reply, same retry
+    perform pg_temp.ck('listed op: retry after closure replays (same request, no new row)', (r->>'http')::int = 200 and (r->'body'->>'replayed')::boolean
+                       and (r->'body'->>'already_listed')::boolean and (r->'body'->'request'->>'id')::bigint = rx
+                       and r->'body'->'request'->>'status' = 'cancelled'
+                       and (select count(*) from order_requests where stock_item_id = i3) = 1, r::text);
+    r := order_request_add(jsonb_build_object('stock_item_id', i3, 'qty_hint', '3 left'), opb, 'ZZT Rach');
+    perform pg_temp.ck('listed op: reuse with other details is op_conflict', (r->>'http')::int = 409 and r->'body'->>'code' = 'op_conflict');
+    r := order_request_add(jsonb_build_object('stock_item_id', i3), opa, 'ZZT Rach');
+    perform pg_temp.ck('new-request op: reuse by another name is op_conflict', (r->>'http')::int = 409);
+    perform pg_temp.ck('listed op stored once', (select count(*) from order_request_add_ops where op_id = opb) = 1);
+  end;
+
   -- ---------- schedules (editor)
   insert into supplier_schedules (supplier_key, supplier_label, min_order_value, notes) values ('zzt a', 'ZZT Supplier A', 100, 'zzt note');
   r := order_schedule_upsert('zzt alias a', jsonb_build_object('order_days', jsonb_build_array('Wed', 'Mon', 'Mon'), 'cutoff_local', '13:00',
@@ -295,6 +314,9 @@ begin
                      and not has_table_privilege('anon', 'order_request_ops', 'select') and not has_table_privilege('anon', 'v_order_requests', 'select'));
   perform pg_temp.ck('RLS on new tables', (select bool_and(relrowsecurity) from pg_class where oid in ('order_requests'::regclass, 'order_request_ops'::regclass)));
   perform pg_temp.ck('backup row written once', (select count(*) from function_backup where label = 'pre-ordering-v1-2026-11-30') = 1);
+  perform pg_temp.ck('post-migration selfcheck recorded exactly', (select definition from function_backup where label = 'post-ordering-v1-2026-11-30')
+                     = pg_get_functiondef('public.delivery_app_selfcheck()'::regprocedure));
+  perform pg_temp.ck('no anon on order_request_add_ops', not has_table_privilege('anon', 'order_request_add_ops', 'select'));
 end $T$;
 
 do $$ begin
