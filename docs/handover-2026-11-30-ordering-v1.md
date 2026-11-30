@@ -110,9 +110,9 @@ Ordering is suggest-only. Nothing in v1 places an order, emails a supplier, chan
   - A clean rollback drops the empty tables and the nine columns, and restores `delivery_app_selfcheck` byte-for-byte.
   - Rollback is refused, with nothing changed, while any calendar value is set.
   - A rollback with requests archives them (not readable by anon), and the migration re-applies afterwards.
-- Live rolled-back run (`db/tests/ordering_v1_rollback_test.sql` appended to the migration, one query, ends in a raise): see the PR description for the counts and timings.
+- Live rolled-back run (`db/tests/ordering_v1_rollback_test.sql` appended to the migration, one query, ends in a raise), 30 Nov: **108/108**. That is the 106 local checks plus 2 that only run on real data: the board loads from the snapshot in under 1 s, and the snapshot holds the same lines as the live view.
   - The first live run (board reading the view directly) passed 102/103. The failure was a 12.8 s board load, which led to the snapshot.
-  - Residue check afterwards: `db/tests/ordering_v1_residue_check.sql`.
+  - Residue check afterwards (`db/tests/ordering_v1_residue_check.sql`): 12/12 clean, and `delivery_app_selfcheck` is ok.
   - It covers Melbourne weekday and cut-off: AEDT, AEST, the day DST starts, and the default date at UTC/Melbourne midnight.
   - It also covers auto-close (after, before, a negative delivery, a non-delivery movement, free text), idempotency, already-listed, status transitions, upsert validation, privileges and the selfcheck.
   - Inside the transaction, the order sheet is timed for real first, then replaced by a stub with the same columns so line merging is checked against known rows.
