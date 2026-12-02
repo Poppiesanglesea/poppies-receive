@@ -1309,7 +1309,8 @@ function lineRow(s, i, l, j) {
 function dueCard(s, i) {
   const m = minsLeft(s), cls = m == null ? "" : m <= 0 ? " closed" : m <= 60 ? " soon" : "";
   const main = [], manual = [];
-  s.lines.forEach((l, j) => ((l.planning_basis === "manual_retail_sales" && !(l.requests || []).length && !l.needs_order) ? manual : main).push([l, j]));
+  // check_shelves (set per schedule): every line without a staff request goes under "Check shelves"
+  s.lines.forEach((l, j) => ((!(l.requests || []).length && (s.check_shelves || (l.planning_basis === "manual_retail_sales" && !l.needs_order))) ? manual : main).push([l, j]));
   const target = [CHANNEL[s.order_channel] || (s.order_channel ? esc(s.order_channel) : ""), s.order_target ? esc(s.order_target) : ""].filter(Boolean).join(" · ") || '<span class="pill warn">order method not set</span>';
   const min = s.min_order_value != null ? `Minimum ${money(s.min_order_value)}${s.min_order_confirmed ? "" : " (unconfirmed)"}` : "Minimum not known";
   const basket = s.basket_estimate != null ? ` · basket about ${money(s.basket_estimate)} from ${s.basket_lines} line${s.basket_lines === 1 ? "" : "s"} with a known cost` : "";
@@ -1319,7 +1320,7 @@ function dueCard(s, i) {
     <p class="muted" style="margin:4px 0">${min}${basket}</p>
     ${s.standing_order ? `<p style="margin:4px 0"><span class="pill">Standing order</span> ${esc(s.standing_order_note || "")}</p>` : ""}
     ${s.schedule_confirmed_on ? "" : '<span class="pill warn">schedule not confirmed</span>'}
-    ${main.length ? `<table style="margin-top:8px">${main.map(([l, j]) => lineRow(s, i, l, j)).join("")}</table>` : `<p class="muted">No suggestions or staff requests.</p>`}
+    ${main.length ? `<table style="margin-top:8px">${main.map(([l, j]) => lineRow(s, i, l, j)).join("")}</table>` : manual.length ? "" : `<p class="muted">No suggestions or staff requests.</p>`}
     ${manual.length ? `<details style="margin-top:8px"><summary>Check shelves — manual lines (${manual.length})</summary><p class="muted">Recent sales are a guide only.</p><table>${manual.map(([l, j]) => lineRow(s, i, l, j)).join("")}</table></details>` : ""}
     <div class="row"><button class="secondary" onclick="copyOrder(${i})">Copy order</button><span id="cp${i}" class="muted"></span></div></div>`;
 }

@@ -420,3 +420,17 @@ test('two schedules for one supplier: two labelled cards and calendar rows; a sa
   assert.equal(post.body.supplier, 'Two Run Co (produce)');
   assert.match(a.app(), /Saved Two Run Co \(produce\)/);
 });
+
+test('check_shelves schedule: suggested lines fold under Check shelves; staff requests stay on the card', async () => {
+  const due = { date: '2026-12-09', sheet_built_at: new Date().toISOString(), unscheduled: [], suppliers: [{
+    supplier: 'Shelf Co', schedule_key: 'shelf', check_shelves: true, cutoff_local: null, cutoff_at: null, order_channel: 'email', lines: [
+      { source: 'suggested', stock_item_id: 1, name: 'Kale', needs_order: true, order_packs: 3, pack_label: 'bunch', planning_basis: 'purchase', requests: [] },
+      { source: 'staff', stock_item_id: 2, name: 'Lemons', needs_order: null, requests: [{ ...OPEN, id: 21, name: 'Lemons', supplier: 'Shelf Co' }] } ] }] };
+  const a = page(async () => [200, structuredClone(due)], { owner: true });
+  await a.run('dueScreen(0)'); await flush();
+  const html = a.app(), fold = html.indexOf('Check shelves');
+  assert.ok(fold > 0, 'fold shown');
+  assert.match(html, /Check shelves — manual lines \(1\)/);
+  assert.ok(html.indexOf('Lemons') < fold && html.indexOf('Kale') > fold, 'request on the card, suggestion folded');
+  assert.doesNotMatch(html, /No suggestions or staff requests/);
+});
