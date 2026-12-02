@@ -1278,13 +1278,15 @@ function startDueTick() {
 // minutes to cut-off recomputed on the iPad between loads (the server's value is for the moment it answered)
 const minsLeft = (s) => s.cutoff_at ? Math.floor((new Date(s.cutoff_at).getTime() - Date.now()) / 60000) : null;
 function tickDue() { for (const [i, s] of DUE.suppliers.entries()) { const el = document.getElementById("cd" + i); if (el) el.textContent = untilText(minsLeft(s)); } }
+// a supplier with more than one schedule (e.g. produce and dairy runs) shows each schedule's own label
+const dueName = (s) => s.schedule_label || s.supplier;
 function dueOrder(list) {
   // still open first (soonest cut-off), then no cut-off, then closed
   const rank = s => { const m = minsLeft(s); return m == null ? 1 : m > 0 ? 0 : 2; };
-  return list.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || (minsLeft(a.s) ?? 0) - (minsLeft(b.s) ?? 0) || a.s.supplier.localeCompare(b.s.supplier));
+  return list.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || (minsLeft(a.s) ?? 0) - (minsLeft(b.s) ?? 0) || dueName(a.s).localeCompare(dueName(b.s)));
 }
 // keyed by product, or by the staff request for a typed item, so removing a closed line never shifts another line's quantity
-const qtyKey = (s, l, j) => `${DUE.date}|${s.supplier}|${l.stock_item_id ?? "r" + (((l.requests || [])[0] || {}).id ?? j)}`;
+const qtyKey = (s, l, j) => `${DUE.date}|${s.schedule_key || s.supplier}|${l.stock_item_id ?? "r" + (((l.requests || [])[0] || {}).id ?? j)}`;
 const activeReqs = (l) => (l.requests || []).filter(q => q.status === "open" || q.status === "on_order");
 function lineQty(s, l, j) { const k = qtyKey(s, l, j); return k in QTY ? QTY[k] : (l.needs_order && l.order_packs != null ? Number(l.order_packs) : 0); }
 function nudge(i, j, d) {
@@ -1311,7 +1313,7 @@ function dueCard(s, i) {
   const target = [CHANNEL[s.order_channel] || (s.order_channel ? esc(s.order_channel) : ""), s.order_target ? esc(s.order_target) : ""].filter(Boolean).join(" · ") || '<span class="pill warn">order method not set</span>';
   const min = s.min_order_value != null ? `Minimum ${money(s.min_order_value)}${s.min_order_confirmed ? "" : " (unconfirmed)"}` : "Minimum not known";
   const basket = s.basket_estimate != null ? ` · basket about ${money(s.basket_estimate)} from ${s.basket_lines} line${s.basket_lines === 1 ? "" : "s"} with a known cost` : "";
-  return `<div class="card due${cls}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3 style="margin:0">${esc(s.supplier)}</h3>
+  return `<div class="card due${cls}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3 style="margin:0">${esc(dueName(s))}</h3>
     <b id="cd${i}" style="color:${m != null && m <= 60 ? "var(--warn)" : "var(--ink)"}">${untilText(m)}</b></div>
     <p class="muted" style="margin:4px 0">${s.cutoff_local ? "Cut-off " + esc(String(s.cutoff_local).slice(0, 5)) + " · " : ""}${target}</p>
     <p class="muted" style="margin:4px 0">${min}${basket}</p>
@@ -1344,7 +1346,7 @@ function orderText(i) {
     if (n > 0) out.push(`- ${num(n)} x ${l.pack_label ? l.pack_label + " " : ""}${l.name}`);
     else if (!chosen && activeReqs(l).length) out.push(`- ${l.name} (qty to confirm)`);
   });
-  return `Order for ${s.supplier} — ${dday(DUE.date)}\n${out.join("\n") || "(no lines)"}\n`;
+  return `Order for ${dueName(s)} — ${dday(DUE.date)}\n${out.join("\n") || "(no lines)"}\n`;
 }
 async function copyOrder(i) {
   const text = orderText(i), el = document.getElementById("cp" + i);
@@ -1450,16 +1452,16 @@ function drawCal(msg = "") {
     ${msg ? `<div class="note ok">${esc(msg)}</div>` : ""}
     <div class="row" style="margin-top:0"><button class="${CAL.missingOnly ? "primary" : "secondary"} small" onclick="CAL.missingOnly=!CAL.missingOnly;drawCal()">Missing only</button></div>
     <div class="card" style="padding:8px 12px;overflow-x:auto"><table><thead><tr><th>Supplier</th><th>Order days</th><th>Cut-off</th><th>Method</th><th>Delivers</th><th>Confirmed</th></tr></thead><tbody>
-    ${rows.map(x => { const i = CAL.rows.indexOf(x); return `<tr style="border-top:1px solid var(--line);cursor:pointer" onclick="calEdit(${i})"><td><b>${esc(x.supplier)}</b>${x.orphan ? ' <span class="pill bad">no supplier match</span>' : ""}${x.standing_order ? ' <span class="pill">standing</span>' : ""}</td>
+    ${rows.map(x => { const i = CAL.rows.indexOf(x); return `<tr style="border-top:1px solid var(--line);cursor:pointer" onclick="calEdit(${i})"><td><b>${esc(dueName(x))}</b>${x.orphan ? ' <span class="pill bad">no supplier match</span>' : ""}${x.standing_order ? ' <span class="pill">standing</span>' : ""}</td>
       ${cell(x, "order_days", esc((x.order_days || []).join(" ")))}${cell(x, "cutoff_local", esc(x.cutoff_local || ""))}${cell(x, "order_channel", esc(CHANNEL[x.order_channel] || ""))}
       ${cell(x, "delivery_days", esc((x.delivery_days || []).join(" ")))}${cell(x, "schedule_confirmed_on", x.schedule_confirmed_on ? esc(dday(x.schedule_confirmed_on)) : "")}</tr>`; }).join("")}
     </tbody></table></div><div class="row"><button class="secondary" onclick="dueScreen(0)">Orders due today</button><button class="secondary" onclick="homeScreen()">Back</button></div>`);
 }
 function calEdit(i) {
   const x = CAL.rows[i]; if (!x || x.orphan) return;
-  CALF = { i, supplier: x.supplier, order_days: [...(x.order_days || [])], delivery_days: [...(x.delivery_days || [])], departments: [...(x.departments || [])], pending: false };
+  CALF = { i, supplier: x.supplier, saveAs: x.save_as || x.supplier, key: x.schedule_key, order_days: [...(x.order_days || [])], delivery_days: [...(x.delivery_days || [])], departments: [...(x.departments || [])], pending: false };
   const dayRow = (f) => `<div class="row days" style="margin-top:4px">${WEEK.map(d => `<button type="button" id="${f}-${d}" class="secondary small${CALF[f].includes(d) ? " on" : ""}" onclick="calToggle('${f}','${d}')">${d}</button>`).join("")}</div>`;
-  $(`<h2>${esc(x.supplier)}</h2>${x.notes ? `<p class="muted">Notes: ${esc(x.notes)}</p>` : ""}
+  $(`<h2>${esc(dueName(x))}</h2>${x.notes ? `<p class="muted">Notes: ${esc(x.notes)}</p>` : ""}
     <p><b>Order days</b> (the days Josh places the order)</p>${dayRow("order_days")}
     <p><label><b>Cut-off</b> (Melbourne time on an order day) <input id="cal-cut" type="time" value="${esc(x.cutoff_local || "")}" style="max-width:180px"></label></p>
     <p><label><b>How we order</b> <select id="cal-ch"><option value="">Not set</option>${Object.entries(CHANNEL).map(([k, v]) => `<option value="${k}"${x.order_channel === k ? " selected" : ""}>${v}</option>`).join("")}</select></label></p>
@@ -1483,7 +1485,7 @@ async function calSave() {
   const x = CAL.rows[f.i], val = id => document.getElementById(id).value.trim();
   const sort = (a, ref) => [...a].sort((p, q) => ref.indexOf(p) - ref.indexOf(q));
   const so = val("cal-so"), conf = document.getElementById("cal-conf").checked;
-  const body = { supplier: f.supplier,
+  const body = { supplier: f.saveAs,
     order_days: f.order_days.length ? sort(f.order_days, WEEK) : null, delivery_days: f.delivery_days.length ? sort(f.delivery_days, WEEK) : null,
     departments: f.departments.length ? sort(f.departments, ODEPTS) : null, cutoff_local: val("cal-cut") ? val("cal-cut").slice(0, 5) : null,
     order_channel: val("cal-ch") || null, order_target: val("cal-tgt") || null, standing_order: so === "yes" ? true : so === "no" ? false : null,
@@ -1493,10 +1495,10 @@ async function calSave() {
   const rows = CAL.rows;
   try {
     const r = await api("/owner/supplier-schedules", { method: "POST", body: JSON.stringify(body) });
-    const ok = r.ok && r.body.ok === true && r.body.schedule && r.body.schedule.supplier === f.supplier;
+    const ok = r.ok && r.body.ok === true && r.body.schedule && r.body.schedule.supplier === f.supplier && (!f.key || r.body.schedule.schedule_key === f.key);
     if (ok && rows === CAL.rows) rows[f.i] = r.body.schedule;     // keep the list current even if the user moved on
     if (CALF !== f || SCREEN !== "cal-edit") return;               // left the editor: never redraw over another screen
-    if (ok) return drawCal(`Saved ${f.supplier}.`);
+    if (ok) return drawCal(`Saved ${dueName(x)}.`);
     msg.innerHTML = `<span class="note err" style="display:block">${esc(r.body.error || "Couldn't save. Try again.")}</span>`;
   } finally { f.pending = false; if (CALF === f && btn) btn.disabled = false; }
 }

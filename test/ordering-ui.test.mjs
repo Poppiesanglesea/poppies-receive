@@ -391,3 +391,32 @@ test('calendar: Back (or Home) while a save is pending — the late reply update
     assert.deepEqual(a.run('JSON.parse(JSON.stringify(CAL.rows[0].order_days))'), ['Mon'], 'list data updated');
   }
 });
+
+// ---------- 2 Dec: a supplier with two schedules (e.g. produce and dairy runs)
+test('two schedules for one supplier: two labelled cards and calendar rows; a save targets that schedule', async () => {
+  const card = (key, label, cut, item) => ({ supplier: 'Two Run Co', schedule_key: key, schedule_label: label, cutoff_local: cut, cutoff_at: null,
+    order_channel: 'excel_form', lines: [{ source: 'suggested', stock_item_id: item.id, name: item.name, needs_order: true, order_packs: 2, pack_label: 'box', requests: [] }] });
+  const due = { date: '2026-12-09', sheet_built_at: new Date().toISOString(), unscheduled: [],
+    suppliers: [card('two a', 'Two Run Co (dairy)', '14:00', { id: 1, name: 'Milk' }), card('two b', 'Two Run Co (produce)', '18:00', { id: 2, name: 'Apples' })] };
+  const rows = [
+    { supplier: 'Two Run Co', schedule_key: 'two a', schedule_label: 'Two Run Co (dairy)', save_as: 'Two Run Co (dairy)', orphan: false, order_days: ['Wed'], missing: [] },
+    { supplier: 'Two Run Co', schedule_key: 'two b', schedule_label: 'Two Run Co (produce)', save_as: 'Two Run Co (produce)', orphan: false, order_days: ['Wed'], missing: [] },
+    { supplier: 'Solo Co', schedule_key: 'solo', schedule_label: null, save_as: 'Solo Co', orphan: false, order_days: ['Mon'], missing: [] } ];
+  const a = page(async (p, b) => p.startsWith('/owner/due-today') ? [200, structuredClone(due)]
+    : !b ? [200, structuredClone(rows)] : [200, { ok: true, schedule: { ...rows[1], order_target: b.order_target } }], { owner: true });
+  await a.run('dueScreen(0)'); await flush();
+  assert.match(a.app(), /Two Run Co \(dairy\)/);
+  assert.match(a.app(), /Two Run Co \(produce\)/);
+  a.run('nudge(0,0,1)');
+  assert.equal(a.run('lineQty(DUE.suppliers[1], DUE.suppliers[1].lines[0], 0)'), 2, 'quantities are kept per schedule');
+  await a.run('copyOrder(1)'); await flush();
+  assert.match(a.copied() || a.el('cp1').innerHTML, /Order for Two Run Co \(produce\)/);
+  await a.run('calScreen()');
+  assert.match(a.app(), /Two Run Co \(dairy\)[\s\S]*Two Run Co \(produce\)[\s\S]*Solo Co/);
+  a.run('calEdit(1)');
+  a.el('cal-tgt').value = 'produce form';
+  await a.run('calSave()');
+  const post = a.calls.find(c => c.method === 'POST');
+  assert.equal(post.body.supplier, 'Two Run Co (produce)');
+  assert.match(a.app(), /Saved Two Run Co \(produce\)/);
+});
