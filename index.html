@@ -101,6 +101,8 @@ td.miss{background:var(--warn-soft)}
 #own::before{content:"Josh only";width:100%;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--quiet)}
 #own>div,#own .row{display:contents}
 #own button::first-letter{text-transform:uppercase}
+.due details summary{font-weight:600;padding:10px 0;cursor:pointer}
+@media (max-width:600px){.duet td{padding:8px 2px}.duet .qty{gap:4px}.duet .qty button{width:38px;height:38px}.duet .qty input{width:48px}}
 /* Phone (Josh's iPhone): Josh-only buttons at the top of Home; iPad keeps them at the bottom. */
 @media (max-width:600px){main:has(>#own){display:flex;flex-direction:column}main:has(>#own)>*{min-width:0}#own{order:-1;margin:0 0 24px;padding:0 0 16px;border-top:0;border-bottom:1px dashed #d6d3d1}}
 @media (max-width:560px){.actions{grid-template-columns:1fr}}
@@ -1298,12 +1300,13 @@ function setQty(i, j, val) { const s = DUE.suppliers[i], l = s.lines[j], n = Num
 function reqButtons(q) {
   return `<span id="rq${q.id}">${q.status === "on_order" ? '<span class="pill">on order</span> ' : `<button class="secondary small" onclick="reqStatus(${q.id},'on_order')">On order</button> `}<button class="secondary small" onclick="reqStatus(${q.id},'cancelled')">Cancel</button></span>`;
 }
-function lineRow(s, i, l, j) {
-  const src = l.source === "staff" ? '<span class="pill staff">Staff</span>' : l.source === "both" ? '<span class="pill staff">Staff</span><span class="pill">Suggested</span>' : '<span class="pill">Suggested</span>';
-  const hold = l.hold_reason ? `<div class="note" style="margin:4px 0;padding:6px 10px">${esc(l.hold_reason)}</div>` : l.check_count && l.source !== "staff" ? `<span class="pill warn">check the count</span>` : "";
+// opt.shared: hold reasons already shown once above the list; opt.plain: drop the "Suggested" pill (every line in the list is one)
+function lineRow(s, i, l, j, opt = {}) {
+  const src = l.source === "staff" ? '<span class="pill staff">Staff</span>' : l.source === "both" ? '<span class="pill staff">Staff</span><span class="pill">Suggested</span>' : opt.plain ? "" : '<span class="pill">Suggested</span>';
+  const hold = l.hold_reason && !(opt.shared && opt.shared.has(l.hold_reason)) ? `<div class="note" style="margin:4px 0;padding:6px 10px">${esc(l.hold_reason)}</div>` : l.check_count && l.source !== "staff" ? `<span class="pill warn">check the count</span>` : "";
   const reqs = (l.requests || []).map(q => `<div class="muted">${reqWho(q)} ${reqButtons(q)}</div>`).join("");
   const info = [l.pack_label, l.on_hand != null ? "on hand " + num(l.on_hand) : "", l.last_delivery ? "last in " + dday(l.last_delivery) : ""].filter(Boolean).map(esc).join(" · ");
-  return `<tr style="border-top:1px solid var(--line)"><td><b>${esc(l.name)}</b> ${src}${info ? `<div class="muted">${info}</div>` : ""}${hold}${reqs}</td>
+  return `<tr class="dl" data-n="${esc(String(l.name || "").toLowerCase())}" style="border-top:1px solid var(--line)"><td><b>${esc(l.name)}</b> ${src}${info ? `<div class="muted">${info}</div>` : ""}${hold}${reqs}</td>
     <td style="text-align:right;white-space:nowrap"><span class="qty"><button class="secondary" onclick="nudge(${i},${j},-1)">−</button><input id="q${i}_${j}" inputmode="numeric" value="${esc(lineQty(s, l, j))}" onchange="setQty(${i},${j},this.value)"><button class="secondary" onclick="nudge(${i},${j},1)">+</button></span></td></tr>`;
 }
 function dueCard(s, i) {
@@ -1311,6 +1314,11 @@ function dueCard(s, i) {
   const main = [], manual = [];
   // check_shelves (set per schedule): every line without a staff request goes under "Check shelves"
   s.lines.forEach((l, j) => ((!(l.requests || []).length && (s.check_shelves || (l.planning_basis === "manual_retail_sales" && !l.needs_order))) ? manual : main).push([l, j]));
+  // a hold reason on 3+ lines of a list shows once above that list, not on every line
+  const sharedOf = (rows) => { const c = {}; rows.forEach(([l]) => { if (l.hold_reason) c[l.hold_reason] = (c[l.hold_reason] || 0) + 1; }); return new Set(Object.keys(c).filter(k => c[k] >= 3)); };
+  const shMain = sharedOf(main), shMan = sharedOf(manual);
+  const notes = (set) => [...set].map(t => `<div class="note" style="margin:6px 0;padding:8px 12px">${esc(t)}</div>`).join("");
+  const search = (n, id) => n >= 15 ? `<input type="search" placeholder="Find an item…" aria-label="Find an item" style="margin:8px 0" oninput="filterDue('${id}',this.value)">` : "";
   const target = [CHANNEL[s.order_channel] || (s.order_channel ? esc(s.order_channel) : ""), s.order_target ? esc(s.order_target) : ""].filter(Boolean).join(" · ") || '<span class="pill warn">order method not set</span>';
   const min = s.min_order_value != null ? `Minimum ${money(s.min_order_value)}${s.min_order_confirmed ? "" : " (unconfirmed)"}` : "Minimum not known";
   const basket = s.basket_estimate != null ? ` · basket about ${money(s.basket_estimate)} from ${s.basket_lines} line${s.basket_lines === 1 ? "" : "s"} with a known cost` : "";
@@ -1320,9 +1328,15 @@ function dueCard(s, i) {
     <p class="muted" style="margin:4px 0">${min}${basket}</p>
     ${s.standing_order ? `<p style="margin:4px 0"><span class="pill">Standing order</span> ${esc(s.standing_order_note || "")}</p>` : ""}
     ${s.schedule_confirmed_on ? "" : '<span class="pill warn">schedule not confirmed</span>'}
-    ${main.length ? `<table style="margin-top:8px">${main.map(([l, j]) => lineRow(s, i, l, j)).join("")}</table>` : manual.length ? "" : `<p class="muted">No suggestions or staff requests.</p>`}
-    ${manual.length ? `<details style="margin-top:8px"><summary>Check shelves — manual lines (${manual.length})</summary><p class="muted">Recent sales are a guide only.</p><table>${manual.map(([l, j]) => lineRow(s, i, l, j)).join("")}</table></details>` : ""}
+    ${main.length ? `${notes(shMain)}${search(main.length, "dm" + i)}<table id="dm${i}" class="duet" style="margin-top:8px">${main.map(([l, j]) => lineRow(s, i, l, j, { shared: shMain })).join("")}</table>` : manual.length ? "" : `<p class="muted">No suggestions or staff requests.</p>`}
+    ${manual.length ? `<details style="margin-top:8px"><summary>Check shelves — manual lines (${manual.length})</summary>${shMan.size ? notes(shMan) : '<p class="muted">Recent sales are a guide only.</p>'}${search(manual.length, "dx" + i)}<table id="dx${i}" class="duet">${manual.map(([l, j]) => lineRow(s, i, l, j, { shared: shMan, plain: true })).join("")}</table></details>` : ""}
     <div class="row"><button class="secondary" onclick="copyOrder(${i})">Copy order</button><span id="cp${i}" class="muted"></span></div></div>`;
+}
+// filters one list's rows by name; quantities already typed stay as they are
+function filterDue(id, q) {
+  q = String(q || "").trim().toLowerCase();
+  const t = document.getElementById(id); if (!t) return;
+  for (const r of t.querySelectorAll("tr.dl")) r.style.display = !q || r.dataset.n.includes(q) ? "" : "none";
 }
 function drawDue(msg = "") {
   const t = DUE.offset ? 1 : 0;
