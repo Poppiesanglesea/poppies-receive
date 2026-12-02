@@ -73,3 +73,7 @@ delivery card is reused by a newer revision (tested); owner resolution is wired 
 ## Not yet written (next packet)
 Line-aware booking (`ingest_invoice_line_for`), ingest_invoice reservation/lock + identity policy, resolver wrapper,
 exceptions view, rollback-only provenance tests; receipt dispatch reconciliation and mocked Edge receipt tests.
+
+## New-stock setup repair evidence
+
+See [the 30 November handover](../docs/handover-2026-11-30-new-stock-hardening.md) and `history/20261130_new_stock_hardening/` for the six applied records, capture hashes and rollback constraints. Historical records are not fresh-install migrations.

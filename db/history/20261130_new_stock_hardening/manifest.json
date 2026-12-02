@@ -1,0 +1,53 @@
+{
+  "function": "new-stock-setup",
+  "deployed_version": 4,
+  "verify_jwt": false,
+  "migrations": [
+    {
+      "version": "20261130221235",
+      "name": "new_stock_apply_mapped_existing_guard",
+      "statement_sha256": [
+        "ba8cf7b4c0e320e8da61c0545e9ea01356cfa0824fd4282832d942b3f24fde72"
+      ]
+    },
+    {
+      "version": "20261130221612",
+      "name": "new_stock_premap_and_mapped_guard_v2",
+      "statement_sha256": [
+        "357c0fef74556838c76ccba6ff70ef41208d21b71433c0fdad7b2d8d72e0b71b"
+      ]
+    },
+    {
+      "version": "20261130222159",
+      "name": "match_product_map_security_definer_server_only",
+      "statement_sha256": [
+        "69b9b7ca36039c61d600a2cdfb813992d9d81c715c53e5c21636eb8278fb4dbb"
+      ]
+    },
+    {
+      "version": "20261130222247",
+      "name": "lock_new_stock_apply_backup",
+      "statement_sha256": [
+        "d21a6ee2f3a247636a1c08fde5407c8435f5dd4b0a31c092b76f3cced399bfa3"
+      ]
+    },
+    {
+      "version": "20261130222316",
+      "name": "delivery_app_selfcheck_new_stock_guards",
+      "statement_sha256": [
+        "a63d70a3d652ffd31dc454f3a8b42951dda8a829f9c1aa0dbefe7364ce8bdcd9"
+      ]
+    },
+    {
+      "version": "20261130222415",
+      "name": "function_backup_new_stock_harden_20261130",
+      "statement_sha256": [
+        "8ac2c5b9e0e7d8862f5518d294eb736f75c9f0ada17c570da6c58b2c6ddf912c"
+      ]
+    }
+  ],
+  "captured_source_sha256": "d6c6eed31dc583cce573df1f4a6fb591c4d68f89fb5b7d7edbfbd357f41aa27a",
+  "source_sha256": "e69eede65d3d46790bc8e8047c7b7d37c1fe204286e412ae95c7fe19f0096db6",
+  "source_note": "Public source replaces two supplier-name examples. Captured source has one extra trailing blank line compared with Claude evidence.",
+  "claude_evidence_source_sha256": "c6354454d6e1a554e7a4b362236dee4718d09c3189df7636d8ac9430b1c592b0"
+}
