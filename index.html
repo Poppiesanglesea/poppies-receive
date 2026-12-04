@@ -136,15 +136,18 @@ const $ = (h) => { VIEW++; SCREEN = null; RETRY = null; clearBusy(); document.ge
 // JS string literal for use inside a double-quoted onclick="..." (JSON for JS, then HTML-escaped for the attribute)
 const ja = (v) => esc(JSON.stringify(String(v ?? "")));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// opts.inline: the caller shows its own message for a 503 (a write that may or may not have saved), so the top banner
+// is not shown as well. Not sent to the server.
 async function api(path, opts = {}, base = API) {
   let r;
-  try { r = await fetch(base + path, { ...opts, headers: { "content-type": "application/json", "x-device-key": KEY || "", ...(OWNER ? {"x-owner-key": OWNER} : {}) } }); }
+  const { inline, ...fetchOpts } = opts;
+  try { r = await fetch(base + path, { ...fetchOpts, headers: { "content-type": "application/json", "x-device-key": KEY || "", ...(OWNER ? {"x-owner-key": OWNER} : {}) } }); }
   catch (e) { return { ok: false, status: 0, body: { error: "No connection. Check the wifi and try again." } }; }
   let b = await r.json().catch(() => null);
   if (!b || typeof b !== "object") b = {};
   if (r.status === 401) { noKey(); throw new Error("no key"); }
   // 503 = the back end couldn't read its settings. The key may be fine: never show the setup screen for this.
-  if (r.status === 503) busyBanner(b && b.error);
+  if (r.status === 503 && !inline) busyBanner(b && b.error);
   return { ok: r.ok, status: r.status, body: b };
 }
 // RETRY: the current screen's read-only loader (set by screens that only read). Write screens leave it null.
@@ -175,8 +178,8 @@ async function homeScreen() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries below. Sending again won't create a second copy." : "."}
   <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div class="actions"><button class="tile main" onclick="lowScreen()">Running low<small>Scan or type an item</small></button><button class="tile" onclick="pricesScreen()">Shelf prices<small>When a tag is missing</small></button></div><div id="dlv"></div><div id="retail"></div><h2>New delivery</h2><p class="q">Which department is it for?</p>
   <div class="grid">${DEPTS.map(d=>`<button class="big dept" data-d="${d}" onclick="S.dept='${d}';supplierScreen()">${d}</button>`).join("")}</div>
-  <h2>Recent deliveries</h2><p class="muted" style="margin:-6px 0 10px">All retail deliveries from the last 14 days. Tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
-  <div class="row seg">${["All", ...DEPTS].map(d => `<button id="rd-${d.replace(" ","")}" class="secondary small" onclick="RD.dept='${d}';drawRecent()">${d}</button>`).join("")}</div>
+  <h2>Recent deliveries</h2><p class="muted" style="margin:-6px 0 10px">Deliveries from the last 14 days — retail and café. Tap one to see what came in; tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
+  <div class="row seg">${RD_TABS.map(d => `<button id="rd-${d.replace(" ","")}" class="secondary small" onclick="RD.dept='${d}';drawRecent()">${esc(deptLabel(d))}</button>`).join("")}</div>
   <div class="list" id="recent"><span class="muted">Loading…</span></div><div id="months"></div><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div>`);
   RETAIL = { cards: [], staff: [] };
   retailForm = null;
@@ -187,8 +190,9 @@ async function homeScreen() {
   const [r, rd] = await Promise.all([api("/recent"), api("/recent-deliveries")]);
   if (v !== VIEW || !document.getElementById("recent")) return; // navigated away while loading
   RD.photos = {}; for (const x of ((r.body && r.body.items) || [])) RD.photos[x.id] = x;
-  RD.recent = (rd.ok && rd.body.recent) || []; RD.months = (rd.ok && rd.body.months) || []; RD.open = {}; RD.err = !rd.ok;
+  RD.recent = (rd.ok && rd.body.recent) || []; RD.months = (rd.ok && rd.body.months) || []; const reopen = Object.keys(RD.open || {}); RD.open = {}; RD.err = !rd.ok;
   drawRecent();
+  for (const m of reopen) if (RD.months.some(x => x.month === m)) toggleMonth(m);   // months opened before reopen after returning
   if (r.body && r.body.owner) document.getElementById("own-needs").innerHTML = `<div class="row" style="margin:0 0 18px"><button class="secondary" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="secondary" onclick="needsScreen()">products waiting for a price</button><button class="secondary" onclick="dueScreen()">orders due today</button><button class="secondary" onclick="calScreen()">supplier calendar</button></div>`;
   if (r.body && r.body.owner) cafeCount(v);
 }
@@ -211,13 +215,42 @@ async function cafeScreen() {
   if (v !== VIEW) return;
   if (!r.ok || !Array.isArray(r.body.cards)) return $(`<h2>Café lines</h2>${loadErr(r, "café lines", "cafeScreen()")}<button class="secondary" onclick="homeScreen()">Back</button>`);
   CAFE.cards = r.body.cards;
-  const open = CAFE.cards.filter(c => c.open), done = CAFE.cards.filter(c => !c.open);
+  const open = CAFE.cards.filter(c => c.open), done = CAFE.cards.filter(c => !c.open), groups = cafeRepeats();
   $(`<h2>Café lines</h2><p class="muted">Café invoice lines the system couldn't match to a stock item. Only you see these. Matching one books it into stock at its invoice date, along with any other waiting lines with the same words.</p>
+  ${groups.length ? `<h3>Waiting on more than one invoice — match these first</h3><div class="list">${groups.map(g => `<button class="big" style="text-align:left" onclick="cafeCard(${ja(g.newest.card.source_id)})"><b>${esc(g.description)}</b> · ${esc(g.supplier)}<br><span class="muted">${g.lines.length} lines on ${g.invoices.length} invoice${g.invoices.length === 1 ? "" : "s"}: ${g.invoices.map(c => esc((c.invoice_number ? "#" + c.invoice_number + " " : "") + dday(c.invoice_date))).join(", ")}</span>${g.checks.map(x => `<br><span class="pill warn">${esc(x)}</span>`).join("")}</button>`).join("")}</div><h3>By invoice</h3>` : ""}
   ${open.length ? `<div class="list">${open.map(c => `<button class="big" onclick="cafeCard(${ja(c.source_id)})"><b>${esc(c.supplier)}</b>${c.invoice_number ? " · " + esc(c.invoice_number) : ""} · ${esc(dday(c.invoice_date))}<br>${esc(c.open)} waiting</button>`).join("")}</div>` : `<p>Nothing waiting.</p>`}
   ${done.length ? `<h3>Done in the last 48 hours</h3><div class="list">${done.map(c => `<button class="big secondary" onclick="cafeCard(${ja(c.source_id)})">${esc(c.supplier)}${c.invoice_number ? " · " + esc(c.invoice_number) : ""}</button>`).join("")}</div>` : ""}
   <button class="secondary" onclick="homeScreen()">Back</button>`);
 }
 function cafeCardData(src) { return CAFE.cards.find(c => c.source_id === src); }
+// Same supplier + same words (ignoring case, spacing and the reader's "[UNRESOLVED UNIT: …]" note) waiting on more than
+// one line: matched once, the mapping books them all, so these come first. Generic one-off lines (Sundry, Misc,
+// Assorted, Various) are a different thing each time and are never grouped.
+const cafeKey = d => String(d || "").replace(/\s*\[UNRESOLVED UNIT:[^\]]*\]$/, "").toLowerCase().replace(/\s+/g, " ").trim();
+function cafeRepeats() {
+  const by = new Map();
+  for (const c of CAFE.cards) for (const l of c.lines || []) {
+    if (l.status !== "open" || isOneOffLine(l.description)) continue;
+    const k = (c.supplier || "").toLowerCase() + "|" + cafeKey(l.description);
+    if (!by.has(k)) by.set(k, { supplier: c.supplier, description: String(l.description).replace(/\s*\[UNRESOLVED UNIT:[^\]]*\]$/, ""), lines: [] });
+    by.get(k).lines.push({ l, card: c });
+  }
+  return [...by.values()].filter(g => g.lines.length > 1).map(g => {
+    const invoices = [...new Map(g.lines.map(x => [x.card.source_id, x.card])).values()].sort((a, b) => String(b.invoice_date).localeCompare(String(a.invoice_date)));
+    return { ...g, invoices, newest: g.lines.find(x => x.card === invoices[0]), checks: cafePackChecks(g.lines.map(x => x.l)) };
+  }).sort((a, b) => b.lines.length - a.lines.length || b.invoices.length - a.invoices.length || a.description.localeCompare(b.description));
+}
+// Pack checks before one mapping books several lines: different invoice units, or unit prices more than 20% apart,
+// usually mean a different pack size under the same words.
+function cafePackChecks(lines) {
+  const out = [], units = [...new Set(lines.map(l => String(l.unit || "").trim().toLowerCase()).filter(Boolean))];
+  if (units.length > 1) out.push(`Units differ (${units.join(", ")}) — check the pack before matching`);
+  const prices = lines.map(l => Number(l.unit_price)).filter(p => p > 0);
+  if (prices.length > 1 && Math.max(...prices) > Math.min(...prices) * 1.2) out.push(`Price per unit varies ${money(Math.min(...prices))}–${money(Math.max(...prices))} — check the pack size`);
+  return out;
+}
+function cafeCardOf(id) { return CAFE.cards.find(c => (c.lines || []).some(l => l.id === id)); }
+function cafeRepeatOf(l) { const c = cafeCardOf(l.id); return c ? cafeRepeats().find(g => g.lines.some(x => x.l.id === l.id)) : null; }
 async function cafeCard(src) {
   const c = cafeCardData(src);
   if (!c) return cafeScreen();
@@ -240,16 +273,19 @@ function cafeLine(l) {
     const d = l.done || {};
     return `<b>${esc(l.description)}</b><div class="muted">${cafeQty(l)}</div><div class="note ok">${l.status === "mapped" ? `Booked to <b>${esc(d.stock_item)}</b> — ${esc(d.count_per_invoice_unit)} ${esc(d.count_unit || "")} per invoice unit (${esc(d.lines_booked ?? 0)} line${d.lines_booked === 1 ? "" : "s"} booked).` : `Marked not stock: ${esc(d.reason || "")}`}</div>`;
   }
-  const pick = CAFE.pick[l.id];
+  const pick = CAFE.pick[l.id], oneOff = isOneOffLine(l.description), grp = oneOff ? null : cafeRepeatOf(l);
   const sug = (l.suggestions || []).filter(x => x && x.stock_item_id);
+  const scope = oneOff
+    ? `<div class="note"><b>This delivery only.</b> Lines like this are a different thing each time, so booking it books just this line — nothing is saved for future invoices.</div>`
+    : grp ? `<div class="note">The same words are waiting on <b>${grp.lines.length} lines</b> (${grp.invoices.map(c => esc((c.invoice_number ? "#" + c.invoice_number + " " : "") + dday(c.invoice_date))).join(", ")}). Matching books them all at their own invoice dates.</div>${grp.checks.map(x => `<div class="note err">${esc(x)}</div>`).join("")}` : "";
   const hint = it => (it.packs_this_supplier || []).length ? `<div class="muted">Before from this supplier: ${it.packs_this_supplier.map(p => `${esc(p.count_per_invoice_unit)} ${esc(it.count_unit || "")} for “${esc(p.match_text)}”`).join("; ")}</div>` : "";
-  return `<b>${esc(l.description)}</b><div class="muted">${cafeQty(l)}${l.needs && l.needs !== "needs_mapping" ? " · " + esc(l.needs) : ""}</div>
+  return `<b>${esc(l.description)}</b><div class="muted">${cafeQty(l)}${l.needs && l.needs !== "needs_mapping" ? " · " + esc(l.needs) : ""}</div>${scope}
   ${pick ? `<div class="note">Item: <b>${esc(pick.name)}</b> <span class="muted">(counted in ${esc(pick.count_unit || "units")}${pick.cost_per_count_unit != null ? ", current cost " + money(pick.cost_per_count_unit) + " per " + esc(pick.count_unit || "unit") : ""})</span> <button class="secondary small" onclick="cafeUnpick(${l.id})">Change</button>${hint(pick)}</div>
      <label class="q">How many ${esc(pick.count_unit || "units")} are in one ${esc(l.unit || "invoice unit")}?</label>
      <input id="cn${l.id}" inputmode="decimal" placeholder="e.g. 2" style="max-width:160px">
-     <label class="q">Words to match on future invoices</label>
+     ${oneOff ? "" : `<label class="q">Words to match on future invoices</label>
      <input id="cm${l.id}" value="${esc(l.description.replace(/\s*\[UNRESOLVED UNIT:[^\]]*\]$/, ""))}">
-     <p class="muted" style="margin-top:4px">Trim it to the part that stays the same each time (keep the size if the supplier sells more than one).</p>
+     <p class="muted" style="margin-top:4px">Trim it to the part that stays the same each time (keep the size if the supplier sells more than one).</p>`}
      <div class="row"><button class="primary small" onclick="cafePreview(${l.id})">Check</button></div><div id="cp${l.id}"></div>`
    : `${sug.length ? `<p class="q" style="margin-bottom:6px">Is it one of these?</p><div class="row">${sug.map(x => `<button class="secondary small" onclick='cafePickId(${l.id},${x.stock_item_id})'>${esc(x.name)}</button>`).join("")}</div>` : ""}
      <div class="row" style="margin-top:8px"><input id="cs${l.id}" type="search" placeholder="Search café items" autocomplete="off" oninput="cafeSearchSoon(${l.id})"></div><div id="cr${l.id}"></div>
@@ -277,6 +313,9 @@ async function cafeSearch(id) {
 }
 function cafeBody(id) {
   const pick = CAFE.pick[id], n = Number(String((document.getElementById("cn" + id) || {}).value || "").replace(",", "."));
+  const l = cafeFind(id);
+  // Generic one-off line: book this line only, no standing mapping (the back end's single-line path).
+  if (l && isOneOffLine(l.description)) return { stock_item_id: pick ? pick.stock_item_id : null, count_per_invoice_unit: n, one_off: true };
   return { stock_item_id: pick ? pick.stock_item_id : null, count_per_invoice_unit: n, match_text: ((document.getElementById("cm" + id) || {}).value || "").trim() };
 }
 function cafePreview(id) {
@@ -287,8 +326,13 @@ function cafePreview(id) {
     const r = await api(`/owner/cafe-lines/${id}/preview`, { method: "POST", body: JSON.stringify(b) }, API_OWNER_CAFE);
     if (!document.getElementById("cp" + id)) return;
     if (!r.ok || !r.body.ok) { out.innerHTML = `<div class="note err">${esc((r.body && r.body.error) || "Couldn't check that.")}</div>`; return; }
-    const p = r.body; CAFE.prev[id] = JSON.stringify(b);
-    const lines = p.would_book || [];
+    const p = r.body, lines = p.would_book || [];
+    if (b.one_off && !(lines.length === 1 && (lines[0].id == null || lines[0].id === id))) {
+      delete CAFE.prev[id];
+      out.innerHTML = `<div class="note err">This would book more than this one line, so it can't be booked as "this delivery only". Ask Claude to check it.</div>`;
+      return;
+    }
+    CAFE.prev[id] = JSON.stringify(b);
     out.innerHTML = `<div class="note">This books <b>${esc(lines.length)}</b> waiting line${lines.length === 1 ? "" : "s"} to <b>${esc(p.stock_item)}</b> at <b>${esc(p.count_per_invoice_unit)} ${esc(p.count_unit || "")}</b> per invoice unit — ${money(p.cost_per_count_unit)} per ${esc(p.count_unit || "unit")}.
       <ul style="margin:8px 0 0 18px">${lines.map(x => `<li>${esc(dday(x.invoice_date))}: ${esc(x.description)} — ${x.qty == null ? "price only" : esc(x.qty) + " × " + money(x.unit_price)}</li>`).join("")}</ul>
       ${p.map_already_exists ? `<p class="muted">A mapping with these words already exists; it will be updated.</p>` : ""}</div>
@@ -599,7 +643,7 @@ async function invoiceScreen(id) {
   const v = VIEW, r = await api(`/recent-deliveries/${encodeURIComponent(id)}`);
   if (v !== VIEW) return;   // left while loading
   const back = `<div class="row"><button class="secondary" onclick="homeScreen()">Back to deliveries</button></div>`;
-  if (r.status === 404) return $(`<h2>Delivery</h2><p>This delivery has no retail lines to show.</p>${back}`);
+  if (r.status === 404) return $(`<h2>Delivery</h2><p>This delivery has no lines to show.</p>${back}`);
   if (!r.ok || !Array.isArray(r.body.lines)) return $(`<h2>Delivery</h2>${loadErr(r, "this delivery", `invoiceScreen(${ja(id)})`)}${back}`);
   const b = r.body, cost = b.owner === true && "total_ex" in b;
   const qty = l => l.qty == null ? "—" : `${num(l.qty)} ${esc(l.unit || "")}`;
@@ -608,12 +652,13 @@ async function invoiceScreen(id) {
     : l.status === "waiting" ? `<b style="color:var(--warn)">${LINE_STATUS.waiting}</b>` : `<span class="muted">${LINE_STATUS.not_booked}</span>`;
   const waiting = b.lines.some(l => l.status === "waiting") && RETAIL.cards.some(c => c.source_id === id && c.open > 0);
   $(`<h2>${esc(b.supplier || "Delivery")}${b.invoice_number ? " · #" + esc(b.invoice_number) : ""}</h2>
-    <p class="q">${esc(dday(b.invoice_date))} · ${b.lines.length} retail line${b.lines.length === 1 ? "" : "s"}${b.open_jobs ? ` · <b style="color:var(--warn)">${b.open_jobs} job${b.open_jobs === 1 ? "" : "s"} open</b>` : ""}</p>
+    <p class="q">${esc(dday(b.invoice_date))} · ${b.lines.length} line${b.lines.length === 1 ? "" : "s"}${b.open_jobs ? ` · <b style="color:var(--warn)">${b.open_jobs} job${b.open_jobs === 1 ? "" : "s"} open</b>` : ""}</p>
     <div class="card" style="padding:8px 12px"><table><thead><tr><th>Product (as invoiced)</th><th>Qty</th><th>Status</th>${cost ? "<th style=\"text-align:right\">Cost ex GST</th>" : ""}</tr></thead><tbody>
-    ${b.lines.map(l => `<tr style="border-top:1px solid var(--line)"><td>${esc(l.description || "")}${l.department ? `<div class="muted">${esc(l.department)}</div>` : ""}</td><td style="white-space:nowrap">${qty(l)}</td><td>${st(l)}</td>${cost ? `<td style="text-align:right;white-space:nowrap">${l.line_total_ex_gst != null ? money(l.line_total_ex_gst) : "—"}</td>` : ""}</tr>`).join("")}
-    ${cost && b.total_ex != null ? `<tr style="border-top:2px solid var(--line)"><td colspan="3"><b>Retail lines total</b></td><td style="text-align:right"><b>${money(b.total_ex)}</b></td></tr>` : ""}
+    ${b.lines.map(l => `<tr style="border-top:1px solid var(--line)"><td>${esc(l.description || "")}${l.department ? `<div class="muted">${esc(deptLabel(l.department))}</div>` : ""}</td><td style="white-space:nowrap">${qty(l)}</td><td>${st(l)}</td>${cost ? `<td style="text-align:right;white-space:nowrap">${l.line_total_ex_gst != null ? money(l.line_total_ex_gst) : "—"}</td>` : ""}</tr>`).join("")}
+    ${cost && b.total_ex != null ? `<tr style="border-top:2px solid var(--line)"><td colspan="3"><b>Lines total</b></td><td style="text-align:right"><b>${money(b.total_ex)}</b></td></tr>` : ""}
     </tbody></table></div>
-    ${waiting ? `<div class="row"><button class="primary" onclick="retailScreen(${ja(id)})">Review waiting lines</button></div>` : ""}${back}`);
+    ${waiting ? `<div class="row"><button class="primary" onclick="retailScreen(${ja(id)})">Review waiting lines</button></div>` : ""}
+    ${OWNER && b.owner === true && b.lines.some(l => l.department === "Cafe" && l.status !== "booked") ? `<div class="row"><button class="secondary" onclick="cafeScreen()">Match café lines (only you see this)</button></div>` : ""}${back}`);
   SCREEN = "invoice";
 }
 
@@ -621,7 +666,25 @@ async function invoiceScreen(id) {
 let RD = { dept: "All", recent: [], months: [], open: {}, photos: {}, err: false };
 const dayFmt = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
 const monthFmt = (m) => new Date(m + "-01T00:00:00").toLocaleDateString("en-AU", { month: "long", year: "numeric" });
+// Tabs for Recent deliveries. "Cafe" is the stored department name; it is shown as "Café". A mixed invoice shows under
+// every department it has lines for. (DEPTS stays retail-only: it is also the New delivery department choice.)
+const RD_TABS = ["All", ...DEPTS, "Cafe"];
+const deptLabel = d => d === "Cafe" ? "Café" : d;
 function rdShow(x) { return RD.dept === "All" || (x.depts || []).includes(RD.dept); }
+// Archive month headings: the selected department's count when the server sends by_dept, otherwise the overall count
+// (older back end). A month with none for the selected tab is left out.
+function monthCount(m) {
+  if (RD.dept !== "All" && m.by_dept && typeof m.by_dept === "object") return Number(m.by_dept[RD.dept] || 0);
+  return Number(m.count || 0);
+}
+// New-product set-ups started from an invoice's count jobs (setups: [{description, setup_status}] on invoice rows),
+// shown under the invoice so staff can follow what they were told after a count. Read-only.
+const SETUP_LABEL = { pending: "being set up", ready: "in Square — print the label", awaiting_price: "in Square — waiting for a price, no label yet",
+  needs_josh: "waiting on Josh", failed: "problem — Josh notified", dry_run: "test run only (not in Square)", empty: "nothing new to set up" };
+function rdSetups(x) {
+  const list = Array.isArray(x.setups) ? x.setups : [];
+  return list.length ? `<div class="muted" style="flex-basis:100%;margin-top:4px">${list.map(u => `New product: ${esc(u.description || "")} — <b>${esc(SETUP_LABEL[u.setup_status] || u.setup_status || "sent")}</b>`).join("<br>")}</div>` : "";
+}
 function rdRow(x) {
   const p = x.kind === "photo" ? RD.photos[x.id] : null;
   const what = x.kind === "photo"
@@ -634,18 +697,19 @@ function rdRow(x) {
     : p.status === "ready" || p.status === "reading" ? ` onclick="openReceipt(${ja(x.id)})" style="cursor:pointer"` : "";
   const waiting = x.kind === "invoice" && RETAIL.cards.some(c => c.source_id === x.id && c.open > 0);
   const review = waiting ? ` <button class="secondary small" onclick="event.stopPropagation();retailScreen(${ja(x.id)})">Review waiting lines</button>` : "";
-  return `<div${tap}><span>${esc(x.supplier || "Unknown supplier")} <span class="muted">· ${esc((x.depts || []).join(", "))}</span></span><span class="muted" style="text-align:right">${what} · ${dayFmt(x.date)}${review}</span></div>`;
+  return `<div${tap}><span>${esc(x.supplier || "Unknown supplier")} <span class="muted">· ${esc((x.depts || []).map(deptLabel).join(", "))}</span></span><span class="muted" style="text-align:right">${what} · ${dayFmt(x.date)}${review}</span>${x.kind === "invoice" ? rdSetups(x) : ""}</div>`;
 }
 function drawRecent() {
   if (!document.getElementById("recent") || !document.getElementById("months")) return;
-  for (const d of ["All", ...DEPTS]) { const b = document.getElementById("rd-" + d.replace(" ", "")); if (b) b.className = (d === RD.dept ? "primary" : "secondary") + " small"; }
+  for (const d of RD_TABS) { const b = document.getElementById("rd-" + d.replace(" ", "")); if (b) b.className = (d === RD.dept ? "primary" : "secondary") + " small"; }
   const rows = RD.recent.filter(rdShow);
   document.getElementById("recent").innerHTML = RD.err ? `<span class="muted">Couldn't load deliveries. Try Home again in a minute.</span>`
-    : rows.map(rdRow).join("") || `<span class="muted">No ${RD.dept === "All" ? "retail" : esc(RD.dept)} deliveries in the last 14 days.</span>`;
+    : rows.map(rdRow).join("") || `<span class="muted">No ${RD.dept === "All" ? "" : esc(deptLabel(RD.dept)) + " "}deliveries in the last 14 days.</span>`;
   document.getElementById("months").innerHTML = RD.months.map(m => {
-    const o = RD.open[m.month], list = o && o.rows ? o.rows.filter(rdShow) : null;
-    return `<div class="card" style="margin:10px 0 0;padding:10px 14px"><div onclick="toggleMonth(${ja(m.month)})" style="cursor:pointer;display:flex;justify-content:space-between"><b>${esc(monthFmt(m.month))}</b><span class="muted">${m.count} deliver${m.count === 1 ? "y" : "ies"} ${o ? "▾" : "▸"}</span></div>
-      ${o ? `<div class="list" style="margin-top:6px">${o.loading ? '<span class="muted">Loading…</span>' : o.error ? `<span class="muted">Couldn't load this month. Tap the month to close it and try again.</span>` : (list.map(rdRow).join("") || `<span class="muted">None for ${esc(RD.dept)}.</span>`)}</div>` : ""}</div>`;
+    const o = RD.open[m.month], list = o && o.rows ? o.rows.filter(rdShow) : null, n = monthCount(m);
+    if (n === 0) return "";
+    return `<div class="card" style="margin:10px 0 0;padding:10px 14px"><div onclick="toggleMonth(${ja(m.month)})" style="cursor:pointer;display:flex;justify-content:space-between"><b>${esc(monthFmt(m.month))}</b><span class="muted">${n} deliver${n === 1 ? "y" : "ies"} ${o ? "▾" : "▸"}</span></div>
+      ${o ? `<div class="list" style="margin-top:6px">${o.loading ? '<span class="muted">Loading…</span>' : o.error ? `<span class="muted">Couldn't load this month. Tap the month to close it and try again.</span>` : (list.map(rdRow).join("") || `<span class="muted">None for ${esc(deptLabel(RD.dept))}.</span>`)}</div>` : ""}</div>`;
   }).join("");
 }
 let RD_SEQ = 0;
@@ -747,12 +811,14 @@ function deliveryScreen(sid, msg) {
    ${holds.length ? `<div class="card"><h3 style="margin-top:0">Leave these tags as they are</h3>${holds.map(holdRow).join("")}</div>` : ""}
    ${(c.boxes || []).length ? `<div class="card"><h3 style="margin-top:0">Boxes on this delivery</h3><p class="muted" style="margin-top:-6px">Only use this if a box wasn't the usual size. Things bought by the kg, each or bunch aren't listed.</p>${c.boxes.map(boxRow).join("")}</div>` : ""}
    <div class="row"><button class="primary" onclick="homeScreen()">Done for now</button><button class="secondary" onclick="refreshDelivery()">Refresh</button></div>`);
+  SCREEN = "delivery:" + sid;
+  countDraftRestore();
 }
 function countRow(t) {
   const i = t.info || {}, a = t.answer || {};
   const head = `<b>${esc(i.description)}</b><div class="muted">Invoice: ${esc(i.qty ?? "")} × ${esc(i.unit || "")} at ${money(i.unit_price)}</div>`;
   if (t.status === "done") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note ok">${esc(a.name || "Matched")}: ${esc(a.count)} per ${esc(lineUnit(i) || "box")}. Counted by ${esc(t.done_by)}.</div></div>`;
-  if (t.status === "escalated") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note">New product: ${esc(a.count)} ${esc(unitWord(String(a.note || "").replace(/^unit:\s*/, "") || "each", Number(a.count)))} per box, counted by ${esc(t.done_by)}. Josh will set it up. Don't put out a tag yet.</div></div>`;
+  if (t.status === "escalated") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note">New product: ${esc(a.count)} ${esc(unitWord(String(a.note || "").replace(/^unit:\s*/, "") || "each", Number(a.count)))} per ${esc(lineUnit(i) || "box")}, counted by ${esc(t.done_by)}. ${setupGuidance(setupOf(a))}</div></div>`;
   if (t.status === "closed") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note ok">Sorted already — nothing to do.</div></div>`;
   const oneOff = isOneOffLine(i.description) ? `<div class="note">Lines like this are a different thing each time, so this match is for <b>this delivery only</b>.</div>` : "";
   const opts = (t.candidates || []).map(o => `<label style="display:block;padding:6px 0"><input type="radio" name="c${t.id}" value="${o.stock_item_id}" data-unit="${esc(o.count_unit)}" data-last="${o.last_count ?? ""}" style="width:auto" onchange="countUnit(${t.id})"> ${esc(o.name)}</label>`).join("");
@@ -843,29 +909,99 @@ async function searchItems(id) {
   box.innerHTML = rows.length ? rows.map(o => `<label style="display:block;padding:6px 0"><input type="radio" name="c${id}" value="${o.stock_item_id}" data-unit="${esc(o.count_unit)}" data-last="${o.last_count ?? ""}" style="width:auto" onchange="countUnit(${id})"> ${esc(o.name)}</label>`).join("")
     : `<span class="muted">Nothing found that can be used for this supplier. If it's new, choose "None of these".</span>`;
 }
+// ---- Count saves (4 Dec 2026 hardening)
+// Set-up of a "new product" count. The back end records task.answer.setup = "automatic" (new-stock set-up creates it)
+// or "manual" (Josh sets it up) on new counts; older counts have neither, so they get neutral guidance.
+function setupOf(x) { const v = x && (x.setup || (x.answer && x.answer.setup)); return v === "automatic" || v === "manual" ? v : null; }
+function setupGuidance(setup) {
+  if (setup === "automatic") return "It's being set up automatically. Follow it under this delivery in Recent deliveries on Home: \"New product … in Square — print the label\" means it's done. Don't put out a tag until then.";
+  if (setup === "manual") return "Josh will set it up. Don't put out a tag yet.";
+  return "It's been sent for set-up. Check this delivery under Recent deliveries on Home later; don't put out a tag until it shows \"in Square — print the label\".";
+}
+// Staff answers survive a failed or uncertain save and any redraw of the delivery (kept per task until it is saved).
+const COUNT_DRAFT = {};
+function countDraftSave(id) {
+  const r = document.querySelector(`input[name="c${id}"]:checked`), n = document.getElementById("n" + id), us = document.getElementById("us" + id);
+  if (!r) return null;
+  const lab = r.closest ? r.closest("label") : null;
+  return (COUNT_DRAFT[id] = { value: String(r.value), unit: r.dataset.unit || "", last: r.dataset.last || "",
+    name: lab ? lab.textContent.trim() : "", n: n ? n.value : "", us: us ? us.value : "", confirmed: (COUNT_DRAFT[id] || {}).confirmed || null });
+}
+function countDraftRestore() {
+  for (const [id, d] of Object.entries(COUNT_DRAFT)) {
+    if (!document.getElementById("cr" + id) || typeof document.querySelectorAll !== "function") continue;
+    let r = [...document.querySelectorAll(`input[name="c${id}"]`)].find(x => String(x.value) === d.value);
+    if (!r && d.value) {   // a product found by search: put it back
+      const box = document.getElementById("cs" + id);
+      if (box) box.innerHTML = `<label style="display:block;padding:6px 0"><input type="radio" name="c${id}" value="${esc(d.value)}" data-unit="${esc(d.unit)}" data-last="${esc(d.last)}" style="width:auto" onchange="countUnit(${id})"> ${esc(d.name)}</label>`;
+      r = [...document.querySelectorAll(`input[name="c${id}"]`)].find(x => String(x.value) === d.value);
+    }
+    if (!r) continue;
+    r.checked = true; countUnit(Number(id));
+    const us = document.getElementById("us" + id); if (us && d.us) us.value = d.us;
+    const n = document.getElementById("n" + id); if (n) { n.value = d.n; n.dataset.auto = ""; }
+  }
+}
+// Unit-aware wording for a count: per kg / per bunch lines have no box.
+function countPer(i) { const lu = lineUnit(i || {}); return lu || "box"; }
+function countTaskInfo(id) { const t = DLV && DLV.cards.flatMap(c => c.tasks || []).find(x => x.id === id); return { t, info: (t && t.info) || {} }; }
 function saveCount(id) {
   const m = document.getElementById("cm" + id), r = document.querySelector(`input[name="c${id}"]:checked`);
-  const n = Number(document.getElementById("n" + id).value);
+  const n = Number(String(document.getElementById("n" + id).value).replace(",", "."));
+  const { t, info } = countTaskInfo(id), per = countPer(info), lu = lineUnit(info);
   if (!r) { m.innerHTML = `<div class="note err">Pick what it is, or "None of these".</div>`; return; }
-  if (!(n > 0)) { m.innerHTML = `<div class="note err">Enter how many came in one box.</div>`; return; }
-  const last = Number(r.dataset.last);
-  const confirmation = JSON.stringify([r.value, last, n]);
-  if (last > 0 && Math.abs(n - last) / last > 0.5 && m.dataset.confirmed !== confirmation) {
-    m.dataset.confirmed = confirmation;
-    m.innerHTML = `<div class="note">The last box of this had ${last}. Please recount, then tap Save count again to confirm ${n}.</div>`;
+  if (!(n > 0 && n <= 100000)) {
+    m.innerHTML = `<div class="note err">${per === "box" ? "Enter how many came in one box." : per === "kg" ? "Enter the amount for 1 kg (usually 1)." : `Enter how many are in each ${esc(per)} (usually 1).`}</div>`;
     return;
   }
-  const item = r.value ? Number(r.value) : null;
+  const item = r.value ? Number(r.value) : null, iu = String(r.dataset.unit || "").toLowerCase();
   let note;
   if (!item) {
     const us = document.getElementById("us" + id), unit = us ? us.value : "";
     if (!unit) { m.innerHTML = `<div class="note err">Say what you counted: kg, items or bunches.</div>`; return; }
     note = "unit: " + unit;
   }
-  pickName(() => once("count" + id, async () => {
-    const v0 = VIEW, res = await api(`/tasks/${id}/count`, { method: "POST", body: JSON.stringify({ stock_item_id: item, count: n, by: WHO, ...(note ? { note } : {}) }) });
-    await afterAction(res, item ? "Saved. Stock booked and price checked." : "Saved. Josh will set up the new product.", v0);
-  }));
+  // One confirmation per distinct answer: a changed product or number needs a fresh confirmation.
+  const answer = JSON.stringify([r.value, n, note || null]), d = countDraftSave(id) || {};
+  const confirm = (why, text) => { if (d.confirmed === answer + why) return false; d.confirmed = answer + why; m.innerHTML = `<div class="note">${text}</div>`; return true; };
+  // A per-kg or per-bunch line counted in its own unit is 1 per unit; the invoice amount (0.5 kg, 5 bunches) is not the
+  // answer. This check replaces the "last time" check for such lines, so staff confirm once, not twice.
+  const sameUnit = item && lu && (iu === lu || (iu === "each" && ["each", "head", "cob", "punnet"].includes(lu)));
+  if (sameUnit && n !== 1
+      && confirm("unit", `This line is charged per ${esc(lu)}, so the answer is how many in <b>one ${esc(lu)}</b> — usually 1, not the ${esc(info.qty ?? "")} on the invoice. If ${num(n)} is right, tap Save count again.`)) return;
+  const last = Number(r.dataset.last);
+  if (item && !sameUnit && last > 0 && Math.abs(n - last) / last > 0.5
+      && confirm("last", `Last time this had ${num(last)} per ${esc(per)}. Please recount, then tap Save count again to confirm ${num(n)}.`)) return;
+  // "None of these" sends the line to be set up as a new product. Make sure it isn't one of the listed products.
+  if (!item && ((t && (t.candidates || []).length) || isOneOffLine(info.description))
+      && confirm("new", isOneOffLine(info.description)
+        ? `This is a one-off line (${esc(info.description)}). Only choose "None of these" if it really is a new product we'll sell again; otherwise pick what it is. Tap Save count again to send it for set-up.`
+        : `"None of these" sends this for set-up as a new product. If it's one of the products listed above, pick it instead. Tap Save count again to send it for set-up.`)) return;
+  return pickName(() => once("count" + id, () => sendCount(id, { stock_item_id: item, count: n, by: WHO, ...(note ? { note } : {}) })));
+}
+// Send a count. A definite answer is shown as is. An uncertain one (no connection, 5xx) is checked against the delivery
+// as the server now has it: if the job is no longer open the saved result is shown; if it is still open the answers stay
+// and staff can tap Save count again. Nothing is redrawn over a screen the user has left.
+async function sendCount(id, body) {
+  const sid = S.delivery, v0 = VIEW;
+  const res = await api(`/tasks/${id}/count`, { method: "POST", body: JSON.stringify(body), inline: true });
+  const ok = res.ok && res.body && res.body.ok !== false, uncertain = !res.ok && (res.status === 0 || res.status >= 500);
+  const fresh = await fetchDeliveries();
+  const here = () => VIEW === v0 && S.delivery === sid;
+  const task = fresh ? countTaskInfo(id).t : null;
+  if (ok || (uncertain && task && task.status !== "open")) {
+    delete COUNT_DRAFT[id];
+    if (!here()) return;
+    const setup = setupOf(res.body) || setupOf(task && task.answer);
+    const text = (uncertain ? "Saved (checked after a connection problem). " : "Saved. ")
+      + (body.stock_item_id ? "Stock booked and price checked." : setupGuidance(setup));
+    return deliveryScreen(sid, { ok: true, text });
+  }
+  if (!here()) return;
+  const msg = uncertain
+    ? (fresh ? "Not saved yet — the connection dropped. Your answers are still here: tap Save count again." : "The app couldn't confirm whether this was saved. Your answers are still here: tap Save count again — it checks first, so it won't be saved twice.")
+    : ((res.body && res.body.error) || "Couldn't save. Your answers are still here: try again.");
+  deliveryScreen(sid, { ok: false, text: msg });   // answers are put back by countDraftRestore
 }
 function holdRow(t) {
   const i = t.info || {}, a = t.answer || {};
@@ -1427,10 +1563,14 @@ async function lowSave(k) {
   if (f.sig && f.sig !== sig) f.op = body.op_id = newOp();
   f.sig = sig; f.pending = true; msg.textContent = "Saving…";
   try {
-    const r = await api("/order-requests", { method: "POST", body: JSON.stringify(body) });
+    const r = await api("/order-requests", { method: "POST", body: JSON.stringify(body), inline: true });
     if (LOWF !== f) return;
     if (r.ok && r.body.ok) { WHO = by; return lowDone(r.body); }
-    msg.innerHTML = `<span class="note err" style="display:block">${esc(r.body.error || "Couldn't save. Try again.")}</span>`;
+    // One message, here, naming the button: the same name re-sends the same request, so it can't be added twice.
+    const uncertain = r.status === 0 || r.status >= 500 || (r.body && r.body.code === "uncertain");
+    msg.innerHTML = `<span class="note err" style="display:block">${uncertain
+      ? `${r.status === 0 ? "No connection — this wasn't confirmed." : "The app couldn't confirm whether this was saved."} Tap <b>${esc(by)}</b> again — it won't be added twice.`
+      : esc(r.body.error || "Couldn't save. Try again.")}</span>`;
   } finally { f.pending = false; }
 }
 function lowDone(b) {

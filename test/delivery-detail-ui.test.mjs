@@ -146,13 +146,13 @@ test('owner sees line costs and the retail total', async () => {
   const a = page(async (p) => p.startsWith('/recent-deliveries/') ? [200, INV(true)] : [200, HOME], { owner: true });
   await a.run('invoiceScreen("inv:1")');
   const h = a.app();
-  assert.match(h, /Cost ex GST/); assert.match(h, /\$30\.00/); assert.match(h, /Retail lines total/); assert.match(h, /\$38\.00/);
+  assert.match(h, /Cost ex GST/); assert.match(h, /\$30\.00/); assert.match(h, /Lines total/); assert.match(h, /\$38\.00/);
 });
 
 test('missing delivery, load error and a late load after leaving', async () => {
   let a = page(async (p) => p.startsWith('/recent-deliveries/') ? [404, { error: 'none' }] : [200, HOME]);
   await a.run('invoiceScreen("x")');
-  assert.match(a.app(), /no retail lines to show/);
+  assert.match(a.app(), /no lines to show/);
   a = page(async (p) => p.startsWith('/recent-deliveries/') ? [500, { error: 'x' }] : [200, HOME]);
   await a.run('invoiceScreen("x")');
   assert.match(a.app(), /load this delivery/);
