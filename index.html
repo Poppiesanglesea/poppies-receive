@@ -78,7 +78,8 @@ td.miss{background:var(--warn-soft)}
 .days button{min-width:52px}
 .days button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
 /* Home */
-.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0 0 4px}
+.actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0 0 4px}
+@media (max-width:760px){.actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .tile{display:flex;flex-direction:column;justify-content:center;padding:20px 20px 20px 64px;min-height:84px;border-radius:var(--r);border:1px solid var(--line);background:#fff;color:var(--ink);font-size:19px;font-weight:600;text-align:left;position:relative}
 .tile small{display:block;font-size:14px;font-weight:400;color:var(--quiet)}
 .tile::before{content:"";position:absolute;left:20px;top:50%;width:28px;height:28px;margin-top:-14px;background:var(--brand);-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M20.6%2013.4%2013.4%2020.6a2%202%200%200%201-2.8%200L3%2013V3h10l7.6%207.6a2%202%200%200%201%200%202.8z%27/%3E%3Ccircle%20cx%3D%277.5%27%20cy%3D%277.5%27%20r%3D%271.5%27/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M20.6%2013.4%2013.4%2020.6a2%202%200%200%201-2.8%200L3%2013V3h10l7.6%207.6a2%202%200%200%201%200%202.8z%27/%3E%3Ccircle%20cx%3D%277.5%27%20cy%3D%277.5%27%20r%3D%271.5%27/%3E%3C/svg%3E") center/contain no-repeat}
@@ -176,7 +177,7 @@ async function homeScreen() {
   if (S.photos.length && !S.receipt) DRAFT = { dept: S.dept, supplier: S.supplier, photos: S.photos, op: S.op, uncertain: !!S.uncertain };
   S = { dept: S.dept, supplier: null, photos: [], receipt: null }; WHO = null;
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries below. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div class="actions"><button class="tile main" onclick="lowScreen()">Running low<small>Scan or type an item</small></button><button class="tile" onclick="pricesScreen()">Shelf prices<small>When a tag is missing</small></button></div><div id="dlv"></div><div id="retail"></div><h2>New delivery</h2><p class="q">Which department is it for?</p>
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div class="actions"><button class="tile main" onclick="lowScreen()">Running low<small>Scan or type an item</small></button><button class="tile" onclick="pricesScreen()">Shelf prices<small>When a tag is missing</small></button><button class="tile" onclick="shiftScreen()">This shift<small>What's done and what's next</small></button></div><div id="dlv"></div><div id="retail"></div><h2>New delivery</h2><p class="q">Which department is it for?</p>
   <div class="grid">${DEPTS.map(d=>`<button class="big dept" data-d="${d}" onclick="S.dept='${d}';supplierScreen()">${d}</button>`).join("")}</div>
   <h2>Recent deliveries</h2><p class="muted" style="margin:-6px 0 10px">Deliveries from the last 14 days — retail and café. Tap one to see what came in; tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
   <div class="row seg">${RD_TABS.map(d => `<button id="rd-${d.replace(" ","")}" class="secondary small" onclick="RD.dept='${d}';drawRecent()">${esc(deptLabel(d))}</button>`).join("")}</div>
@@ -193,7 +194,7 @@ async function homeScreen() {
   RD.recent = (rd.ok && rd.body.recent) || []; RD.months = (rd.ok && rd.body.months) || []; const reopen = Object.keys(RD.open || {}); RD.open = {}; RD.err = !rd.ok;
   drawRecent();
   for (const m of reopen) if (RD.months.some(x => x.month === m)) toggleMonth(m);   // months opened before reopen after returning
-  if (r.body && r.body.owner) document.getElementById("own-needs").innerHTML = `<div class="row" style="margin:0 0 18px"><button class="secondary" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="secondary" onclick="needsScreen()">products waiting for a price</button><button class="secondary" onclick="dueScreen()">orders due today</button><button class="secondary" onclick="calScreen()">supplier calendar</button></div>`;
+  if (r.body && r.body.owner) document.getElementById("own-needs").innerHTML = `<div class="row" style="margin:0 0 18px"><button class="secondary" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="secondary" onclick="needsScreen()">products waiting for a price</button><button class="secondary" onclick="dueScreen()">orders due today</button><button class="secondary" onclick="calScreen()">supplier calendar</button><button class="secondary" onclick="breadScreen()">Dench bread order</button><button class="secondary" onclick="claimsScreen()">supplier claims</button></div>`;
   if (r.body && r.body.owner) cafeCount(v);
 }
 
@@ -636,6 +637,7 @@ async function saveRetail() {
 }
 
 // ---------- one invoice's lines (v26): read-only; costs come only with the owner key (the server leaves them out for staff)
+let INV = null;
 const LINE_STATUS = { booked: "Booked to stock", waiting: "Waiting to be matched", not_booked: "Not booked" };
 async function invoiceScreen(id) {
   $(`<h2>Delivery</h2><div class="spinner"></div>`);
@@ -646,6 +648,8 @@ async function invoiceScreen(id) {
   if (r.status === 404) return $(`<h2>Delivery</h2><p>This delivery has no lines to show.</p>${back}`);
   if (!r.ok || !Array.isArray(r.body.lines)) return $(`<h2>Delivery</h2>${loadErr(r, "this delivery", `invoiceScreen(${ja(id)})`)}${back}`);
   const b = r.body, cost = b.owner === true && "total_ex" in b;
+  INV = { source_id: id, supplier: b.supplier, lines: b.lines };
+  const claimable = l => claimPilotOpen() && Number.isInteger(l.line_no) && Number(l.qty) > 0;
   const qty = l => l.qty == null ? "—" : `${num(l.qty)} ${esc(l.unit || "")}`;
   const st = l => l.status === "booked"
     ? `${LINE_STATUS.booked}${l.stock_name && l.stock_name !== l.description ? `<div class="muted">as ${esc(l.stock_name)}</div>` : ""}`
@@ -654,7 +658,7 @@ async function invoiceScreen(id) {
   $(`<h2>${esc(b.supplier || "Delivery")}${b.invoice_number ? " · #" + esc(b.invoice_number) : ""}</h2>
     <p class="q">${esc(dday(b.invoice_date))} · ${b.lines.length} line${b.lines.length === 1 ? "" : "s"}${b.open_jobs ? ` · <b style="color:var(--warn)">${b.open_jobs} job${b.open_jobs === 1 ? "" : "s"} open</b>` : ""}</p>
     <div class="card" style="padding:8px 12px"><table><thead><tr><th>Product (as invoiced)</th><th>Qty</th><th>Status</th>${cost ? "<th style=\"text-align:right\">Cost ex GST</th>" : ""}</tr></thead><tbody>
-    ${b.lines.map(l => `<tr style="border-top:1px solid var(--line)"><td>${esc(l.description || "")}${l.department ? `<div class="muted">${esc(deptLabel(l.department))}</div>` : ""}</td><td style="white-space:nowrap">${qty(l)}</td><td>${st(l)}</td>${cost ? `<td style="text-align:right;white-space:nowrap">${l.line_total_ex_gst != null ? money(l.line_total_ex_gst) : "—"}</td>` : ""}</tr>`).join("")}
+    ${b.lines.map(l => `<tr style="border-top:1px solid var(--line)"><td>${esc(l.description || "")}${l.department ? `<div class="muted">${esc(deptLabel(l.department))}</div>` : ""}</td><td style="white-space:nowrap">${qty(l)}</td><td>${st(l)}${claimable(l) ? `<div><button class="secondary small" onclick="claimForm(${ja(id)}, ${l.line_no})">Short/damaged</button></div>` : ""}</td>${cost ? `<td style="text-align:right;white-space:nowrap">${l.line_total_ex_gst != null ? money(l.line_total_ex_gst) : "—"}</td>` : ""}</tr>`).join("")}
     ${cost && b.total_ex != null ? `<tr style="border-top:2px solid var(--line)"><td colspan="3"><b>Lines total</b></td><td style="text-align:right"><b>${money(b.total_ex)}</b></td></tr>` : ""}
     </tbody></table></div>
     ${waiting ? `<div class="row"><button class="primary" onclick="retailScreen(${ja(id)})">Review waiting lines</button></div>` : ""}
@@ -1881,6 +1885,252 @@ async function calSave() {
 
 document.addEventListener("click", idle); document.addEventListener("input", idle);
 homeScreen();
+
+// ---------- This shift (v27, 5 Dec 2026). Built from what is saved in the app: nothing to type, nothing written.
+let SHIFT = null;
+const backHome = `<div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`;
+const tm = (iso) => { try { return new Date(iso).toLocaleTimeString("en-AU", { timeZone: "Australia/Melbourne", hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } };
+const plural = (n, w) => `${n} ${n === 1 ? w : /[^aeiou]y$/.test(w) ? w.slice(0, -1) + "ies" : w + "s"}`;
+async function shiftScreen() {
+  $(`<h2>This shift</h2><div class="spinner"></div>`);
+  RETRY = shiftScreen;
+  const v = VIEW, r = await api("/shift");
+  if (v !== VIEW) return;   // left while loading
+  if (!r.ok || !r.body || !Array.isArray(r.body.counts_open)) return $(`<h2>This shift</h2>${loadErr(r, "this shift", "shiftScreen()")}${backHome}`);
+  SHIFT = r.body;
+  drawShift();
+}
+const SETUP_DONE = { automatic: "being set up automatically", manual: "Josh will set it up" };
+function drawShift() {
+  const h = SHIFT, a = (x) => Array.isArray(x) ? x : [];
+  const sec = (title, rows, empty) => rows.length ? `<h3>${title} <span class="muted">(${rows.length})</span></h3><div class="list">${rows.join("")}</div>` : (empty ? `<p class="muted">${empty}</p>` : "");
+  const row = (main, sub, btn) => `<div class="card row" style="justify-content:space-between;align-items:center"><div>${main}${sub ? `<div class="muted">${sub}</div>` : ""}</div>${btn || ""}</div>`;
+  const open = (sid) => `<button class="secondary small" onclick="shiftOpen(${ja(sid)})">Open</button>`;
+  const counts = a(h.counts_open).map(t => row(esc(t.description || "Count"), `${esc(t.supplier || "")}${t.invoice_date ? " · " + esc(dday(t.invoice_date)) : ""}`, t.source_id ? open(t.source_id) : ""));
+  const tags = a(h.tags_open).map(t => row(`Change tag: ${esc(t.name || "")}`, esc(t.supplier || ""), t.source_id ? open(t.source_id) : ""));
+  const labels = a(h.labels_ready).map(x => row(esc(x.kind === "count" ? (x.description || "New product") : `${x.supplier || ""} · ${deptLabel(x.department || "")}`),
+    `In Square — print the label · set up ${esc(tm(x.at))}`, x.kind === "photo" ? `<button class="secondary small" onclick="itemsScreen(${ja(x.receipt_id)})">Labels</button>` : ""));
+  const lowOpen = a(h.low_open).map(x => row(esc(x.name || ""), `Not ordered yet · asked by ${esc(x.requested_by || "")}${x.supplier ? " · " + esc(x.supplier) : ""}`));
+  const lowOn = a(h.low_on_order).map(x => row(esc(x.name || ""), `On order${x.supplier ? " from " + esc(x.supplier) : ""} — no need to add it again`));
+  const claims = a(h.claims_open).map(c => row(`${esc(c.description || "")} — ${c.kind === "damaged" ? "damaged" : "short"} ${num(c.qty_affected)}`,
+    `${esc(c.supplier || "")} · ${esc(CLAIM_STATUS[c.status] || c.status || "")}`));
+  const done = a(h.counts_done).map(t => `<li>${esc(t.description || "")}: ${t.count != null ? num(t.count) : "—"} counted by ${esc(t.by || "")} at ${esc(tm(t.at))}${t.status === "escalated" ? ` — new product, ${esc(SETUP_DONE[t.setup] || "sent for checking")}` : ""}</li>`);
+  const arrived = a(h.low_arrived_today).map(x => `<li>${esc(x.name || "")} arrived (was on Running low)</li>`);
+  const tagsDone = Number(h.tags_done_today) || 0;
+  const todo = counts.length + tags.length + labels.length + lowOpen.length;
+  $(`<h2>This shift</h2><p class="muted" style="margin:-6px 0 10px">Made from what's saved in the app — nothing to type. Updated ${esc(tm(h.now))}.</p>
+    ${todo ? "" : `<div class="note ok">Nothing waiting from deliveries or Running low.</div>`}
+    ${sec("Counts to do", counts)}${sec("Shelf tags to change", tags)}${sec("Labels to print", labels)}
+    ${sec("Running low — not ordered yet", lowOpen)}${sec("Running low — on order", lowOn)}
+    ${claims.length ? sec("Supplier claims open", claims) + `<div class="row"><button class="secondary small" onclick="claimsScreen()">See claims</button></div>` : ""}
+    <h3>Done today</h3>${done.length || arrived.length || tagsDone ? `<ul>${done.join("")}${tagsDone ? `<li>${plural(tagsDone, "shelf tag")} changed</li>` : ""}${arrived.join("")}</ul>` : `<p class="muted">Nothing saved yet today.</p>`}
+    <div class="row"><button class="secondary" onclick="shiftScreen()">Refresh</button><button class="secondary" onclick="claimsScreen()">Supplier claims</button><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+  SCREEN = "shift";
+}
+async function shiftOpen(sid) { await fetchDeliveries(); deliveryScreen(sid); }
+
+// ---------- Short / damaged supplier claims (pilot 5–18 Dec 2026, Melbourne). One claim per invoice line and kind.
+// Staff report and add notes; Josh marks replacement due / credit received and closes with evidence. Nothing is posted
+// to stock, Xero or Square. The op_id is kept until the server gives a definite answer, so Save can be tapped again.
+const CLAIM_STATUS = { reported: "reported", replacement_due: "replacement due", credit_received: "credit received", closed: "closed" };
+const PILOT = { from: "2026-12-05", to: "2026-12-18" };
+const melbToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const claimPilotOpen = () => { const d = melbToday(); return d >= PILOT.from && d <= PILOT.to; };
+let CLAIMS = { claims: [], staff: [], owner: false, pilot: null }, CLAIMF = null;
+const CLAIM_OPS = {};
+async function loadClaims() {
+  const r = await api("/claims");
+  if (r.ok && r.body && Array.isArray(r.body.claims)) CLAIMS = { claims: r.body.claims, staff: r.body.staff || [], owner: r.body.owner === true, pilot: r.body.pilot || null };
+  return r;
+}
+function claimForm(sid, lineNo) {
+  const l = (INV && INV.source_id === sid ? INV.lines : []).find(x => x.line_no === lineNo);
+  if (!l) return invoiceScreen(sid);
+  CLAIMF = { sid, line: l, supplier: INV.supplier, kind: null, by: OWNER ? "Josh" : null, msg: "", typedAffected: false };
+  drawClaimForm();
+  const v = VIEW;
+  loadClaims().then(() => { if (v === VIEW && SCREEN === "claim-form") drawClaimForm(true); });
+}
+function claimVal(id) { const el = document.getElementById(id); return el ? el.value : ""; }
+function drawClaimForm(keep) {
+  const f = CLAIMF, l = f.line;
+  const vals = keep ? { rec: claimVal("cf-rec"), aff: claimVal("cf-aff"), note: claimVal("cf-note") } : { rec: "", aff: "", note: "" };
+  const existing = CLAIMS.claims.filter(c => c.source_id === f.sid && c.line_no === l.line_no && c.status !== "closed");
+  const names = CLAIMS.owner ? ["Josh", ...CLAIMS.staff] : CLAIMS.staff;
+  const v0 = VIEW;
+  $(`<h2>Short or damaged</h2><p class="q">${esc(l.description || "")} — invoiced <b>${num(l.qty)} ${esc(l.unit || "")}</b><br><span class="muted">${esc(f.supplier || "")}</span></p>
+    ${existing.length ? `<div class="note">Already reported: ${existing.map(c => `${c.kind} ${num(c.qty_affected)} (${esc(CLAIM_STATUS[c.status])})`).join(", ")}. <button class="secondary small" onclick="claimsScreen()">See claims</button></div>` : ""}
+    <p class="q">What happened?</p><div class="row seg">${["short", "damaged"].map(k => `<button class="${f.kind === k ? "primary" : "secondary"} small" onclick="claimKind('${k}')">${k === "short" ? "Short — fewer arrived" : "Damaged"}</button>`).join("")}</div>
+    <label>How many arrived? <input id="cf-rec" inputmode="decimal" value="${esc(vals.rec)}" oninput="claimAuto()"></label>
+    <label>${f.kind === "damaged" ? "How many are damaged?" : "How many are missing?"} <input id="cf-aff" inputmode="decimal" value="${esc(vals.aff)}" oninput="CLAIMF.typedAffected=true"></label>
+    <label>Evidence note (optional) <input id="cf-note" maxlength="300" placeholder="e.g. photo taken, driver told" value="${esc(vals.note)}"></label>
+    <p class="q">Who's reporting?</p><div class="row">${names.map(n => `<button class="${f.by === n ? "primary" : "secondary"} small" onclick="claimBy(${ja(n)})">${esc(n)}</button>`).join("") || `<span class="muted">Loading names…</span>`}</div>
+    <div id="cf-msg">${f.msg}</div>
+    <div class="row"><button class="primary" onclick="claimSave()">Save claim</button><button class="secondary" onclick="invoiceScreen(${ja(f.sid)})">Back</button></div>
+    <p class="muted">This only records the problem for Josh. It doesn't change stock, the invoice or Square.</p>`);
+  SCREEN = "claim-form";
+  void v0;
+}
+function claimKeep(fn) { const keep = { rec: claimVal("cf-rec"), aff: claimVal("cf-aff"), note: claimVal("cf-note") }; fn(); drawClaimForm(); for (const [k, id] of [["rec", "cf-rec"], ["aff", "cf-aff"], ["note", "cf-note"]]) { const el = document.getElementById(id); if (el) el.value = keep[k]; } }
+function claimKind(k) { claimKeep(() => { if (CLAIMF.kind !== k) CLAIMF.typedAffected = false; CLAIMF.kind = k; }); }
+function claimBy(n) { claimKeep(() => { CLAIMF.by = n; }); }
+function claimAuto() {
+  const f = CLAIMF; if (!f || f.kind !== "short" || f.typedAffected) return;
+  const rec = Number(claimVal("cf-rec")), el = document.getElementById("cf-aff");
+  if (el && claimVal("cf-rec").trim() !== "" && Number.isFinite(rec) && rec < Number(f.line.qty)) el.value = String(Number(f.line.qty) - rec);
+}
+function claimMsg(html) { if (CLAIMF) CLAIMF.msg = html; const el = document.getElementById("cf-msg"); if (el) el.innerHTML = html; }
+function claimSave() {
+  const f = CLAIMF; if (!f) return;
+  const recS = claimVal("cf-rec").trim(), affS = claimVal("cf-aff").trim(), rec = Number(recS), aff = Number(affS), q = Number(f.line.qty);
+  const err = (t) => claimMsg(`<div class="note err">${esc(t)}</div>`);
+  if (!f.kind) return err("Tap Short or Damaged first.");
+  if (recS === "" || !Number.isFinite(rec) || rec < 0 || rec > q) return err(`Enter how many arrived: 0 to ${num(q)}.`);
+  if (f.kind === "short" && rec >= q) return err(`Short means fewer than ${num(q)} arrived.`);
+  const max = f.kind === "short" ? q - rec : rec;
+  if (affS === "" || !Number.isFinite(aff) || aff <= 0 || aff > max) return err(f.kind === "short" ? `Missing can be 1 to ${num(max)}.` : `Damaged can be 1 to ${num(max)} (no more than arrived).`);
+  if (!f.by) return err("Tap your name first.");
+  const body = { source_id: f.sid, line_no: f.line.line_no, kind: f.kind, qty_received: rec, qty_affected: aff, note: claimVal("cf-note").trim(), by: f.by };
+  const key = JSON.stringify(body);
+  const op = CLAIM_OPS[key] || (CLAIM_OPS[key] = newOp());
+  return once("claim:" + key, async () => {
+    claimMsg(`<span class="muted">Saving…</span>`);
+    const r = await api("/claims", { method: "POST", body: JSON.stringify({ ...body, op_id: op }), inline: true });
+    if (SCREEN !== "claim-form" || CLAIMF !== f) return;   // left the form
+    const b = r.body || {};
+    if (r.ok && b.ok === true && b.claim) { delete CLAIM_OPS[key]; return claimsScreen(`Saved. ${f.kind === "short" ? "Short" : "Damaged"} ${num(aff)} × ${f.line.description || ""} is reported for Josh.`); }
+    if (r.status === 409 && b.code === "already_reported") { delete CLAIM_OPS[key]; return claimsScreen(b.error || "Already reported."); }
+    if (r.status === 0 || r.status === 503 || r.status >= 500) return err("The app couldn't confirm whether this was saved. Your answers are still here — tap Save claim again; it won't be saved twice.");
+    delete CLAIM_OPS[key];
+    err(b.error || "Couldn't save. Check the numbers and try again.");
+  });
+}
+async function claimsScreen(msg = "") {
+  $(`<h2>Supplier claims</h2><div class="spinner"></div>`);
+  RETRY = () => claimsScreen(msg);
+  const v = VIEW, r = await loadClaims();
+  if (v !== VIEW) return;
+  if (!r.ok || !r.body || !Array.isArray(r.body.claims)) return $(`<h2>Supplier claims</h2>${loadErr(r, "the claims", "claimsScreen()")}${backHome}`);
+  drawClaims(msg);
+}
+function claimCard(c) {
+  const what = c.kind === "damaged" ? `Damaged: ${num(c.qty_affected)} of ${num(c.invoiced_qty)} ${esc(c.unit || "")}` : `Short: ${num(c.qty_affected)} missing — ${num(c.qty_received)} of ${num(c.invoiced_qty)} ${esc(c.unit || "")} arrived`;
+  const notes = (c.events || []).filter(e => e.note).map(e => `<li>${esc(e.note)} <span class="muted">— ${esc(e.by || "")}, ${esc(dday(String(e.at || "").slice(0, 10)))}</span></li>`).join("");
+  const owner = CLAIMS.owner && OWNER;
+  const open = c.status !== "closed";
+  return `<div class="card" id="cl-${c.id}"><div class="muted">${esc(c.supplier || "")}${c.invoice_number ? " · #" + esc(c.invoice_number) : ""}${c.invoice_date ? " · " + esc(dday(c.invoice_date)) : ""}</div>
+    <b>${esc(c.description || "")}</b><div>${what}</div>
+    <div class="muted">Reported by ${esc(c.reported_by || "")} · <b>${esc(CLAIM_STATUS[c.status] || c.status)}</b>${c.closed_evidence ? ` · evidence: ${esc(c.closed_evidence)}` : ""}</div>
+    ${owner && c.affected_value_ex_gst != null ? `<div class="muted">Invoice value of the affected qty: ${money(c.affected_value_ex_gst)} ex GST (only you see this; nothing is posted)</div>` : ""}
+    ${notes ? `<ul>${notes}</ul>` : ""}
+    ${open ? `<div class="row"><input id="cn-${c.id}" maxlength="300" placeholder="${owner ? "Note or evidence (credit note number, replacement invoice/date)" : "Add a note (e.g. photo taken)"}" style="flex:1">
+      <button class="secondary small" onclick="claimAct(${c.id}, 'note')">Add note</button></div>
+      ${owner ? `<div class="row">${c.status === "reported" ? `<button class="secondary small" onclick="claimAct(${c.id}, 'replacement_due')">Replacement due</button>` : ""}${c.status !== "credit_received" ? `<button class="secondary small" onclick="claimAct(${c.id}, 'credit_received')">Credit received</button>` : ""}<button class="secondary small" onclick="claimAct(${c.id}, 'closed')">Close (uses the note as evidence)</button></div>` : ""}
+      <div id="cm-${c.id}"></div>` : ""}</div>`;
+}
+function drawClaims(msg = "") {
+  const p = CLAIMS.pilot, open = CLAIMS.claims.filter(c => c.status !== "closed"), closed = CLAIMS.claims.filter(c => c.status === "closed");
+  $(`<h2>Supplier claims</h2>${msg ? `<div class="note ok">${esc(msg)}</div>` : ""}
+    <p class="muted" style="margin:-6px 0 10px">${p && p.open ? "Trial 5–18 December: to report one, open the delivery in Recent deliveries and tap the line." : "Reporting was open 5–18 December. Open claims stay here until Josh closes them."}</p>
+    ${open.length ? open.map(claimCard).join("") : `<p>No open claims.</p>`}
+    ${closed.length ? `<details><summary>Closed in the last 14 days (${closed.length})</summary>${closed.map(claimCard).join("")}</details>` : ""}
+    <div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+  SCREEN = "claims";
+}
+const CLAIM_ACT_OPS = {};
+function claimAct(id, action) {
+  const noteEl = document.getElementById("cn-" + id), note = noteEl ? noteEl.value.trim() : "";
+  const m = (t, ok) => { const el = document.getElementById("cm-" + id); if (el) el.innerHTML = `<div class="note ${ok ? "ok" : "err"}">${esc(t)}</div>`; };
+  if ((action === "note" || action === "closed") && !note) return m(action === "closed" ? "Type the evidence first (credit note number, or the replacement's invoice/date)." : "Type the note first.");
+  const go = (by) => {
+    const key = JSON.stringify({ id, action, note, by });
+    const op = CLAIM_ACT_OPS[key] || (CLAIM_ACT_OPS[key] = newOp());
+    return once("claim-act:" + key, async () => {
+      const r = await api(`/claims/${id}`, { method: "POST", body: JSON.stringify({ op_id: op, action, note, by }), inline: true });
+      if (SCREEN !== "claims") return;
+      const b = r.body || {};
+      if (r.status === 0 || r.status === 503 || r.status >= 500) return m("The app couldn't confirm whether this was saved. Tap the button again — it won't be saved twice.");
+      delete CLAIM_ACT_OPS[key];
+      if (r.ok && b.ok === true && b.claim) { const i = CLAIMS.claims.findIndex(c => c.id === id); if (i >= 0) CLAIMS.claims[i] = b.claim; return drawClaims(action === "note" ? "Note added." : `Claim marked ${CLAIM_STATUS[action]}.`); }
+      m(b.error || "Couldn't save. Try again.");
+    });
+  };
+  if (CLAIMS.owner && OWNER) return go("Josh");
+  // staff: pick a name inline (no extra screen)
+  const el = document.getElementById("cm-" + id);
+  if (el) el.innerHTML = `<p class="q">Who's adding this?</p><div class="row">${CLAIMS.staff.map(n => `<button class="secondary small" onclick="CLAIM_BY(${id}, ${ja(n)})">${esc(n)}</button>`).join("")}</div>`;
+  CLAIM_PENDING[id] = go;
+}
+const CLAIM_PENDING = {};
+function CLAIM_BY(id, n) { const f = CLAIM_PENDING[id]; if (f) f(n); }
+
+// ---------- Josh only: Dench bread order helper (v27). Read-only purchase history; never sends or orders anything.
+let BREAD = { wd: 5, data: null, adj: {} };
+const WD_NAMES = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const FLAG_TEXT = { few_deliveries: "few deliveries to go on", occasional: "not on every delivery", varies: "quantity varies a lot", name_variants: "invoiced under more than one name" };
+async function breadScreen(wd) {
+  if (wd) BREAD.wd = wd;
+  BREAD.adj = {};
+  $(`<h2>Dench bread order</h2><div class="spinner"></div>`);
+  RETRY = () => breadScreen();
+  const v = VIEW, r = await api(`/owner/bread-helper?weekday=${BREAD.wd}`);
+  if (v !== VIEW) return;
+  if (!r.ok || !r.body || !Array.isArray(r.body.products)) return $(`<h2>Dench bread order</h2>${loadErr(r, "the bread history", "breadScreen()")}${backHome}`);
+  BREAD.data = r.body;
+  drawBread();
+}
+function breadQty(p) {
+  const a = BREAD.adj[p.key] || {};
+  if (a.qty != null) return a.qty;
+  return Math.max(0, (Number(p.suggested) || 0) - (Number(a.left) || 0) + (a.sold ? 1 : 0));
+}
+function breadSet(key, field, val) {
+  const a = BREAD.adj[key] || (BREAD.adj[key] = {});
+  if (field === "qty") { const n = Number(val); a.qty = val === "" || !Number.isFinite(n) || n < 0 ? null : Math.round(n); }
+  else if (field === "left") { const n = Number(val); a.left = Number.isFinite(n) && n > 0 ? n : 0; }
+  else a.sold = !!val;
+  const p = BREAD.data.products.find(x => x.key === key), el = document.getElementById("bq-" + key.replace(/[^a-z0-9]/g, "_"));
+  if (p && el && field !== "qty") el.value = String(breadQty(p));
+}
+function drawBread() {
+  const d = BREAD.data, wd = BREAD.wd, n = d.deliveries.length, wname = WD_NAMES[wd];
+  const sched = d.schedule || {}, standing = sched.standing_order === true && (sched.delivery_days || []).includes(wname);
+  const proxy = Number(d.proxy) || 0, ver = Number(d.verified) || 0;
+  const basis = !n ? "" : ver === 0 ? `Delivery dates are the invoice dates (no delivery date is recorded for these ${plural(n, "invoice")}).`
+    : `${ver} delivery date${ver === 1 ? "" : "s"} from docket photos; ${proxy} from invoice dates.`;
+  const kid = (k) => k.replace(/[^a-z0-9]/g, "_");
+  $(`<h2>Dench bread order</h2>
+    <div class="row seg">${[1, 2, 3, 4, 5, 6, 7].map(i => `<button class="${i === wd ? "primary" : "secondary"} small" onclick="breadScreen(${i})">${WD_NAMES[i]}${d.weekdays && d.weekdays[i] ? ` (${d.weekdays[i]})` : ""}</button>`).join("")}</div>
+    <p class="q">For delivery <b>${esc(dday(d.delivery_date))}</b> — based on ${plural(n, wname + " delivery")} in the last ${d.weeks} weeks.</p>
+    <p class="muted">${esc(basis)} These are what Dench invoiced, not what sold.${Number(d.future_ignored) ? ` ${plural(Number(d.future_ignored), "invoice")} dated after today ignored.` : ""}</p>
+    ${standing ? `<div class="note">${esc(wname)} is a standing order${sched.standing_order_note ? ` (${esc(sched.standing_order_note)})` : ""}. Each invoice is the standing order plus that week's changes; the standing quantities themselves aren't recorded here.</div>` : ""}
+    ${(d.holidays || []).length ? `<div class="note err"><b>Holiday review:</b> ${d.holidays.map(h => `${esc(h.name)} (${esc(dday(h.date))})`).join(", ")} within 3 days. History doesn't include holiday trading — check opening hours and whether Dench delivers.</div>` : ""}
+    ${n && n < 4 ? `<div class="note">Only ${plural(n, "delivery")} to go on — treat the suggestions as rough.</div>` : ""}
+    ${!n ? `<p>No ${esc(wname)} deliveries from Dench in the last ${d.weeks} weeks — nothing to suggest.</p>` : `
+    <div class="card" style="padding:8px 12px"><table><thead><tr><th>Product (as invoiced)</th><th>Last ${n}</th><th>Usual</th><th>Left over</th><th>Sold out early</th><th>Order</th></tr></thead><tbody>
+    ${d.products.map(p => `<tr style="border-top:1px solid var(--line)"><td>${esc(p.name)}${(p.flags || []).length ? `<div class="muted">${p.flags.map(f => esc(f === "occasional" ? `on ${p.present} of ${p.deliveries}` : FLAG_TEXT[f] || f)).join(" · ")}</div>` : ""}</td>
+      <td class="muted" style="white-space:nowrap">${(p.by_day || []).map(x => num(x.qty)).join(" ")}</td>
+      <td style="white-space:nowrap">${num(p.suggested)}${p.min !== p.max ? ` <span class="muted">(${num(p.min)}–${num(p.max)})</span>` : ""}</td>
+      <td><input inputmode="numeric" style="width:56px" oninput="breadSet(${ja(p.key)}, 'left', this.value)"></td>
+      <td><input type="checkbox" onchange="breadSet(${ja(p.key)}, 'sold', this.checked)" aria-label="sold out early: add one"></td>
+      <td><input id="bq-${kid(p.key)}" inputmode="numeric" style="width:56px" value="${breadQty(p)}" oninput="breadSet(${ja(p.key)}, 'qty', this.value)"></td></tr>`).join("")}
+    </tbody></table></div>
+    <p class="muted">Order = usual − left over, +1 if it sold out early. Type in Order to set your own number.</p>`}
+    ${(d.excluded || []).length ? `<details><summary>Left out (${d.excluded.length})</summary><ul>${d.excluded.map(x => `<li>${esc(x.description)} — ${esc(x.reason)}</li>`).join("")}</ul></details>` : ""}
+    <details><summary>Deliveries used (${n})</summary><ul>${d.deliveries.map(x => `<li>${esc(dday(x.date))}${x.basis === "verified" ? " (docket photo)" : " (invoice date)"}${x.invoice_number ? " · #" + esc(x.invoice_number) : ""}</li>`).join("")}</ul></details>
+    <p class="muted">Moveable and substitute public holidays (Easter, King's Birthday, Melbourne Cup) aren't checked. Nothing is sent — copy the list and send it yourself if you decide to change the order.</p>
+    <div class="row">${n ? `<button class="primary" onclick="copyBread()">Copy order list</button>` : ""}<button class="secondary" onclick="homeScreen()">Back</button></div><div id="bcp"></div>`);
+  SCREEN = "bread";
+}
+function breadText() {
+  const d = BREAD.data, lines = d.products.map(p => [breadQty(p), p.name]).filter(([q]) => q > 0).map(([q, name]) => `- ${q} x ${name}`);
+  return `Dench — for ${dday(d.delivery_date)}\n${lines.join("\n") || "(nothing)"}\n`;
+}
+async function copyBread() {
+  const text = breadText(), el = document.getElementById("bcp");
+  try { await navigator.clipboard.writeText(text); if (el) el.textContent = "Copied. Nothing has been sent."; }
+  catch (e) { if (el) el.innerHTML = `<textarea style="width:100%;height:140px;font-size:15px" readonly>${esc(text)}</textarea>`; }
+}
 </script>
 </body>
 </html>
