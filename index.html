@@ -194,7 +194,7 @@ async function homeScreen() {
   RD.recent = (rd.ok && rd.body.recent) || []; RD.months = (rd.ok && rd.body.months) || []; const reopen = Object.keys(RD.open || {}); RD.open = {}; RD.err = !rd.ok;
   drawRecent();
   for (const m of reopen) if (RD.months.some(x => x.month === m)) toggleMonth(m);   // months opened before reopen after returning
-  if (r.body && r.body.owner) document.getElementById("own-needs").innerHTML = `<div class="row" style="margin:0 0 18px"><button class="secondary" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="secondary" onclick="needsScreen()">products waiting for a price</button><button class="secondary" onclick="dueScreen()">orders due today</button><button class="secondary" onclick="calScreen()">supplier calendar</button><button class="secondary" onclick="claimsScreen()">supplier claims</button></div>`;
+  if (r.body && r.body.owner) document.getElementById("own-needs").innerHTML = `<div class="row" style="margin:0 0 18px"><button class="secondary" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="secondary" onclick="dueScreen()">orders due today</button><button class="secondary" onclick="claimsScreen()">supplier claims</button></div>`;
   if (r.body && r.body.owner) cafeCount(v);
 }
 
@@ -447,7 +447,7 @@ async function needsScreen() {
   const [r, a, rt] = await Promise.all([api("/owner/needs"), api("/owner/awaiting"), api("/owner/awaiting-retail")]);
   if (v !== VIEW) return;
   if (!r.ok || !Array.isArray(r.body) || !a.ok || !Array.isArray(a.body))
-    return $(`<h2>Waiting for a price</h2>${loadErr(!r.ok ? r : a, "products waiting for a price", "needsScreen()")}<button class="secondary" onclick="homeScreen()">Back</button>`);
+    return $(`<h2>Waiting for a price</h2>${loadErr(!r.ok ? r : a, "products waiting for a price", "needsScreen()")}<button class="secondary" onclick="joshScreen()">Back</button>`);
   const rows = r.body, aw = a.body;
   // retail list is separate: if it fails (e.g. older back end), the rest of the screen still shows
   const rtOk = rt.ok && Array.isArray(rt.body), ret = rtOk ? rt.body : [];
@@ -460,7 +460,7 @@ async function needsScreen() {
      <div class="muted">${esc(dr.supplier)} · ${esc(dr.department)} · cost ex GST ${d.unit_cost_ex != null ? "$" + Number(d.unit_cost_ex).toFixed(2) : "unknown"}</div>
      <div class="note">${esc(x.note || "")}</div>
      ${x.status === "needs_josh" && d.action && d.action !== "unsure" ? `<div class="row"><input id="p${x.id}" inputmode="decimal" placeholder="Shelf price incl. GST" style="max-width:220px"><button class="primary" id="sp${x.id}" onclick="setPrice(${x.id})">Set price and create</button></div><div id="m${x.id}"></div>` : `<p class="muted">Needs checking in a chat with Claude.</p>`}</div>`; }).join("")}
-   <button class="secondary" onclick="homeScreen()">Back</button>`);
+   <button class="secondary" onclick="joshScreen()">Back</button>`);
 }
 // Retail products booked from invoices (last 60 days) with no price in Square, or not linked to a Square product.
 function retailSection(ok, ret) {
@@ -1217,7 +1217,8 @@ async function joshScreen(msg) {
    ${boxq.length ? `<h3>Box sizes</h3>${boxq.map(({ c, t }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${boxDecisionRow(t)}</div>`).join("")}` : ""}
    ${newsManual.length ? `<h3>New products to set up (manual)</h3><p class="muted">Staff counted these and they are marked for manual set-up. Set them up in a chat with Claude — the staff count is recorded.</p>${newsManual.map(newsCard).join("")}` : ""}
    ${newsUnknown.length ? `<h3>New products counted earlier</h3><p class="muted">Counted before set-up status was recorded. Check whether each one is already in Square before doing anything.</p>${newsUnknown.map(newsCard).join("")}` : ""}
-   <div class="row"><button class="secondary" onclick="S.view=null;homeScreen()">Back</button></div>`);
+   <h3>Products waiting for a price</h3><p class="muted">New products from photos and invoices that have no shelf price in Square yet.</p>
+   <div class="row"><button class="secondary" onclick="S.view=null;needsScreen()">Products waiting for a price</button><button class="secondary" onclick="S.view=null;homeScreen()">Back</button></div>`);
 }
 
 // ---------- supplier

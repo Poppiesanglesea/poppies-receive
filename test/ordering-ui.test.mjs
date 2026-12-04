@@ -40,7 +40,9 @@ test('home shows a big Running low button; owner sees the ordering buttons, staf
   await josh.run('homeScreen()'); await flush();
   assert.match(josh.app(), /onclick="lowScreen\(\)">Running low/);
   assert.match(josh.el('own-needs').innerHTML, /orders due today/);
-  assert.match(josh.el('own-needs').innerHTML, /supplier calendar/);
+  // 4 Dec tidy-up: the supplier calendar moved inside Orders due today (its button is at the bottom of that board)
+  assert.doesNotMatch(josh.el('own-needs').innerHTML, /supplier calendar/);
+  assert.match(script, /onclick="calScreen\(\)">Supplier calendar<\/button><button class="secondary" onclick="homeScreen\(\)">Back/);
   const staff = page(async (p) => p === '/recent' ? [200, { owner: false, items: [] }] : [200, { cards: [], recent: [], months: [], staff: [] }]);
   await staff.run('homeScreen()'); await flush();
   assert.match(staff.app(), /Running low/);
