@@ -20,7 +20,7 @@ Nothing here orders, emails a supplier, posts to a ledger, or changes Square, st
    - **After 18 Dec:** reporting closes. Open claims, notes and status changes keep working until each claim is closed.
 3. **Dench bread order** (Josh only). Pick a delivery weekday; the screen shows each product's quantities for that weekday over the last 8 weeks, with the median as the usual amount.
    - **Delivery dates:** the date of a docket photo linked to the invoice (`delivery_receipts.pdf_source_id`) where one exists, otherwise the invoice date. The screen says which applies to each delivery. Live data today has no linked photos, so every date is the invoice date, and the screen says so.
-   - **What's left out (and listed on screen):** future-dated invoices, non-invoice lines, Delivery/fee lines and non-bread lines (gingerbread, biscuits, cookies, cakes, brownies).
+   - **What's left out (and listed on screen):** future-dated invoices (by invoice date, even when an earlier docket photo would date the delivery; counted in `future_ignored`), non-invoice lines, Delivery/fee lines and non-bread lines (gingerbread, biscuits, cookies, cakes, brownies).
    - **Products:** kept apart by their invoiced name, so pack sizes stay separate. Only spacing and dashes are normalised.
    - **Flags:** few deliveries, occasional, varies a lot, more than one name. A Friday standing-order note appears when Friday is selected.
    - **Adjustments:** left over and sold out early (+1) per product, and Josh can type his own number.
@@ -31,7 +31,7 @@ Nothing here orders, emails a supplier, posts to a ledger, or changes Square, st
 Order: **SQL, then Edge, then merge** (GitHub Pages serves `index.html` from main; the new tiles call the new routes).
 
 ### SQL
-- File: `db/migrations/20261205_shift_claims_bread.sql` (sha-256 `48e9ab8843ae55f6cdf95e6820f75b09f05530d7f6e12aec2c4bb02dcfef098e`). Apply as one transaction.
+- File: `db/migrations/20261205_shift_claims_bread.sql` (sha-256 `a23c50cff3cc70d0570406f7ee569c1fd9c9c80fc530c10690d40126cc3c2994`). Apply as one transaction.
 - **Requires (its guard checks):**
   - tables/views `invoice_lines`, `delivery_tasks`, `delivery_receipts`, `v_order_requests`, `v_new_stock_awaiting_price`, `supplier_schedules`;
   - functions `order_request_json(bigint)` and `order_staff_ok(text)` (ordering_v1_01);
@@ -64,7 +64,7 @@ Order: **SQL, then Edge, then merge** (GitHub Pages serves `index.html` from mai
 
 ## Evidence (local, synthetic data)
 - SQL: `PGHOST=/tmp PGPORT=54329 PGUSER=postgres db/tests/run_shift_claims_bread_local.sh` on disposable PostgreSQL 16.
-  - Test 74/74 (one transaction, rolled back).
+  - Test 75/75 (one transaction, rolled back), including the regression from the 4 Dec review: a future-dated invoice with an earlier docket photo is left out and counted (red on f00728c, green now).
   - Re-run refused; clean rollback; rollback archives claims and evidence; re-apply; privileges.
   - Two-session op_id race: one claim, same answer for both; a second op on the same line and kind is refused.
 - Read-only dry run of the bread helper's query on live data (Dench, Fri, today 4 Dec 2026; no function created, nothing written):

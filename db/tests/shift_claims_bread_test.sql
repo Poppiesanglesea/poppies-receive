@@ -228,6 +228,17 @@ do $c$ declare b jsonb := bread_order_helper('Bakery Test', 5, '2026-12-05', 8);
     (b->'deliveries')::text);
 end $c$;
 
+-- regression (Codex review, 4 Dec): a future-dated invoice stays out even when an earlier docket photo dates it
+insert into invoice_lines (source_id, line_no, supplier, invoice_number, invoice_date, kind, department, description, qty)
+values ('F2026-12-11', 1, 'Bakery Future', 'IF1', '2026-12-11', 'invoice', 'Cafe', 'Loaf F 800', 9);
+insert into delivery_receipts (source_id, supplier, department, status, origin, pdf_source_id, created_at)
+values ('phF', 'Bakery Future', 'Cafe', 'submitted', 'photo', 'F2026-12-11', '2026-12-04 07:10+11');
+do $f$ declare b jsonb := bread_order_helper('Bakery Future', 5, '2026-12-04', 8); begin
+  perform pg_temp.ck('bread: future invoice with an earlier docket photo is ignored and counted',
+    jsonb_array_length(b->'deliveries') = 0 and jsonb_array_length(b->'products') = 0
+    and (b->>'future_ignored')::int = 1 and b->'weekdays' = '{}'::jsonb, b::text);
+end $f$;
+
 do $t$
 declare j jsonb;
 begin

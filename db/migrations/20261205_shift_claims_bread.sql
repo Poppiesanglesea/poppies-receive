@@ -330,7 +330,8 @@ language sql stable security definer set search_path to 'public' as $$
         select min((r.created_at at time zone 'Australia/Melbourne')::date) as d from delivery_receipts r
          where r.pdf_source_id = i.source_id and r.origin = 'photo' and not coalesce(r.is_fixture, false) and r.status <> 'cancelled') v on true
   ),
-  hist as (select d.* from dated d, prm where d.ddate <= prm.today and d.ddate > prm.today - prm.weeks * 7),
+  hist as (   -- a future-dated invoice stays out even when an earlier docket photo gives its delivery date
+    select d.* from dated d, prm where d.invoice_date <= prm.today and d.ddate <= prm.today and d.ddate > prm.today - prm.weeks * 7),
   sel as (select h.* from hist h, prm where extract(isodow from h.ddate) = prm.wd),
   lines as (
     select l.*, s.ddate,
@@ -371,7 +372,7 @@ language sql stable security definer set search_path to 'public' as $$
                    'standing_order_note', s.standing_order_note) from supplier_schedules s
                   where s.supplier_key = lower(prm.sup) or s.supplier_label = prm.sup limit 1),
     'weekdays', coalesce((select jsonb_object_agg(w, n) from (select extract(isodow from ddate)::int w, count(*) n from hist group by 1) z), '{}'::jsonb),
-    'future_ignored', (select count(*) from dated d where d.ddate > prm.today),
+    'future_ignored', (select count(*) from dated d where d.invoice_date > prm.today or d.ddate > prm.today),
     'deliveries', coalesce((select jsonb_agg(jsonb_build_object('date', s.ddate, 'invoice_date', s.invoice_date,
                      'invoice_number', s.invoice_number, 'basis', case when s.verified_date is not null then 'verified' else 'invoice_date' end)
                      order by s.ddate, s.source_id) from sel s), '[]'::jsonb),
