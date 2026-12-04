@@ -751,18 +751,48 @@ function deliveryScreen(sid, msg) {
 function countRow(t) {
   const i = t.info || {}, a = t.answer || {};
   const head = `<b>${esc(i.description)}</b><div class="muted">Invoice: ${esc(i.qty ?? "")} × ${esc(i.unit || "")} at ${money(i.unit_price)}</div>`;
-  if (t.status === "done") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note ok">${esc(a.name || "Matched")}: ${esc(a.count)} per box. Counted by ${esc(t.done_by)}.</div></div>`;
+  if (t.status === "done") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note ok">${esc(a.name || "Matched")}: ${esc(a.count)} per ${esc(lineUnit(i) || "box")}. Counted by ${esc(t.done_by)}.</div></div>`;
   if (t.status === "escalated") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note">New product: ${esc(a.count)} ${esc(unitWord(String(a.note || "").replace(/^unit:\s*/, "") || "each", Number(a.count)))} per box, counted by ${esc(t.done_by)}. Josh will set it up. Don't put out a tag yet.</div></div>`;
   if (t.status === "closed") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note ok">Sorted already — nothing to do.</div></div>`;
-  const kg = invoiceKg(i);
+  const oneOff = isOneOffLine(i.description) ? `<div class="note">Lines like this are a different thing each time, so this match is for <b>this delivery only</b>.</div>` : "";
   const opts = (t.candidates || []).map(o => `<label style="display:block;padding:6px 0"><input type="radio" name="c${t.id}" value="${o.stock_item_id}" data-unit="${esc(o.count_unit)}" data-last="${o.last_count ?? ""}" style="width:auto" onchange="countUnit(${t.id})"> ${esc(o.name)}</label>`).join("");
-  return `<div style="padding:10px 0;border-bottom:1px solid var(--line)" id="cr${t.id}">${head}
+  return `<div style="padding:10px 0;border-bottom:1px solid var(--line)" id="cr${t.id}">${head}${oneOff}
     <p style="margin:10px 0 4px">What is it?</p>${opts}
     <div id="cs${t.id}"></div>
     <label style="display:block;padding:6px 0"><input type="radio" name="c${t.id}" value="" data-unit="" style="width:auto" onchange="countUnit(${t.id})"> None of these — it's a new product</label>
     <div class="row" style="margin-top:4px"><input id="q${t.id}" placeholder="Not listed? Search our products" style="max-width:300px"><button class="secondary small" onclick="searchItems(${t.id})">Search</button></div>
-    <p style="margin:12px 0 4px">How many came in <b>one</b> box? <span id="u${t.id}" class="muted"></span>${kg ? ` <span class="muted">(invoice says ${num(kg)} kg)</span>` : ""}</p>
+    <p style="margin:12px 0 4px"><span id="qq${t.id}">${countQuestion(i, null)}</span> <span id="u${t.id}" class="muted"></span></p>
     <div class="row" style="margin-top:0"><input id="n${t.id}" inputmode="decimal" style="max-width:140px" oninput="this.dataset.auto=''"><button class="primary" onclick="saveCount(${t.id})">Save count</button></div><div id="cm${t.id}"></div></div>`;
+}
+// 4 Dec 2026: per-kg and per-bunch/each lines have no box. The question names the invoice unit and says how
+// many came, so the amount isn't typed into the "how many in each" box (Beans 0.5 kg, Sundry 5 bunches).
+const UNIT_WORDS = { kg: "kg", kgs: "kg", bunch: "bunch", bunches: "bunch", bch: "bunch", each: "each",
+  head: "head", heads: "head", cob: "cob", cobs: "cob", punnet: "punnet", punnets: "punnet" };
+// "EA" is left out on purpose: Biodynamic uses it for a sack or box ("Onions BROWN 20 KG", EA).
+function lineUnit(i) {
+  const u = UNIT_WORDS[String((i && i.unit) || "").toLowerCase().replace(/\*/g, "").trim()] || null;
+  return u && u !== "kg" && invoiceKg(i || {}) ? null : u;
+}
+function isOneOffLine(d) { return /^\s*(sundry|sundries|misc|miscellaneous|assorted|various)\b/i.test(String(d || "")); }
+function countQuestion(i, itemUnit) {
+  const lu = lineUnit(i), q = i.qty ?? "", iu = String(itemUnit || "").toLowerCase();
+  if (lu === "kg") {
+    if (!itemUnit || iu === "kg") return `Charged <b>per kg</b> — the invoice says <b>${esc(q)} kg</b> came. Nothing to weigh: leave this at <b>1</b>.`;
+    return `Charged <b>per kg</b> (${esc(q)} kg came). How many ${esc(unitWord(iu, 2))} make up <b>1 kg</b>?`;
+  }
+  if (lu) {
+    const many = Number(q) === 1 ? lu : unitWord(lu, 2);
+    return `The invoice says <b>${esc(q)} ${esc(many)}</b> came. How many in <b>each ${esc(lu)}</b>? Usually <b>1</b>.`;
+  }
+  const kg = invoiceKg(i);
+  return `How many came in <b>one</b> box?${kg ? ` <span class="muted">(invoice says ${num(kg)} kg)</span>` : ""}`;
+}
+// Bunch/each lines counted in the same unit: one per invoice unit. Fill 1 unless staff typed something.
+function countOneFill(id, fill) {
+  const n = document.getElementById("n" + id);
+  if (!n) return;
+  if (fill) { if (!n.value || n.dataset.auto) { n.value = "1"; n.dataset.auto = "1"; } }
+  else if (n.dataset.auto === "1" && n.value === "1") { n.value = ""; n.dataset.auto = ""; }
 }
 // Weight of one invoice unit in kg, when the invoice states it: a per-kg line ("5 × Kg"),
 // or a weight printed in the line for a single sack/bag ("Onions BROWN 20 KG", "Turmeric 1KG", "500g").
@@ -792,8 +822,13 @@ function countUnit(id) {
     const kg = countKgFill(id, true);
     u.innerHTML = `<select id="us${id}" style="font-size:16px;padding:6px;border-radius:8px" onchange="countKgFill(${id}, this.value === 'kg')"><option value="">counted in…</option><option value="kg"${kg ? " selected" : ""}>kg (weighed)</option><option value="each">items</option><option value="bunch">bunches</option></select>${kg ? " Filled in from the invoice." : ""}`;
   } else {
-    const kg = countKgFill(id, !!(r && String(r.dataset.unit).toLowerCase() === "kg"));
-    u.textContent = kg ? "(kg — filled in from the invoice, no need to weigh it. Only change it if it's wrong.)" : r && r.dataset.unit ? "(" + unitWord(r.dataset.unit, 2) + ")" : "";
+    const iu = r ? String(r.dataset.unit || "").toLowerCase() : "";
+    const kg = countKgFill(id, iu === "kg");
+    const t = DLV && DLV.cards.flatMap(c => c.tasks || []).find(x => x.id === id), info = (t && t.info) || {}, lu = lineUnit(info);
+    const qq = document.getElementById("qq" + id);
+    if (qq) qq.innerHTML = countQuestion(info, r ? iu : null);
+    if (!kg && lu && lu !== "kg") countOneFill(id, !!r && (iu === lu || (iu === "each" && ["each", "head", "cob", "punnet"].includes(lu))));
+    u.textContent = kg ? (lu === "kg" ? "(filled in)" : "(kg — filled in from the invoice, no need to weigh it. Only change it if it's wrong.)") : r && r.dataset.unit ? "(" + unitWord(r.dataset.unit, 2) + ")" : "";
   }
 }
 async function searchItems(id) {

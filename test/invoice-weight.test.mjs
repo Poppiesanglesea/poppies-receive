@@ -51,3 +51,36 @@ test('new product with a stated weight preselects kg and fills it in', () => {
   assert.equal(a.el('n9').value, '1');
   assert.match(a.el('u9').innerHTML, /value="kg" selected/);
 });
+
+// 4 Dec 2026: per-kg and per-bunch lines say how many came, so the amount isn't typed as the pack.
+test('per-kg line: question says how many kg came and the box is filled with 1', () => {
+  const kgItem = { value: '1043', dataset: { unit: 'kg', last: '' } };
+  const a = app({ description: 'Bean Green', qty: 0.5, unit: 'Kgs', unit_price: 9 }, kgItem);
+  a.run('countUnit(9)');
+  assert.equal(a.el('n9').value, '1');
+  assert.match(a.el('qq9').innerHTML, /per kg.*0\.5 kg.*leave this at <b>1<\/b>/);
+});
+
+test('per-bunch line counted in bunches fills 1 and names the invoice amount', () => {
+  const item = { value: '1257', dataset: { unit: 'bunch', last: '' } };
+  const a = app({ description: 'Sundry Fruit Sundry', qty: 5, unit: 'Bunch', unit_price: 15 }, item);
+  a.run('countUnit(9)');
+  assert.equal(a.el('n9').value, '1');
+  assert.match(a.el('qq9').innerHTML, /5 bunches<\/b> came.*each bunch/);
+});
+
+test('typed value is kept; boxed lines keep the box question', () => {
+  const item = { value: '1257', dataset: { unit: 'bunch', last: '' } };
+  const a = app({ description: 'Sundry Fruit Sundry', qty: 5, unit: 'Bunch', unit_price: 15 }, item);
+  a.el('n9').value = '2';
+  a.run('countUnit(9)');
+  assert.equal(a.el('n9').value, '2');
+  assert.match(a.run('countQuestion({ description: "Mushrooms Cup", qty: 1, unit: "Box" }, null)'), /one<\/b> box/);
+});
+
+test('one-off lines are recognised', () => {
+  const a = app({}, null);
+  assert.equal(a.run('isOneOffLine("Sundry Fruit Sundry")'), true);
+  assert.equal(a.run('isOneOffLine("Misc veg")'), true);
+  assert.equal(a.run('isOneOffLine("Bean Green")'), false);
+});
