@@ -194,7 +194,7 @@ async function homeScreen() {
   RD.recent = (rd.ok && rd.body.recent) || []; RD.months = (rd.ok && rd.body.months) || []; const reopen = Object.keys(RD.open || {}); RD.open = {}; RD.err = !rd.ok;
   drawRecent();
   for (const m of reopen) if (RD.months.some(x => x.month === m)) toggleMonth(m);   // months opened before reopen after returning
-  if (r.body && r.body.owner) document.getElementById("own-needs").innerHTML = `<div class="row" style="margin:0 0 18px"><button class="secondary" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="secondary" onclick="needsScreen()">products waiting for a price</button><button class="secondary" onclick="dueScreen()">orders due today</button><button class="secondary" onclick="calScreen()">supplier calendar</button><button class="secondary" onclick="breadScreen()">Dench bread order</button><button class="secondary" onclick="claimsScreen()">supplier claims</button></div>`;
+  if (r.body && r.body.owner) document.getElementById("own-needs").innerHTML = `<div class="row" style="margin:0 0 18px"><button class="secondary" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="secondary" onclick="needsScreen()">products waiting for a price</button><button class="secondary" onclick="dueScreen()">orders due today</button><button class="secondary" onclick="calScreen()">supplier calendar</button><button class="secondary" onclick="claimsScreen()">supplier claims</button></div>`;
   if (r.body && r.body.owner) cafeCount(v);
 }
 
@@ -2065,73 +2065,6 @@ function claimAct(id, action) {
 const CLAIM_PENDING = {};
 function CLAIM_BY(id, n) { const f = CLAIM_PENDING[id]; if (f) f(n); }
 
-// ---------- Josh only: Dench bread order helper (v27). Read-only purchase history; never sends or orders anything.
-let BREAD = { wd: 5, data: null, adj: {} };
-const WD_NAMES = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const FLAG_TEXT = { few_deliveries: "few deliveries to go on", occasional: "not on every delivery", varies: "quantity varies a lot", name_variants: "invoiced under more than one name" };
-async function breadScreen(wd) {
-  if (wd) BREAD.wd = wd;
-  BREAD.adj = {};
-  $(`<h2>Dench bread order</h2><div class="spinner"></div>`);
-  RETRY = () => breadScreen();
-  const v = VIEW, r = await api(`/owner/bread-helper?weekday=${BREAD.wd}`);
-  if (v !== VIEW) return;
-  if (!r.ok || !r.body || !Array.isArray(r.body.products)) return $(`<h2>Dench bread order</h2>${loadErr(r, "the bread history", "breadScreen()")}${backHome}`);
-  BREAD.data = r.body;
-  drawBread();
-}
-function breadQty(p) {
-  const a = BREAD.adj[p.key] || {};
-  if (a.qty != null) return a.qty;
-  return Math.max(0, (Number(p.suggested) || 0) - (Number(a.left) || 0) + (a.sold ? 1 : 0));
-}
-function breadSet(key, field, val) {
-  const a = BREAD.adj[key] || (BREAD.adj[key] = {});
-  if (field === "qty") { const n = Number(val); a.qty = val === "" || !Number.isFinite(n) || n < 0 ? null : Math.round(n); }
-  else if (field === "left") { const n = Number(val); a.left = Number.isFinite(n) && n > 0 ? n : 0; }
-  else a.sold = !!val;
-  const p = BREAD.data.products.find(x => x.key === key), el = document.getElementById("bq-" + key.replace(/[^a-z0-9]/g, "_"));
-  if (p && el && field !== "qty") el.value = String(breadQty(p));
-}
-function drawBread() {
-  const d = BREAD.data, wd = BREAD.wd, n = d.deliveries.length, wname = WD_NAMES[wd];
-  const sched = d.schedule || {}, standing = sched.standing_order === true && (sched.delivery_days || []).includes(wname);
-  const proxy = Number(d.proxy) || 0, ver = Number(d.verified) || 0;
-  const basis = !n ? "" : ver === 0 ? `Delivery dates are the invoice dates (no delivery date is recorded for these ${plural(n, "invoice")}).`
-    : `${ver} delivery date${ver === 1 ? "" : "s"} from docket photos; ${proxy} from invoice dates.`;
-  const kid = (k) => k.replace(/[^a-z0-9]/g, "_");
-  $(`<h2>Dench bread order</h2>
-    <div class="row seg">${[1, 2, 3, 4, 5, 6, 7].map(i => `<button class="${i === wd ? "primary" : "secondary"} small" onclick="breadScreen(${i})">${WD_NAMES[i]}${d.weekdays && d.weekdays[i] ? ` (${d.weekdays[i]})` : ""}</button>`).join("")}</div>
-    <p class="q">For delivery <b>${esc(dday(d.delivery_date))}</b> — based on ${plural(n, wname + " delivery")} in the last ${d.weeks} weeks.</p>
-    <p class="muted">${esc(basis)} These are what Dench invoiced, not what sold.${Number(d.future_ignored) ? ` ${plural(Number(d.future_ignored), "invoice")} dated after today ignored.` : ""}</p>
-    ${standing ? `<div class="note">${esc(wname)} is a standing order${sched.standing_order_note ? ` (${esc(sched.standing_order_note)})` : ""}. Each invoice is the standing order plus that week's changes; the standing quantities themselves aren't recorded here.</div>` : ""}
-    ${(d.holidays || []).length ? `<div class="note err"><b>Holiday review:</b> ${d.holidays.map(h => `${esc(h.name)} (${esc(dday(h.date))})`).join(", ")} within 3 days. History doesn't include holiday trading — check opening hours and whether Dench delivers.</div>` : ""}
-    ${n && n < 4 ? `<div class="note">Only ${plural(n, "delivery")} to go on — treat the suggestions as rough.</div>` : ""}
-    ${!n ? `<p>No ${esc(wname)} deliveries from Dench in the last ${d.weeks} weeks — nothing to suggest.</p>` : `
-    <div class="card" style="padding:8px 12px"><table><thead><tr><th>Product (as invoiced)</th><th>Last ${n}</th><th>Usual</th><th>Left over</th><th>Sold out early</th><th>Order</th></tr></thead><tbody>
-    ${d.products.map(p => `<tr style="border-top:1px solid var(--line)"><td>${esc(p.name)}${(p.flags || []).length ? `<div class="muted">${p.flags.map(f => esc(f === "occasional" ? `on ${p.present} of ${p.deliveries}` : FLAG_TEXT[f] || f)).join(" · ")}</div>` : ""}</td>
-      <td class="muted" style="white-space:nowrap">${(p.by_day || []).map(x => num(x.qty)).join(" ")}</td>
-      <td style="white-space:nowrap">${num(p.suggested)}${p.min !== p.max ? ` <span class="muted">(${num(p.min)}–${num(p.max)})</span>` : ""}</td>
-      <td><input inputmode="numeric" style="width:56px" oninput="breadSet(${ja(p.key)}, 'left', this.value)"></td>
-      <td><input type="checkbox" onchange="breadSet(${ja(p.key)}, 'sold', this.checked)" aria-label="sold out early: add one"></td>
-      <td><input id="bq-${kid(p.key)}" inputmode="numeric" style="width:56px" value="${breadQty(p)}" oninput="breadSet(${ja(p.key)}, 'qty', this.value)"></td></tr>`).join("")}
-    </tbody></table></div>
-    <p class="muted">Order = usual − left over, +1 if it sold out early. Type in Order to set your own number.</p>`}
-    ${(d.excluded || []).length ? `<details><summary>Left out (${d.excluded.length})</summary><ul>${d.excluded.map(x => `<li>${esc(x.description)} — ${esc(x.reason)}</li>`).join("")}</ul></details>` : ""}
-    <details><summary>Deliveries used (${n})</summary><ul>${d.deliveries.map(x => `<li>${esc(dday(x.date))}${x.basis === "verified" ? " (docket photo)" : " (invoice date)"}${x.invoice_number ? " · #" + esc(x.invoice_number) : ""}</li>`).join("")}</ul></details>
-    <p class="muted">Moveable and substitute public holidays (Easter, King's Birthday, Melbourne Cup) aren't checked. Nothing is sent — copy the list and send it yourself if you decide to change the order.</p>
-    <div class="row">${n ? `<button class="primary" onclick="copyBread()">Copy order list</button>` : ""}<button class="secondary" onclick="homeScreen()">Back</button></div><div id="bcp"></div>`);
-  SCREEN = "bread";
-}
-function breadText() {
-  const d = BREAD.data, lines = d.products.map(p => [breadQty(p), p.name]).filter(([q]) => q > 0).map(([q, name]) => `- ${q} x ${name}`);
-  return `Dench — for ${dday(d.delivery_date)}\n${lines.join("\n") || "(nothing)"}\n`;
-}
-async function copyBread() {
-  const text = breadText(), el = document.getElementById("bcp");
-  try { await navigator.clipboard.writeText(text); if (el) el.textContent = "Copied. Nothing has been sent."; }
-  catch (e) { if (el) el.innerHTML = `<textarea style="width:100%;height:140px;font-size:15px" readonly>${esc(text)}</textarea>`; }
-}
 </script>
 </body>
 </html>

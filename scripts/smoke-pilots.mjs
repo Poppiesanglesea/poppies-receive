@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Synthetic browser smoke for the staff pilots (5 Dec 2026): This shift, short/damaged claims, Dench bread helper.
+// Synthetic browser smoke for the staff pilots (5 Dec 2026): This shift and short/damaged claims (bread helper removed 4 Dec).
 // Real Chromium at iPad size (820x1180, touch) with index.html from this repo and the clock fixed inside the pilot
 // (Sun 6 Dec 2026, Melbourne). Every request is answered in-page with synthetic data; any other Supabase host is
 // refused and fails the run; other hosts (fonts) get an empty reply. No network, no keys, no production data.
@@ -22,17 +22,6 @@ const SHIFT = { today: '2026-12-06', now: '2026-12-05T23:30:00Z',
 const INV = { source_id: 'SYN-1', supplier: 'Synthetic Produce', invoice_number: 'T1', invoice_date: '2026-12-05', open_jobs: 0,
   lines: [{ line_no: 1, description: 'Apples Pink Lady 12kg', qty: 4, unit: 'box', department: 'Grocer', status: 'booked', stock_name: 'Apples' },
           { line_no: 2, description: 'Pears Packham 10kg', qty: 2, unit: 'box', department: 'Grocer', status: 'booked', stock_name: 'Pears' }] };
-const day = (d, q) => ({ date: d, qty: q });
-const BREAD = { supplier: 'Dench', weekday: 5, today: '2026-12-06', delivery_date: '2026-12-11', weeks: 8, future_ignored: 0, verified: 0, proxy: 4,
-  weekdays: { 5: 4, 1: 3, 6: 2 }, schedule: { delivery_days: ['Fri'], standing_order: true, standing_order_note: 'Synthetic standing order' },
-  deliveries: ['2026-11-13', '2026-11-20', '2026-11-27', '2026-12-04'].map(d => ({ date: d, invoice_date: d, basis: 'invoice_date' })),
-  products: [
-    { key: 'sourdough 800', name: 'Sourdough 800', variants: ['Sourdough 800'], present: 4, deliveries: 4, median: 5, min: 4, max: 6, suggested: 5,
-      by_day: [day('2026-11-13', 4), day('2026-11-20', 5), day('2026-11-27', 6), day('2026-12-04', 5)], flags: [] },
-    { key: 'rye 500', name: 'Rye 500', variants: ['Rye 500'], present: 1, deliveries: 4, median: 0, min: 0, max: 2, suggested: 0,
-      by_day: [day('2026-11-13', 0), day('2026-11-20', 2), day('2026-11-27', 0), day('2026-12-04', 0)], flags: ['occasional'] }],
-  excluded: [{ description: 'Delivery', reason: 'delivery or fee', lines: 4 }], holidays: [] };
-
 function deliveryApp(method, path, body, owner) {
   if (path === '/shift') return [200, { ...SHIFT, owner }];
   if (path === '/claims' && method === 'GET') return [200, { owner, staff: ['Fern', 'Rach'], pilot: { from: '2026-12-05', to: '2026-12-18', open: true },
@@ -56,7 +45,6 @@ function deliveryApp(method, path, body, owner) {
     else { c.status = body.action; if (body.action === 'closed') c.closed_evidence = body.note; }
     return [200, { ok: true, claim: { ...c, ...(owner ? { affected_value_ex_gst: 12.5 } : {}) } }];
   }
-  if (path.startsWith('/owner/bread-helper')) return owner ? [200, BREAD] : [403, { error: 'owner only' }];
   if (path === '/recent-deliveries') return [200, { recent: [{ kind: 'invoice', id: 'SYN-1', supplier: 'Synthetic Produce', depts: ['Grocer'], date: '2026-12-05', lines: 2, booked: 2 }], months: [] }];
   if (path.startsWith('/recent-deliveries/')) return [200, { ...INV, owner }];
   if (path === '/deliveries') return [200, { owner, staff: ['Fern', 'Rach'], cards: [{ source_id: 'SYN-1', supplier: 'Synthetic Produce', invoice_date: '2026-12-05', tasks: [], boxes: [] }] }];
@@ -151,23 +139,10 @@ await step('owner: claim value shown to Josh only; close needs evidence then clo
   await o.getByText(/Claim marked closed/).waitFor();
   expect(st.posts.at(-1).action === 'closed' && st.posts.at(-1).note === 'Credit note SYN-CN1' && st.posts.at(-1).by === 'Josh', JSON.stringify(st.posts.at(-1)));
 });
-await step('owner: Dench bread order — disclosure, adjust and copy; nothing sent', async () => {
+await step('owner: no Dench bread order button (removed)', async () => {
   await o.getByRole('button', { name: 'Home' }).tap();
-  await o.getByRole('button', { name: /Dench bread order/ }).tap();
-  await o.getByText(/based on 4 Fri deliveries in the last 8 weeks/).waitFor();
-  const t = await o.locator('#app').innerText();
-  expect(/invoice dates \(no delivery date is recorded/.test(t) && /standing order/.test(t) && /Nothing is sent/.test(t), 'disclosure');
-  const before = st.posts.length;
-  await o.locator('tr', { hasText: 'Sourdough 800' }).locator('input[inputmode="numeric"]').first().fill('2');
-  expect(await o.inputValue('#bq-sourdough_800') === '3', 'left over not applied');
-  await o.locator('tr', { hasText: 'Sourdough 800' }).locator('input[type="checkbox"]').check();
-  expect(await o.inputValue('#bq-sourdough_800') === '4', 'sold out early not applied');
-  await o.fill('#bq-rye_500', '1');
-  await o.locator('#bq-rye_500').dispatchEvent('input');
-  await o.getByRole('button', { name: 'Copy order list' }).tap();
-  await o.locator('#bcp').getByText(/Nothing has been sent|Dench — for/).first().waitFor();
-  expect(st.posts.length === before, 'something was posted');
-  if (shots) await o.screenshot({ path: shots + '/smoke-pilots-bread.png', fullPage: true });
+  await o.getByRole('button', { name: /supplier claims/i }).waitFor();
+  expect(await o.getByRole('button', { name: /bread/i }).count() === 0, 'bread button still shown');
 });
 await step('no page or console errors', async () => expect(!errors.length, errors.join(' | ')));
 await step('no request reached a production service (all answered locally)', async () => expect(!st.offPage.production.length, st.offPage.production.join(' | ')));

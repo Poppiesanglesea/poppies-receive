@@ -32,8 +32,10 @@
 | `rollback/20261130_delivery_invoice_lines_rollback.sql` | Drops the function (tested in the same file) |
 | `migrations/20261204_count_one_off_lines.sql` | **Applied 4 Dec 2026** (~16:34 Melbourne, Josh's yes 16:31; migration `count_one_off_lines`). "Sundry/Misc/Assorted/Various" count answers book that one line only (temporary map, removed in the same transaction) instead of saving a standing map and replaying other open lines. New `delivery_is_one_off_line`, `delivery_book_one_off` (service_role only); `delivery_count_answer` changes only its map step. Backup `pre-count-one-off-2026-12-04`. Tested on live in a forced-rollback block: 1 line booked (qty 1), 0 maps left, other 5 Sundry lines still open |
 | `rollback/20261204_count_one_off_lines_rollback.sql` | Restores `delivery_count_answer` from the backup and drops both helpers |
-| `migrations/20261205_shift_claims_bread.sql` | **Staged, not applied** (PR #32; Codex applies). `shift_handover`, short/damaged claims (`supplier_claims` + events + op replay, pilot 5–18 Dec), `bread_order_helper`. New objects only, service_role only. Tests: `tests/run_shift_claims_bread_local.sh` (74/74 + rollback/race checks) |
+| `migrations/20261205_shift_claims_bread.sql` | **Applied 4 Dec 2026** (PR #32, Codex). `shift_handover`, short/damaged claims (`supplier_claims` + events + op replay, pilot 5–18 Dec), `bread_order_helper`. New objects only, service_role only. Tests: `tests/run_shift_claims_bread_local.sh` (74/74 + rollback/race checks) |
 | `rollback/20261205_shift_claims_bread_rollback.sql` | Drops the functions; empty claim tables dropped, tables with claims kept as `*_archived` |
+| `migrations/20261206_drop_bread_helper.sql` | **Staged, not applied** (Codex applies, after Edge v28). Drops `bread_order_helper` only (Josh removed the bread helper 4 Dec). Tests in `tests/run_shift_claims_bread_local.sh` |
+| `rollback/20261206_drop_bread_helper_rollback.sql` | Recreates `bread_order_helper` with the identical body, service_role only |
 | `tests/run_local.sh` | Reproducible local run of everything below (disposable PostgreSQL 16+ with dblink) |
 
 Statuses re-read from the live database 29 Nov 2026 (function markers and `function_backup` labels); provenance_02 confirmed not applied.

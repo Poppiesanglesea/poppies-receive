@@ -2,7 +2,8 @@
 // these check that malformed requests never reach them, staff replies never carry costs, and lost writes are "uncertain".
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pilotRoute, pilotOwnerRoute, parseQty, melbourneToday, BREAD_SUPPLIER } from '../supabase/functions/delivery-app/pilots.ts';
+import * as pilots from '../supabase/functions/delivery-app/pilots.ts';
+const { pilotRoute, parseQty } = pilots;
 
 const OP = '6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a4b';
 const staff = async () => ['Fern', 'Rach'];
@@ -12,8 +13,6 @@ function rpcStub(reply) {
   return { rpc, calls };
 }
 const go = (rpc, method, path, body, owner = false) => pilotRoute(rpc, method, path, async () => body, staff, owner);
-const own = (rpc, path, owner = true, now) =>
-  pilotOwnerRoute(rpc, 'GET', path.split('?')[0], new URL('https://x/delivery-app' + path), owner, now);
 const CLAIM = { id: 4, source_id: 'S1', line_no: 2, supplier: 'Fresh Test', description: 'Apples', invoiced_qty: 4, kind: 'short',
   qty_received: 3, qty_affected: 1, status: 'reported', events: [{ action: 'report', by: 'Fern', at: '2026-12-06T00:00:00Z', extra: 'x' }],
   unit_price_ex_gst: 30, affected_value_ex_gst: 30, raw: { secret: 1 } };
@@ -22,7 +21,6 @@ const REPORT = { op_id: OP, by: 'Fern', source_id: 'S1', line_no: 2, kind: 'shor
 test('other paths are not handled', async () => {
   const { rpc, calls } = rpcStub({ data: null, error: null });
   for (const p of ['/shifts', '/claims/abc', '/claims/1/x', '/order-requests']) assert.equal(await go(rpc, 'GET', p), null);
-  assert.equal(await own(rpc, '/owner/due-today'), null);
   assert.equal(calls.length, 0);
 });
 
@@ -137,24 +135,16 @@ test('update: close needs evidence; owner close goes through', async () => {
   assert.equal(bad.status, 400);
 });
 
-test('bread helper: owner only, weekday checked, Melbourne date, fixed supplier', async () => {
-  assert.equal((await own(rpcStub({}).rpc, '/owner/bread-helper?weekday=5', false)).status, 403);
-  for (const q of ['', '?weekday=0', '?weekday=8', '?weekday=x', '?weekday=5&weeks=1', '?weekday=5&weeks=40']) {
-    const s = rpcStub({});
-    assert.equal((await own(s.rpc, '/owner/bread-helper' + q)).status, 400, q);
-    assert.equal(s.calls.length, 0);
-  }
-  const { rpc, calls } = rpcStub({ data: { products: [] }, error: null });
-  // 2026-12-04 14:30 UTC is Sat 5 Dec 01:30 in Melbourne
-  const r = await own(rpc, '/owner/bread-helper?weekday=5', true, () => new Date('2026-12-04T14:30:00Z'));
-  assert.equal(r.status, 200);
-  assert.deepEqual(calls[0], { fn: 'bread_order_helper', args: { p_supplier: BREAD_SUPPLIER, p_weekday: 5, p_today: '2026-12-05', p_weeks: 8 } });
-  assert.equal((await own(rpcStub({ data: null, error: { message: 'x' } }).rpc, '/owner/bread-helper?weekday=5')).status, 500);
+test('bread helper removed (v28): no owner route, no bread export, pilot routes ignore the old path', async () => {
+  assert.equal(pilots.pilotOwnerRoute, undefined);
+  assert.equal(pilots.BREAD_SUPPLIER, undefined);
+  const s = rpcStub({});
+  assert.equal(await pilotRoute(s.rpc, 'GET', '/owner/bread-helper', async () => ({}), staff, true), null);
+  assert.equal(s.calls.length, 0);
 });
 
-test('parseQty and melbourneToday', () => {
+test('parseQty', () => {
   assert.equal(parseQty('2.5'), 2.5);
   assert.equal(parseQty(0), 0);
   for (const v of ['', ' ', null, undefined, -1, 1001, 'abc', NaN, Infinity, {}]) assert.equal(parseQty(v), null);
-  assert.equal(melbourneToday(new Date('2026-12-18T13:30:00Z')), '2026-12-19');
 });
