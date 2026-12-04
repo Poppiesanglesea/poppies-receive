@@ -11,4 +11,6 @@ Staff page for the shop iPad. The page holds no keys or data; the iPad is set up
 
 - **Café lines** (4 Dec 2026, Josh only): café invoice lines waiting for a match, booked from Josh's phone (`owner-cafe-lines` function). See `docs/handover-2026-12-04-cafe-lines.md`.
 
+- **Staff pilots** (5 Dec 2026, staged): **This shift** handover tile (built from live counts, labels and Running low; nothing to type); **short/damaged claims** against a real invoice line (pilot 5–18 Dec; open claims stay after); Josh's **Dench bread order** helper (purchase history per delivery weekday; never sends). See `docs/handover-2026-12-05-shift-claims-bread.md`.
+
 Tests: `node --experimental-strip-types --test test/*.test.mjs` (Node 22+; the auth test imports the Edge `auth.ts` directly)

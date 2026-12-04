@@ -147,6 +147,7 @@ test('claims: an uncertain save keeps the answers and re-sends the same op_id; s
   assert.deepEqual({ ...posts[1].body, op_id: 'x' }, { source_id: 'syn-1', line_no: 1, kind: 'short', qty_received: 3, qty_affected: 1, note: 'box missing', by: 'Fern', op_id: 'x' });
   assert.match(a.app(), /Saved\. Short 1 × Apples 10kg is reported for Josh/);
   assert.match(a.app(), /Short: 1 missing — 3 of 4 box arrived/);
+  assert.match(a.app(), /box missing <span class="muted">— Fern, Sun, 6 Dec/, 'note dated by the Melbourne day (00:00 UTC = 11 am Sun)');
 });
 test('claims: already reported goes to the existing claim; a refusal shows the server message', async () => {
   const a = claimPage((p, b, state) => { state.claims = [CLAIM]; return [409, { ok: false, code: 'already_reported', error: 'This line is already reported as short.' }]; });

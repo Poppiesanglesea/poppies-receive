@@ -343,7 +343,7 @@ language sql stable security definer set search_path to 'public' as $$
   ),
   days as (select distinct ddate from sel),
   nd as (select count(*)::int as n from days),
-  prods as (select norm, min(description) filter (where true) as any_name from lines where excluded is null group by norm),
+  prods as (select norm from lines where excluded is null group by norm),
   grid as (   -- every product x every delivery day of this weekday; absent = 0
     select p.norm, d.ddate, coalesce((select sum(l.qty) from lines l where l.norm = p.norm and l.ddate = d.ddate and l.excluded is null), 0) as qty
       from prods p cross join days d

@@ -1890,6 +1890,7 @@ homeScreen();
 let SHIFT = null;
 const backHome = `<div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`;
 const tm = (iso) => { try { return new Date(iso).toLocaleTimeString("en-AU", { timeZone: "Australia/Melbourne", hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } };
+const mday = (iso) => { try { return new Date(iso).toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short" }); } catch (e) { return ""; } };
 const plural = (n, w) => `${n} ${n === 1 ? w : /[^aeiou]y$/.test(w) ? w.slice(0, -1) + "ies" : w + "s"}`;
 async function shiftScreen() {
   $(`<h2>This shift</h2><div class="spinner"></div>`);
@@ -1904,7 +1905,7 @@ const SETUP_DONE = { automatic: "being set up automatically", manual: "Josh will
 function drawShift() {
   const h = SHIFT, a = (x) => Array.isArray(x) ? x : [];
   const sec = (title, rows, empty) => rows.length ? `<h3>${title} <span class="muted">(${rows.length})</span></h3><div class="list">${rows.join("")}</div>` : (empty ? `<p class="muted">${empty}</p>` : "");
-  const row = (main, sub, btn) => `<div class="card row" style="justify-content:space-between;align-items:center"><div>${main}${sub ? `<div class="muted">${sub}</div>` : ""}</div>${btn || ""}</div>`;
+  const row = (main, sub, btn) => `<div><span>${main}${sub ? `<br><span class="muted">${sub}</span>` : ""}</span>${btn || ""}</div>`;
   const open = (sid) => `<button class="secondary small" onclick="shiftOpen(${ja(sid)})">Open</button>`;
   const counts = a(h.counts_open).map(t => row(esc(t.description || "Count"), `${esc(t.supplier || "")}${t.invoice_date ? " · " + esc(dday(t.invoice_date)) : ""}`, t.source_id ? open(t.source_id) : ""));
   const tags = a(h.tags_open).map(t => row(`Change tag: ${esc(t.name || "")}`, esc(t.supplier || ""), t.source_id ? open(t.source_id) : ""));
@@ -2015,7 +2016,7 @@ async function claimsScreen(msg = "") {
 }
 function claimCard(c) {
   const what = c.kind === "damaged" ? `Damaged: ${num(c.qty_affected)} of ${num(c.invoiced_qty)} ${esc(c.unit || "")}` : `Short: ${num(c.qty_affected)} missing — ${num(c.qty_received)} of ${num(c.invoiced_qty)} ${esc(c.unit || "")} arrived`;
-  const notes = (c.events || []).filter(e => e.note).map(e => `<li>${esc(e.note)} <span class="muted">— ${esc(e.by || "")}, ${esc(dday(String(e.at || "").slice(0, 10)))}</span></li>`).join("");
+  const notes = (c.events || []).filter(e => e.note).map(e => `<li>${esc(e.note)} <span class="muted">— ${esc(e.by || "")}, ${esc(mday(e.at))}</span></li>`).join("");
   const owner = CLAIMS.owner && OWNER;
   const open = c.status !== "closed";
   return `<div class="card" id="cl-${c.id}"><div class="muted">${esc(c.supplier || "")}${c.invoice_number ? " · #" + esc(c.invoice_number) : ""}${c.invoice_date ? " · " + esc(dday(c.invoice_date)) : ""}</div>
