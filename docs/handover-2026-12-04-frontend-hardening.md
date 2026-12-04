@@ -8,7 +8,7 @@ Each one is optional: the page falls back safely when it is absent.
 
 | Field | Where | Fallback |
 |---|---|---|
-| `answer.setup` = `automatic` \| `manual` | count task (and optionally the count POST reply as `setup`) | neutral "sent for set-up" guidance for older counts |
+| `answer.setup` = `automatic` \| `manual` | count task (and optionally the count POST reply as `setup`) | neutral wording for older counts (no "sent for set-up"); owner screen lists them as "counted earlier" with no create instruction |
 | `one_off: true` (no `match_text`) | café `preview` / `map` body for Sundry/Misc/Assorted/Various lines | preview must return exactly this line, otherwise Book is not offered |
 | `setups: [{description, setup_status}]` | invoice rows in `/recent-deliveries` (current and month rows) | nothing shown |
 | `by_dept: {Cafe: n, Grocer: n, …}` | month rows in `/recent-deliveries` | the overall `count` |
@@ -37,9 +37,22 @@ Each one is optional: the page falls back safely when it is absent.
    - `scripts/smoke-ordering.mjs` now answers every request in-page: delivery-app, owner-cafe-lines and owner-tag-price are mocked; any other Supabase host fails the run; fonts are stubbed. The earlier failure was the owner home page calling the real `owner-cafe-lines`.
    - New `scripts/smoke-staff.mjs` uses the same isolation.
 
+## Final review fixes (Codex, PR #31)
+- **Count limit.** The count RPC accepts at most 1000, so the page now refuses values above 1000 before sending ("1000 is the most per box/kg/bunch"). Edge `parseCount` still allows up to 100000; the database is the authority.
+- **Only an explicit `{ok: true}` counts as a save.** An empty or other 2xx reply is treated as unconfirmed.
+- **After an unconfirmed reply, the page re-reads the delivery and shows what the server actually has:**
+  - our own stored answer (same person, count, product or new-product unit): saved, with the server's details;
+  - someone else's answer, a different count, or a system close: "Already sorted — <actual details>", never "our" booking;
+  - job still open: "Not saved yet", answers kept;
+  - job missing or the re-read malformed: neutral "couldn't confirm", answers kept.
+- **`fetchDeliveries` only replaces the shown data with a well-formed reply** (`cards` array).
+- **Older counts with no set-up status get neutral wording**: no "sent for set-up".
+- **Owner screen new-product list.** Automatic set-ups are left out (nothing for Josh to do). Manual ones are under "New products to set up (manual)". Older counts with no set-up status are under "New products counted earlier" with a neutral check-first note and no instruction to create.
+- **A café one-off preview must name this exact line id** (`would_book[0].id`); a missing or other id is refused.
+
 ## Evidence (local, synthetic)
-- Node 262/262; `check-edge` ok.
-- `smoke-ordering` 11/11; `smoke-staff` 12/12 (Chromium, 820×1180, touch). No request reached a production service.
+- Node 268/268; `check-edge` ok.
+- `smoke-ordering` 11/11; `smoke-staff` 14/14 (Chromium, 820×1180, touch). No request reached a production service.
 
 ## Not covered
 A physical iPad in Safari, the camera, the real back end (fields above), and live data.

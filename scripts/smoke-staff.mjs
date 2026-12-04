@@ -18,6 +18,7 @@ const st = {
     task(102, 'Kale Tuscan', 5, 'Bunch', 2.8, [{ stock_item_id: 2, name: 'Kale Tuscan', count_unit: 'bunch', last_count: 1 }]),
     task(103, 'Leeks DEC', 1, 'DEC', 60, [{ stock_item_id: 4, name: 'Leeks', count_unit: 'each', last_count: 36 }]),
     task(104, 'Sundry Fruit Sundry', 5, 'bunch', 4, []),
+    task(105, 'Spinach Baby', 1, 'Box', 22, [{ stock_item_id: 5, name: 'Spinach baby', count_unit: 'each', last_count: 12 }]),
   ],
   countMode: {}, posts: [], requests: [], cafe: [], offPage: { production: [], other: [] },
 };
@@ -35,6 +36,7 @@ function deliveryApp(method, path, body, owner = false) {
     const id = Number(m[1]), t = st.tasks.find(x => x.id === id), mode = st.countMode[id];
     st.posts.push({ id, ...body }); delete st.countMode[id];
     if (mode === 'refuse') return [400, { ok: false, error: 'Synthetic refusal: try again.' }];
+    if (mode === 'system-closed') { t.status = 'closed'; return [503, { error: 'Synthetic: no reply.' }]; }
     if (mode !== 'unsaved') Object.assign(t, { status: body.stock_item_id ? 'done' : 'escalated', done_by: body.by,
       answer: { name: t.candidates.find(c => c.stock_item_id === body.stock_item_id)?.name, count: body.count, note: body.note, ...(body.stock_item_id ? {} : { setup: 'automatic' }) } });
     if (mode === 'lost' || mode === 'unsaved') return [503, { error: 'Synthetic: no reply.' }];
@@ -101,14 +103,14 @@ await step('per kg: "leave this at 1", 1 pre-filled; typing the invoice 0.5 asks
   await p.fill('#n101', '1');
   await row(101).getByRole('button', { name: 'Save count' }).tap();
   await p.getByRole('button', { name: 'Fern' }).tap();
-  await p.getByText(/Saved\. Stock booked/).waitFor();
+  await p.getByText(/Saved\. Beans green: 1 per kg, counted by Fern\. Stock booked/).waitFor();
   expect(st.posts.at(-1).count === 1, JSON.stringify(st.posts.at(-1)));
 });
 await step('per bunch: "5 bunches came … each bunch? Usually 1", saves 1 per bunch', async () => {
   await row(102).getByLabel(/Kale/).check();
   expect(/5 bunches/.test(await q(102)) && await p.inputValue('#n102') === '1', 'question/fill');
   await row(102).getByRole('button', { name: 'Save count' }).tap();
-  await p.getByText(/Kale Tuscan: 1 per bunch/).waitFor();
+  await p.getByText(/Kale Tuscan: 1 per bunch/).first().waitFor();
 });
 await step('refused save keeps the product and count on screen', async () => {
   st.countMode[103] = 'refuse';
@@ -129,7 +131,24 @@ await step('uncertain reply, actually saved: re-read shows the saved result', as
   st.countMode[103] = 'lost';
   await row(103).getByRole('button', { name: 'Save count' }).tap();
   await p.getByText(/Saved \(checked after a connection problem\)/).waitFor();
-  await p.getByText(/Leeks: 36 per box/).waitFor();
+  await p.getByText(/Leeks: 36 per box/).first().waitFor();
+});
+await step('lost reply but the system closed the job: "Already sorted", never claimed as our booking', async () => {
+  st.countMode[105] = 'system-closed';
+  await row(105).getByLabel(/Spinach/).check();
+  await p.fill('#n105', '12');
+  await row(105).getByRole('button', { name: 'Save count' }).tap();
+  await p.getByText(/Already sorted — Sorted already — nothing to do\. Your answer wasn't needed\./).waitFor();
+  expect(!/Stock booked/.test(await p.locator('#app').innerText()), 'claimed our booking');
+});
+await step('a count above 1000 is refused before sending (count RPC maximum)', async () => {
+  const n0 = st.posts.length;
+  await row(104).getByLabel(/None of these/).check();
+  await p.selectOption('#us104', 'bunch');
+  await p.fill('#n104', '1001');
+  await row(104).getByRole('button', { name: 'Save count' }).tap();
+  await row(104).getByText(/1000 is the most per bunch/).waitFor();
+  expect(st.posts.length === n0, 'sent');
 });
 await step('one-off "None of these": confirm first, then automatic set-up guidance pointing to Recent deliveries', async () => {
   await row(104).getByLabel(/None of these/).check();

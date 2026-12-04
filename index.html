@@ -327,7 +327,7 @@ function cafePreview(id) {
     if (!document.getElementById("cp" + id)) return;
     if (!r.ok || !r.body.ok) { out.innerHTML = `<div class="note err">${esc((r.body && r.body.error) || "Couldn't check that.")}</div>`; return; }
     const p = r.body, lines = p.would_book || [];
-    if (b.one_off && !(lines.length === 1 && (lines[0].id == null || lines[0].id === id))) {
+    if (b.one_off && !(lines.length === 1 && Number(lines[0].id) === id)) {
       delete CAFE.prev[id];
       out.innerHTML = `<div class="note err">This would book more than this one line, so it can't be booked as "this delivery only". Ask Claude to check it.</div>`;
       return;
@@ -742,9 +742,11 @@ function unitWord(u, n) {
   if (u === "each" || u === "ea") return n === 1 ? "item" : "items";
   return u;
 }
+// Replace the Deliveries data only with a well-formed reply: a malformed or partial read never wipes what is shown.
 async function fetchDeliveries() {
   const r = await api("/deliveries");
-  if (r.ok) DLV = r.body; return r.ok;
+  if (r.ok && r.body && typeof r.body === "object" && Array.isArray(r.body.cards)) { DLV = r.body; return true; }
+  return false;
 }
 async function loadDeliveries() {
   const v = VIEW, box0 = document.getElementById("dlv"); if (!box0) return;
@@ -916,7 +918,7 @@ function setupOf(x) { const v = x && (x.setup || (x.answer && x.answer.setup)); 
 function setupGuidance(setup) {
   if (setup === "automatic") return "It's being set up automatically. Follow it under this delivery in Recent deliveries on Home: \"New product … in Square — print the label\" means it's done. Don't put out a tag until then.";
   if (setup === "manual") return "Josh will set it up. Don't put out a tag yet.";
-  return "It's been sent for set-up. Check this delivery under Recent deliveries on Home later; don't put out a tag until it shows \"in Square — print the label\".";
+  return "Don't put out a tag until this product shows under this delivery in Recent deliveries as \"in Square — print the label\".";
 }
 // Staff answers survive a failed or uncertain save and any redraw of the delivery (kept per task until it is saved).
 const COUNT_DRAFT = {};
@@ -950,10 +952,11 @@ function saveCount(id) {
   const n = Number(String(document.getElementById("n" + id).value).replace(",", "."));
   const { t, info } = countTaskInfo(id), per = countPer(info), lu = lineUnit(info);
   if (!r) { m.innerHTML = `<div class="note err">Pick what it is, or "None of these".</div>`; return; }
-  if (!(n > 0 && n <= 100000)) {
+  if (!(n > 0)) {
     m.innerHTML = `<div class="note err">${per === "box" ? "Enter how many came in one box." : per === "kg" ? "Enter the amount for 1 kg (usually 1)." : `Enter how many are in each ${esc(per)} (usually 1).`}</div>`;
     return;
   }
+  if (n > MAX_COUNT) { m.innerHTML = `<div class="note err">${num(n)} is more than the app can save — ${MAX_COUNT} is the most per ${esc(per)}. Check the number; if it really is more, tell Josh.</div>`; return; }
   const item = r.value ? Number(r.value) : null, iu = String(r.dataset.unit || "").toLowerCase();
   let note;
   if (!item) {
@@ -982,25 +985,53 @@ function saveCount(id) {
 // Send a count. A definite answer is shown as is. An uncertain one (no connection, 5xx) is checked against the delivery
 // as the server now has it: if the job is no longer open the saved result is shown; if it is still open the answers stay
 // and staff can tap Save count again. Nothing is redrawn over a screen the user has left.
+// The count RPC accepts at most 1000 per box / kg / bunch; the page refuses more before sending.
+const MAX_COUNT = 1000;
+// Is the closed task's stored answer the one we sent? (same person, count, product or new-product unit)
+function countAnswerIsOurs(t, body) {
+  const a = (t && t.answer) || {};
+  if (!t || t.done_by !== body.by || Number(a.count) !== Number(body.count)) return false;
+  if (body.stock_item_id) return t.status === "done" && (a.stock_item_id == null || Number(a.stock_item_id) === Number(body.stock_item_id));
+  return t.status === "escalated" && (a.note == null || body.note == null || a.note === body.note);
+}
+// What the server now holds for a closed job, in its own words (never "our" booking unless it is ours).
+function countOutcome(t) {
+  const a = t.answer || {}, per = countPer(t.info || {});
+  if (t.status === "done") return `${a.name || "Matched"}: ${num(a.count)} per ${per}, counted by ${t.done_by || "someone else"}.`;
+  if (t.status === "escalated") return `Sent as a new product by ${t.done_by || "someone else"} (${num(a.count)} per ${per}).`;
+  return "Sorted already — nothing to do.";
+}
+// Send a count. Only an explicit { ok: true } is a save. Anything else that isn't a definite refusal is checked against
+// the delivery as the server now has it: our own answer -> saved (with the server's details); someone else's answer or a
+// system close -> "already sorted" with what is actually there; still open -> answers kept, tap Save again; the job not
+// found or an unreadable re-read -> neutral "couldn't confirm". Nothing is redrawn over a screen the user has left.
 async function sendCount(id, body) {
   const sid = S.delivery, v0 = VIEW;
   const res = await api(`/tasks/${id}/count`, { method: "POST", body: JSON.stringify(body), inline: true });
-  const ok = res.ok && res.body && res.body.ok !== false, uncertain = !res.ok && (res.status === 0 || res.status >= 500);
+  const ok = res.ok && !!res.body && res.body.ok === true;
+  const refused = !ok && res.status >= 400 && res.status < 500;
   const fresh = await fetchDeliveries();
   const here = () => VIEW === v0 && S.delivery === sid;
-  const task = fresh ? countTaskInfo(id).t : null;
-  if (ok || (uncertain && task && task.status !== "open")) {
+  const task = fresh ? countTaskInfo(id).t : null, closed = !!task && task.status !== "open";
+  const ours = closed && countAnswerIsOurs(task, body);
+  if (ok || ours) {
     delete COUNT_DRAFT[id];
     if (!here()) return;
-    const setup = setupOf(res.body) || setupOf(task && task.answer);
-    const text = (uncertain ? "Saved (checked after a connection problem). " : "Saved. ")
-      + (body.stock_item_id ? "Stock booked and price checked." : setupGuidance(setup));
-    return deliveryScreen(sid, { ok: true, text });
+    const prefix = ok ? "Saved. " : "Saved (checked after a connection problem). ";
+    const detail = body.stock_item_id
+      ? (ours ? countOutcome(task) + " " : "") + "Stock booked and price checked."
+      : setupGuidance(setupOf(res.body) || setupOf(task && task.answer));
+    return deliveryScreen(sid, { ok: true, text: prefix + detail });
+  }
+  if (closed) {                       // sorted by the system or another person: show what is actually there
+    delete COUNT_DRAFT[id];
+    if (!here()) return;
+    return deliveryScreen(sid, { ok: true, text: "Already sorted — " + countOutcome(task) + " Your answer wasn't needed." });
   }
   if (!here()) return;
-  const msg = uncertain
-    ? (fresh ? "Not saved yet — the connection dropped. Your answers are still here: tap Save count again." : "The app couldn't confirm whether this was saved. Your answers are still here: tap Save count again — it checks first, so it won't be saved twice.")
-    : ((res.body && res.body.error) || "Couldn't save. Your answers are still here: try again.");
+  const msg = refused ? ((res.body && res.body.error) || "Couldn't save. Your answers are still here: try again.")
+    : task ? "Not saved yet — the connection dropped. Your answers are still here: tap Save count again."
+    : "The app couldn't confirm whether this was saved. Your answers are still here: tap Refresh to check, or Save count to try again.";
   deliveryScreen(sid, { ok: false, text: msg });   // answers are put back by countDraftRestore
 }
 function holdRow(t) {
@@ -1170,13 +1201,18 @@ async function joshScreen(msg) {
   if (!msg) await fetchDeliveries();
   const rows = DLV.cards.flatMap(c => jobs(c, ["hold", "noprice"]).filter(t => t.status === "open").map(t => ({ c, t })));
   const boxq = DLV.cards.flatMap(c => jobs(c, ["boxsize"]).filter(t => t.status === "open").map(t => ({ c, t })));
-  const news = DLV.cards.flatMap(c => jobs(c, ["count"]).filter(t => t.status === "escalated").map(t => ({ c, t })));
+  // New products counted by staff. Automatic set-ups need nothing from Josh, so they are left out; manual ones are his
+  // to set up; older counts with no recorded set-up status are listed neutrally, with no instruction to create anything.
+  const news = DLV.cards.flatMap(c => jobs(c, ["count"]).filter(t => t.status === "escalated" && setupOf(t.answer) !== "automatic").map(t => ({ c, t })));
+  const newsManual = news.filter(x => setupOf(x.t.answer) === "manual"), newsUnknown = news.filter(x => !setupOf(x.t.answer));
+  const newsCard = ({ c, t }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${countRow(t)}</div>`;
   const regs = DLV.cards.flatMap(c => jobs(c, ["tag"]).filter(t => t.status === "open" && t.price_mode === "apply_on_confirm").flatMap(t => opsToCheck(t).map(o => ({ c, t, o }))));
   $(`<h2>Price decisions</h2>${msg ? `<div class="note ${msg.ok ? "ok" : "err"}">${esc(msg.text)}</div>` : ""}
    ${rows.length ? rows.map(({ c, t }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${holdRow(t)}</div>`).join("") : `<p>No price decisions waiting.</p>`}
    ${regs.length ? `<h3>Register prices to check</h3><p class="muted">The shelf-tag update stopped on these so nothing was overwritten blindly.</p>${regs.map(({ c, t, o }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${opRow(t, o)}</div>`).join("")}` : ""}
    ${boxq.length ? `<h3>Box sizes</h3>${boxq.map(({ c, t }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${boxDecisionRow(t)}</div>`).join("")}` : ""}
-   ${news.length ? `<h3>New products counted by staff</h3><p class="muted">Set these up in a chat with Claude — the staff count is recorded.</p>${news.map(({ c, t }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${countRow(t)}</div>`).join("")}` : ""}
+   ${newsManual.length ? `<h3>New products to set up (manual)</h3><p class="muted">Staff counted these and they are marked for manual set-up. Set them up in a chat with Claude — the staff count is recorded.</p>${newsManual.map(newsCard).join("")}` : ""}
+   ${newsUnknown.length ? `<h3>New products counted earlier</h3><p class="muted">Counted before set-up status was recorded. Check whether each one is already in Square before doing anything.</p>${newsUnknown.map(newsCard).join("")}` : ""}
    <div class="row"><button class="secondary" onclick="S.view=null;homeScreen()">Back</button></div>`);
 }
 

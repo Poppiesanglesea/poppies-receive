@@ -63,12 +63,13 @@ test('escalated rows: automatic, manual and older (unknown) set-up each get thei
   const h = a.app();
   assert.match(h, /being set up automatically\. Follow it under this delivery in Recent deliveries on Home/);
   assert.match(h, /Josh will set it up\. Don't put out a tag yet\./);
-  assert.match(h, /sent for set-up\. Check this delivery under Recent deliveries on Home later/);
+  assert.match(h, /Don't put out a tag until this product shows under this delivery in Recent deliveries/);
+  assert.doesNotMatch(h, /sent for set-up/, 'older counts: neutral wording only');
   assert.match(h, /1 bunch per bunch, counted by Fern/, 'per-unit wording, not "per box", on a bunch line');
 });
 
 test('a new-product save follows the set-up the back end reports (reply or stored task), neutral when unknown', async () => {
-  for (const [setup, expect] of [['automatic', /being set up automatically/], ['manual', /Josh will set it up/], [null, /sent for set-up/]]) {
+  for (const [setup, expect] of [['automatic', /being set up automatically/], ['manual', /Josh will set it up/], [null, /Don't put out a tag until this product shows/]]) {
     const a = countPage([BOX], (id, b, st) => { done(st, id, b, setup ? { setup } : {}); return [200, { ok: true }]; }, { checked: radio('', '', null) });
     await openDelivery(a);
     a.el('n14').value = '30'; a.el('us14').value = 'each';
@@ -140,7 +141,7 @@ test('uncertain reply: re-reads the delivery; already saved -> shows the saved r
   await openDelivery(a);
   a.el('n14').value = '36';
   await a.run('saveCount(14)');
-  assert.match(a.app(), /Saved \(checked after a connection problem\)\. Stock booked/);
+  assert.match(a.app(), /Saved \(checked after a connection problem\)\. Matched: 36 per box, counted by Fern\. Stock booked/);
   assert.equal(a.run('COUNT_DRAFT[14]'), undefined);
   assert.equal(a.posts().length, 1);
   // not saved: 502, task still open
@@ -332,4 +333,89 @@ test('Recent detail: café resolution link only for the owner, and only when a c
   a = recentPage({ owner: true, detail: det('booked') });
   await a.run("invoiceScreen('r1')");
   assert.doesNotMatch(a.app(), /Match café lines/);
+});
+
+// ---------- final review (PR #31): affirmative ok, real server outcome, neutral when unknown, max 1000, one-off id
+test('only {ok: true} is a save: an empty 2xx is checked against the server like any unconfirmed reply', async () => {
+  const a = countPage([BOX], () => [200, {}], { checked: radio(4, 'each', 36) });   // server did not save
+  await openDelivery(a);
+  a.el('n14').value = '36';
+  await a.run('saveCount(14)');
+  assert.doesNotMatch(a.app(), /Saved/);
+  assert.match(a.app(), /Not saved yet/);
+  assert.equal(a.run('COUNT_DRAFT[14].n'), '36');
+});
+
+test('lost reply, job closed by the system or answered by someone else: "already sorted" with the real details, never our booking', async () => {
+  for (const [close, re] of [
+    [t => { t.status = 'closed'; }, /Already sorted — Sorted already — nothing to do\./],
+    [t => Object.assign(t, { status: 'done', done_by: 'Rach', answer: { name: 'Leeks', count: 30 } }), /Already sorted — Leeks: 30 per box, counted by Rach\./],
+    [t => Object.assign(t, { status: 'done', done_by: 'Fern', answer: { name: 'Leeks', count: 24 } }), /Already sorted — Leeks: 24 per box, counted by Fern\./],
+    [t => Object.assign(t, { status: 'escalated', done_by: 'Rach', answer: { count: 2, note: 'unit: each' } }), /Already sorted — Sent as a new product by Rach/]]) {
+    const a = countPage([BOX], (id, b, st) => { close(st.tasks.find(x => x.id === id)); return 'offline'; }, { checked: radio(4, 'each', 36) });
+    await openDelivery(a);
+    a.el('n14').value = '36';
+    await a.run('saveCount(14)');
+    assert.match(a.app(), re);
+    assert.doesNotMatch(a.app(), /Saved|Stock booked/, 'not claimed as our booking');
+  }
+});
+
+test('lost reply and the job is missing or the re-read is malformed: neutral "couldn\'t confirm", answers kept, data not wiped', async () => {
+  for (const reread of ['missing', 'malformed']) {
+    let n = 0;
+    const st = { tasks: structuredClone([BOX]) };
+    const a = page(async (p, b) => {
+      if (p === '/deliveries') return ++n === 1 ? [200, { owner: false, staff: ['Fern'], cards: [card(st.tasks)] }]
+        : reread === 'missing' ? [200, { owner: false, staff: ['Fern'], cards: [card([])] }] : [200, { error: 'partial' }];
+      if (/\/count$/.test(p)) return 'offline';
+      return [200, { owner: false, items: [], cards: [], recent: [], months: [], staff: [] }];
+    }, { checked: radio(4, 'each', 36) });
+    await openDelivery(a);
+    a.el('n14').value = '36';
+    await a.run('saveCount(14)');
+    assert.match(a.app(), /confirm whether this was saved\. Your answers are still here: tap Refresh to check/, reread);
+    assert.doesNotMatch(a.app(), /Saved|Not saved yet/, reread);
+    assert.equal(a.run('COUNT_DRAFT[14].n'), '36');
+    if (reread === 'malformed') assert.equal(a.run('DLV.cards.length'), 1, 'malformed read did not replace the shown data');
+  }
+});
+
+test('a confirmed save shows the server outcome; the count limit is 1000 (the count RPC maximum)', async () => {
+  const a = countPage([BOX], (id, b, st) => { Object.assign(st.tasks[0], { status: 'done', done_by: b.by, answer: { name: 'Leeks', count: b.count } }); return [200, { ok: true }]; }, { checked: radio(4, 'each', 36) });
+  await openDelivery(a);
+  a.el('n14').value = '1001';
+  a.run('saveCount(14)');
+  assert.match(a.el('cm14').innerHTML, /1001 is more than the app can save — 1000 is the most per box/);
+  assert.equal(a.posts().length, 0);
+  a.el('n14').value = '36';
+  await a.run('saveCount(14)');
+  assert.match(a.app(), /Saved\. Leeks: 36 per box, counted by Fern\. Stock booked and price checked\./);
+  assert.match(a.app(), /Leeks: 36 per box\. Counted by Fern/);
+});
+
+test('café one-off preview must name this exact line id; a missing or other id is refused', async () => {
+  for (const wb of [[{ id: null }], [{}], [{ id: 99 }]]) {
+    const a = cafePage((p, b) => [200, { ok: true, stock_item: 'Milk', count_per_invoice_unit: 1, count_unit: 'L', cost_per_count_unit: 1, would_book: wb }]);
+    await a.run('cafeScreen()');
+    await a.run("cafeCard('c1')");
+    a.run("CAFE_ITEMS[50] = {stock_item_id: 50, name: 'Milk', count_unit: 'L'}; cafePickId(2, 50)");
+    a.el('cn2').value = '1';
+    await a.run('cafePreview(2)');
+    assert.match(a.el('cp2').innerHTML, /would book more than this one line/, JSON.stringify(wb));
+    assert.doesNotMatch(a.el('cp2').innerHTML, /Book it/);
+  }
+});
+
+test('owner screen: automatic set-ups are not in the action list; manual ones are labelled; older unknown ones are neutral', async () => {
+  const esc = (id, setup) => ({ ...BOX, id, status: 'escalated', done_by: 'Fern', answer: { count: 3, note: 'unit: each', ...(setup ? { setup } : {}) },
+    info: { ...BOX.info, description: 'Item ' + (setup || 'unknown') } });
+  const a = countPage([esc(21, 'automatic'), esc(22, 'manual'), esc(23, null)], () => [200, {}], { owner: true });
+  await a.run('fetchDeliveries()');
+  await a.run('joshScreen()');
+  const h = a.app();
+  assert.doesNotMatch(h, /Item automatic/, 'automatic set-up is not an owner action');
+  assert.match(h, /New products to set up \(manual\)[\s\S]*Item manual/);
+  assert.match(h, /New products counted earlier<\/h3><p class="muted">Counted before set-up status was recorded\. Check whether each one is already in Square before doing anything\.[\s\S]*Item unknown/);
+  assert.doesNotMatch(h.split('New products counted earlier')[1], /chat with Claude/, 'no instruction to create the older ones');
 });
