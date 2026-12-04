@@ -138,8 +138,9 @@ test('Due today: cards open-first by cut-off, countdown, method, minimum, hold r
   const h = a.app();
   assert.ok(h.indexOf('Supplier A') < h.indexOf('No Cutoff Co') && h.indexOf('No Cutoff Co') < h.indexOf('Closed Co'), 'open, then no cut-off, then closed');
   assert.match(h, /closes in 2h 10m/);
-  assert.match(h, /no cut-off set/);
-  assert.match(h, />closed</);
+  // 4 Dec tidy-up: suppliers with no lines are one line under the cards (same order), not empty cards
+  assert.match(h, /Also ordering today, nothing suggested: No Cutoff Co, Closed Co\./);
+  assert.doesNotMatch(h, /<h3 style="margin:0">No Cutoff Co<\/h3>/);
   assert.match(h, /Ordermentum/);
   assert.match(h, /Minimum \$100\.00 \(unconfirmed\)/);
   assert.match(h, /basket about \$20\.00 from 1 line/);

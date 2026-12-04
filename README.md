@@ -13,6 +13,6 @@ Staff page for the shop iPad. The page holds no keys or data; the iPad is set up
 
 - **Staff pilots** (live 4 Dec 2026): **This shift** handover tile (built from live counts, labels and Running low; nothing to type); **short/damaged claims** against a real invoice line (pilot 5–18 Dec; open claims stay after). See `docs/handover-2026-12-05-shift-claims-bread.md`. The Dench bread order helper shipped with it was removed on Josh's request (`docs/handover-2026-12-04-remove-bread-helper.md`).
 
-- **Josh-only row tidy-up** (4 Dec 2026): Home shows four Josh-only buttons: price decisions, café lines, orders due today, supplier claims. *Products waiting for a price* now opens from inside Price decisions; *Supplier calendar* from the bottom of Orders due today. No back-end change.
+- **Josh-only row tidy-up** (4 Dec 2026): Home shows four Josh-only buttons: price decisions, café lines, orders due today, supplier claims. *Products waiting for a price* now opens from inside Price decisions; *Supplier calendar* from the bottom of Orders due today. No back-end change. Inside the screens: **Price decisions** shows a new item already in Square as one line with its cost, with **Keep all N new prices** per delivery (keep never changes Square); **Orders due today** folds lines with no suggestion into *No suggestion — check these*, and lists suppliers with nothing on them in one line under the cards.
 
 Tests: `node --experimental-strip-types --test test/*.test.mjs` (Node 22+; the auth test imports the Edge `auth.ts` directly)

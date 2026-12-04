@@ -1040,11 +1040,15 @@ async function sendCount(id, body) {
 }
 function holdRow(t) {
   const i = t.info || {}, a = t.answer || {};
+  const isNew = newInSquare(t);
   const line = t.kind === "noprice"
     ? `<b>${esc(i.name)}</b> — no shelf price yet. Don't put out a tag until Josh sets one.`
+    : isNew ? `<b>${esc(i.name)}</b> — new, in Square at ${money(i.old)} ${esc(i.per || "")}.`
     : `<b>${esc(i.name)}</b> — keep at ${money(i.old)} ${esc(i.per || "")}.`;
-  // packaged (RRP-led) jobs carry the reason: supplier cost change, box size or stock to check
-  const why = i.note ? `<div class="muted">${esc(i.note)}</div>` : "";
+  // packaged (RRP-led) jobs carry the reason: supplier cost change, box size or stock to check.
+  // A new item already in Square only needs its cost (4 Dec tidy-up: the long note repeated the price).
+  const why = isNew ? (i.cost_new != null ? `<div class="muted">Cost ${money(i.cost_new)} ex GST.</div>` : "")
+    : i.note ? `<div class="muted">${esc(i.note)}</div>` : "";
   const state = t.status === "kept" ? `<div class="muted">Josh kept the current price.</div>`
     : t.status === "approved" ? `<div class="muted">Josh set ${money(a.price)} — it's in the tag list now.</div>`
     : DLV.owner ? ownerButtons(t) : `<div class="muted">Josh is deciding.</div>`;
@@ -1054,14 +1058,32 @@ function ownerButtons(t) {
   const i = t.info || {};
   const hasNew = i.new != null && i.new !== "" && Number(i.new) > 0;
   if (t.kind === "hold" && !hasNew) {
-    // no worked-out price (e.g. box size to check): Josh types the price or keeps the current one
-    return `<div class="muted">No worked-out price — type the new price, or keep the current one.</div>
+    // no worked-out price (e.g. box size to check): Josh types the price or keeps the current one.
+    // A new item already in Square has its price; the "no worked-out price" line only confused it.
+    return `${newInSquare(t) ? "" : `<div class="muted">No worked-out price — type the new price, or keep the current one.</div>`}
     <div class="row" style="margin-top:6px"><button class="secondary small" onclick="decide(${t.id},'keep')">Keep ${money(i.old)}</button><input id="p${t.id}" inputmode="decimal" placeholder="New price" style="max-width:140px"><button class="secondary small" onclick="decideTyped(${t.id})">Set</button></div>`;
   }
   const quick = t.kind === "hold" ? `<button class="primary small" onclick="decide(${t.id},'approve',${Number(i.new)})">Change to ${money(i.new)}</button>
       <button class="secondary small" onclick="decide(${t.id},'keep')">Keep ${money(i.old)}</button>` : "";
   return `<div class="muted">${t.kind === "hold" ? `Worked-out price ${money(i.new)} (${Math.round(Math.abs(Number(i.pct) || 0))}% change)${i.failed ? " — Square didn't take it last time" : ""}` : "Set a shelf price"}</div>
     <div class="row" style="margin-top:6px">${quick}<input id="p${t.id}" inputmode="decimal" placeholder="Other price" style="max-width:140px"><button class="secondary small" onclick="decideTyped(${t.id})">Set</button></div>`;
+}
+// A held price for a product the system has just created in Square at its usual markup: nothing changes if Josh keeps it.
+const newInSquare = t => t.kind === "hold" && (t.info || {}).origin === "new_item" && !((t.info || {}).new > 0);
+// Keep all: one "keep" per new item of one delivery, one after another, then one redraw. Keep never changes Square.
+function keepAll(sid) {
+  return once("keepall" + sid, async () => {
+    const c = DLV.cards.find(x => x.source_id === sid); if (!c) return;
+    const ids = openJobs(c, ["hold"]).filter(newInSquare).map(t => t.id), v0 = VIEW;
+    let kept = 0, err = null;
+    for (const id of ids) {
+      const res = await api(`/owner/tasks/${id}/decide`, { method: "POST", body: JSON.stringify({ decision: "keep", price: null }) });
+      if (res.ok) kept++; else { err = (res.body && res.body.error) || "Couldn't save."; break; }
+    }
+    await fetchDeliveries();
+    if (VIEW !== v0) return;
+    joshScreen(err ? { ok: false, text: `Kept ${kept} of ${ids.length}. ${err} Try again for the rest.` } : { ok: true, text: `Kept ${kept} price${kept === 1 ? "" : "s"} as they are in Square.` });
+  });
 }
 // "Set" uses only the price Josh typed. An empty or unreadable box must never fall back to the worked-out price.
 function decideTyped(id) {
@@ -1212,7 +1234,8 @@ async function joshScreen(msg) {
   const newsCard = ({ c, t }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${countRow(t)}</div>`;
   const regs = DLV.cards.flatMap(c => jobs(c, ["tag"]).filter(t => t.status === "open" && t.price_mode === "apply_on_confirm").flatMap(t => opsToCheck(t).map(o => ({ c, t, o }))));
   $(`<h2>Price decisions</h2>${msg ? `<div class="note ${msg.ok ? "ok" : "err"}">${esc(msg.text)}</div>` : ""}
-   ${rows.length ? rows.map(({ c, t }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${holdRow(t)}</div>`).join("") : `<p>No price decisions waiting.</p>`}
+   ${rows.length ? [...new Set(rows.map(x => x.c))].map(c => { const ts = rows.filter(x => x.c === c).map(x => x.t), nw = ts.filter(newInSquare).length;
+     return `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${nw >= 2 ? `<div class="row" style="margin:6px 0"><button class="secondary small" onclick="keepAll(${ja(c.source_id)})">Keep all ${nw} new prices</button></div>` : ""}${ts.map(holdRow).join("")}</div>`; }).join("") : `<p>No price decisions waiting.</p>`}
    ${regs.length ? `<h3>Register prices to check</h3><p class="muted">The shelf-tag update stopped on these so nothing was overwritten blindly.</p>${regs.map(({ c, t, o }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${opRow(t, o)}</div>`).join("")}` : ""}
    ${boxq.length ? `<h3>Box sizes</h3>${boxq.map(({ c, t }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${boxDecisionRow(t)}</div>`).join("")}` : ""}
    ${newsManual.length ? `<h3>New products to set up (manual)</h3><p class="muted">Staff counted these and they are marked for manual set-up. Set them up in a chat with Claude — the staff count is recorded.</p>${newsManual.map(newsCard).join("")}` : ""}
@@ -1680,9 +1703,13 @@ function dueCard(s, i) {
   const main = [], manual = [];
   // check_shelves (set per schedule): every line without a staff request goes under "Check shelves"
   s.lines.forEach((l, j) => ((!(l.requests || []).length && (s.check_shelves || (l.planning_basis === "manual_retail_sales" && !l.needs_order))) ? manual : main).push([l, j]));
+  // 4 Dec tidy-up: lines with no suggestion and no staff request ("choose quantity manually", old history, count it)
+  // fold into "No suggestion" so what to order shows first. A quantity typed on one stays there (keyed per product).
+  const check = main.filter(([l]) => !l.needs_order && !(l.requests || []).length);
+  for (const x of check) main.splice(main.indexOf(x), 1);
   // a hold reason on 3+ lines of a list shows once above that list, not on every line
   const sharedOf = (rows) => { const c = {}; rows.forEach(([l]) => { if (l.hold_reason) c[l.hold_reason] = (c[l.hold_reason] || 0) + 1; }); return new Set(Object.keys(c).filter(k => c[k] >= 3)); };
-  const shMain = sharedOf(main), shMan = sharedOf(manual);
+  const shMain = sharedOf(main), shMan = sharedOf(manual), shChk = sharedOf(check);
   const notes = (set) => [...set].map(t => `<div class="note" style="margin:6px 0;padding:8px 12px">${esc(t)}</div>`).join("");
   const search = (n, id) => n >= 15 ? `<input type="search" placeholder="Find an item…" aria-label="Find an item" style="margin:8px 0" oninput="filterDue('${id}',this.value)">` : "";
   const target = [CHANNEL[s.order_channel] || (s.order_channel ? esc(s.order_channel) : ""), s.order_target ? esc(s.order_target) : ""].filter(Boolean).join(" · ") || '<span class="pill warn">order method not set</span>';
@@ -1694,10 +1721,13 @@ function dueCard(s, i) {
     <p class="muted" style="margin:4px 0">${min}${basket}</p>
     ${s.standing_order ? `<p style="margin:4px 0"><span class="pill">Standing order</span> ${esc(s.standing_order_note || "")}</p>` : ""}
     ${s.schedule_confirmed_on ? "" : '<span class="pill warn">schedule not confirmed</span>'}
-    ${main.length ? `${notes(shMain)}${search(main.length, "dm" + i)}<table id="dm${i}" class="duet" style="margin-top:8px">${main.map(([l, j]) => lineRow(s, i, l, j, { shared: shMain })).join("")}</table>` : manual.length ? "" : `<p class="muted">No suggestions or staff requests.</p>`}
+    ${main.length ? `${notes(shMain)}${search(main.length, "dm" + i)}<table id="dm${i}" class="duet" style="margin-top:8px">${main.map(([l, j]) => lineRow(s, i, l, j, { shared: shMain })).join("")}</table>` : manual.length ? "" : `<p class="muted">Nothing suggested to order.</p>`}
+    ${check.length ? `<details style="margin-top:8px"><summary>No suggestion — check these (${check.length})</summary>${notes(shChk)}${search(check.length, "dc" + i)}<table id="dc${i}" class="duet">${check.map(([l, j]) => lineRow(s, i, l, j, { shared: shChk })).join("")}</table></details>` : ""}
     ${manual.length ? `<details style="margin-top:8px"><summary>Check shelves — manual lines (${manual.length})</summary>${shMan.size ? notes(shMan) : '<p class="muted">Recent sales are a guide only.</p>'}${search(manual.length, "dx" + i)}<table id="dx${i}" class="duet">${manual.map(([l, j]) => lineRow(s, i, l, j, { shared: shMan, plain: true })).join("")}</table></details>` : ""}
     <div class="row"><button class="secondary" onclick="copyOrder(${i})">Copy order</button><span id="cp${i}" class="muted"></span></div></div>`;
 }
+// a supplier with no lines at all (no suggestions, no staff requests) is listed in one line under the cards
+const emptyDue = s => !(s.lines || []).length;
 // filters one list's rows by name; quantities already typed stay as they are
 function filterDue(id, q) {
   q = String(q || "").trim().toLowerCase();
@@ -1712,7 +1742,8 @@ function drawDue(msg = "") {
     <div class="row" style="margin-top:0"><button class="${t ? "secondary" : "primary"} small" onclick="dueScreen(0)">Today</button><button class="${t ? "primary" : "secondary"} small" onclick="dueScreen(1)">Tomorrow</button></div>
     <p class="muted">Suggestions only — nothing is ordered from here. Quantity changes stay on this iPad.</p>${sheetAge()}
     ${msg ? `<div class="note">${esc(msg)}</div>` : ""}
-    ${DUE.suppliers.length ? dueOrder(DUE.suppliers).map(({ s, i }) => dueCard(s, i)).join("") : `<p>No supplier has ${t ? "tomorrow" : "today"} as an order day. Set order days in the supplier calendar.</p>`}
+    ${DUE.suppliers.length ? dueOrder(DUE.suppliers).filter(({ s }) => !emptyDue(s)).map(({ s, i }) => dueCard(s, i)).join("") : `<p>No supplier has ${t ? "tomorrow" : "today"} as an order day. Set order days in the supplier calendar.</p>`}
+    ${DUE.suppliers.some(emptyDue) ? `<p class="muted">Also ordering ${t ? "tomorrow" : "today"}, nothing suggested: ${dueOrder(DUE.suppliers).map(x => x.s).filter(emptyDue).map(s => esc(dueName(s)) + (s.standing_order ? " (standing order)" : "")).join(", ")}.</p>` : ""}
     ${Object.keys(groups).length ? `<h3>Running low — suppliers not ordering ${t ? "tomorrow" : "today"}</h3>${Object.keys(groups).sort().map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
       `<div><span>${esc(q.name)}</span><span class="muted" style="text-align:right">${reqWho(q)} ${reqButtons(q)}</span></div>`).join("")}</div></div>`).join("")}` : ""}
     <div class="row"><button class="secondary" onclick="calScreen()">Supplier calendar</button><button class="secondary" onclick="homeScreen()">Back</button></div>`);
