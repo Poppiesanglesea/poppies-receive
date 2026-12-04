@@ -1,4 +1,4 @@
-// Staff pilots (v27): This shift, short/damaged claims, Dench bread helper. Synthetic data; fake DOM, fetch and clock.
+// Staff pilots (v27): This shift, short/damaged claims (Dench bread helper removed in v28). Synthetic data; fake DOM, fetch and clock.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -46,14 +46,15 @@ const SHIFT = { today: '2026-12-06', now: '2026-12-06T00:00:00Z', owner: false,
   low_arrived_today: [{ id: 9, name: 'Rice Test', status: 'received' }],
   claims_open: [{ id: 5, supplier: 'Fresh Test', description: 'Pears', kind: 'short', qty_affected: 1, status: 'reported' }] };
 
-test('home: "This shift" tile for staff; bread and claims buttons only for the owner', async () => {
+test('home: "This shift" tile for staff; claims button only for the owner; no bread order button for anyone', async () => {
   const s = page(async p => p === '/recent' ? [200, { owner: false, items: [] }] : DEFAULT);
   await s.run('homeScreen()'); await flush();
   assert.match(s.app(), /onclick="shiftScreen\(\)">This shift/);
   assert.doesNotMatch(s.el('own-needs').innerHTML, /bread/i);
   const o = page(async p => p === '/recent' ? [200, { owner: true, items: [] }] : p.startsWith('/owner-cafe') ? [200, []] : DEFAULT, { owner: true });
   await o.run('homeScreen()'); await flush();
-  assert.match(o.el('own-needs').innerHTML, /breadScreen\(\)">Dench bread order/);
+  assert.doesNotMatch(o.el('own-needs').innerHTML, /bread/i);
+  assert.equal(o.run('typeof breadScreen'), 'undefined');
   assert.match(o.el('own-needs').innerHTML, /claimsScreen\(\)">supplier claims/);
 });
 
@@ -189,70 +190,4 @@ test('claims list after the pilot: reporting closed message, open claims still t
   await a.run('claimsScreen()'); await flush();
   assert.match(a.app(), /Reporting was open 5–18 December\. Open claims stay here until Josh closes them/);
   assert.match(a.app(), /Apples 10kg/);
-});
-
-// ---------- Dench bread helper
-const BREAD = { supplier: 'Dench', weekday: 5, today: '2026-12-05', delivery_date: '2026-12-11', weeks: 8, future_ignored: 1, verified: 0, proxy: 5,
-  weekdays: { 5: 5, 1: 2 }, schedule: { delivery_days: ['Fri'], standing_order: true, standing_order_note: 'Standing order for Friday' },
-  deliveries: [1, 2, 3, 4, 5].map(i => ({ date: `2026-11-0${i}`, invoice_date: `2026-11-0${i}`, basis: 'invoice_date', invoice_number: 'I' + i })),
-  products: [{ key: 'loaf a 800', name: 'Loaf A 800', variants: ['Loaf A 800'], present: 5, deliveries: 5, median: 4, min: 4, max: 6, suggested: 4,
-               by_day: [4, 5, 4, 6, 4].map(q => ({ qty: q })), flags: [] },
-             { key: 'gf seed loaf', name: 'GF SEED LOAF', variants: ['GF - SEED LOAF', 'GF SEED LOAF'], present: 1, deliveries: 5, median: 0, min: 0, max: 2, suggested: 0,
-               by_day: [0, 0, 2, 0, 0].map(q => ({ qty: q })), flags: ['occasional', 'name_variants'] }],
-  excluded: [{ description: 'Delivery', reason: 'delivery or fee', lines: 5 }, { description: 'Gingerbread Friends', reason: 'not bread', lines: 2 }],
-  holidays: [] };
-function breadPage(data = BREAD) {
-  return page(async p => p.startsWith('/owner/bread-helper') ? [200, typeof data === 'function' ? data(p) : data] : DEFAULT, { owner: true });
-}
-test('bread: suggestions, disclosure of invoice-date proxy, standing order, exclusions; nothing sent', async () => {
-  const a = breadPage();
-  await a.run('breadScreen()'); await flush();
-  const h = a.app();
-  assert.equal(a.calls.find(c => c.path.startsWith('/owner/bread-helper')).path, '/owner/bread-helper?weekday=5');
-  assert.match(h, /For delivery <b>[^<]*11 Dec[^<]*<\/b> — based on 5 Fri deliveries in the last 8 weeks/);
-  assert.match(h, /Delivery dates are the invoice dates \(no delivery date is recorded for these 5 invoices\)/);
-  assert.match(h, /not what sold/);
-  assert.match(h, /1 invoice dated after today ignored/);
-  assert.match(h, /Fri is a standing order \(Standing order for Friday\)/);
-  assert.match(h, /Loaf A 800[\s\S]*4 5 4 6 4[\s\S]*4 <span class="muted">\(4–6\)/);
-  assert.match(h, /GF SEED LOAF<div class="muted">on 1 of 5 · invoiced under more than one name/);
-  assert.match(h, /Left out \(2\)[\s\S]*Delivery — delivery or fee[\s\S]*Gingerbread Friends — not bread/);
-  assert.match(h, /Fri \(5\)[\s\S]*Mon \(2\)|Mon \(2\)[\s\S]*Fri \(5\)/);
-  assert.match(h, /Nothing is sent/);
-  assert.equal(a.posts().length, 0);
-});
-test('bread: left over, sold out early and typed quantity; copy text lists only quantities above 0', async () => {
-  const a = breadPage();
-  await a.run('breadScreen()'); await flush();
-  a.run("breadSet('loaf a 800', 'left', '1')");
-  assert.equal(a.el('bq-loaf_a_800').value, '3');
-  a.run("breadSet('loaf a 800', 'sold', true)");
-  assert.equal(a.el('bq-loaf_a_800').value, '4');
-  a.run("breadSet('gf seed loaf', 'qty', '2')");
-  await a.run('copyBread()');
-  assert.equal(a.clip[0], 'Dench — for Fri, 11 Dec\n- 4 x Loaf A 800\n- 2 x GF SEED LOAF\n');
-  a.run("breadSet('gf seed loaf', 'qty', '0')");
-  assert.doesNotMatch(a.run('breadText()'), /SEED/);
-  assert.equal(a.posts().length, 0);
-});
-test('bread: holiday review, few deliveries, and a weekday with no history', async () => {
-  const hol = { ...BREAD, delivery_date: '2026-12-25', holidays: [{ name: 'Christmas Day', date: '2026-12-25' }, { name: 'Boxing Day', date: '2026-12-26' }] };
-  const a = breadPage(hol);
-  await a.run('breadScreen()'); await flush();
-  assert.match(a.app(), /Holiday review:<\/b> Christmas Day \([^)]*25 Dec\), Boxing Day \([^)]*26 Dec\) within 3 days/);
-  const few = { ...BREAD, weekday: 1, deliveries: BREAD.deliveries.slice(0, 2), proxy: 2, schedule: BREAD.schedule };
-  const b = breadPage(few);
-  await b.run('breadScreen(1)'); await flush();
-  assert.match(b.app(), /Only 2 deliveries to go on/);
-  assert.doesNotMatch(b.app(), /standing order/, 'Monday is not the standing-order day');
-  const none = { ...BREAD, weekday: 3, deliveries: [], products: [], proxy: 0, excluded: [] };
-  const c = breadPage(none);
-  await c.run('breadScreen(3)'); await flush();
-  assert.match(c.app(), /No Wed deliveries from Dench in the last 8 weeks — nothing to suggest/);
-  assert.doesNotMatch(c.app(), /Copy order list/);
-});
-test('bread: load failure offers a retry', async () => {
-  const a = page(async p => p.startsWith('/owner/bread-helper') ? [500, { error: 'x' }] : DEFAULT, { owner: true });
-  await a.run('breadScreen()'); await flush();
-  assert.match(a.app(), /Couldn&#39;t load the bread history[\s\S]*Try again/);
 });

@@ -1,6 +1,6 @@
-// Staff pilots (v27, 5 Dec 2026): "This shift" handover, short/damaged supplier claims, owner bread order helper.
+// Staff pilots (v27, 5 Dec 2026): "This shift" handover and short/damaged supplier claims.
 // Staff (device key):  GET /shift, GET /claims, POST /claims, POST /claims/:id
-// Owner (owner key):   GET /owner/bread-helper?weekday=1..7[&weeks=n]
+// (v28, 4 Dec 2026: the owner Dench bread order helper was removed at Josh's request.)
 // Pure routing/validation with an injected rpc (test/pilots-edge.test.mjs). The database functions
 // (db/migrations/20261205_shift_claims_bread.sql) are the authority on every check and return {http, body}. A failed
 // or lost write is reported as "uncertain" (503): the client re-sends the same op_id and the database replays the
@@ -13,10 +13,8 @@ type Out = { status: number; body: unknown };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SOURCE_ID = /^[A-Za-z0-9_:.-]{1,120}$/;
 export const PILOT_ROUTE = /^\/(shift|claims|claims\/(\d{1,12}))$/;
-export const PILOT_OWNER_ROUTE = /^\/owner\/bread-helper$/;
 export const PILOT_UNCERTAIN = { ok: false, code: "uncertain", retry: true,
   error: "The app couldn't confirm whether this was saved. Tap again — it won't be saved twice." };
-export const BREAD_SUPPLIER = "Dench";
 const ACTIONS = ["note", "replacement_due", "credit_received", "closed"];
 const CLAIM_STATUSES = ["reported", "replacement_due", "credit_received", "closed"];
 
@@ -137,24 +135,4 @@ export async function pilotRoute(rpc: Rpc, method: string, path: string, readBod
     p_by: by, p_owner: owner === true });
   if (error) return { status: 503, body: PILOT_UNCERTAIN };
   return shapeClaimReply(data, owner === true);
-}
-
-// Melbourne calendar date of an instant
-export function melbourneToday(at: Date): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
-}
-
-export async function pilotOwnerRoute(rpc: Rpc, method: string, path: string, url: URL, owner: boolean,
-                                      now: () => Date = () => new Date()): Promise<Out | null> {
-  if (!PILOT_OWNER_ROUTE.test(path)) return null;
-  if (!owner) return { status: 403, body: { error: "owner only" } };
-  if (method !== "GET") return { status: 405, body: { error: "GET only" } };
-  const wd = Number(url.searchParams.get("weekday"));
-  if (!(Number.isInteger(wd) && wd >= 1 && wd <= 7)) return { status: 400, body: { error: "Pick a delivery day." } };
-  const rawWeeks = url.searchParams.get("weeks");
-  const weeks = rawWeeks === null ? 8 : Number(rawWeeks);
-  if (!(Number.isInteger(weeks) && weeks >= 2 && weeks <= 26)) return { status: 400, body: { error: "weeks must be 2 to 26" } };
-  const { data, error } = await call(rpc, "bread_order_helper", { p_supplier: BREAD_SUPPLIER, p_weekday: wd, p_today: melbourneToday(now()), p_weeks: weeks });
-  if (error || !isObj(data)) return { status: 500, body: { error: "Couldn't load the bread history." } };
-  return { status: 200, body: data };
 }

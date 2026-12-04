@@ -3,7 +3,8 @@
 #   PGHOST=/tmp PGPORT=54329 PGUSER=postgres db/tests/run_shift_claims_bread_local.sh
 # 1. migration + tests/shift_claims_bread_test.sql in one transaction (always raises SCB-RESULTS, so it rolls back)
 # 2. re-run refused; rollback drops empty tables; rollback archives tables holding claims; re-apply after rollback
-# 3. two sessions racing claim_report with the same op_id: one claim, both get the same answer
+# 3. drop_bread_helper (4 Dec): drops only bread_order_helper; refused twice; its rollback restores the same body
+# 4. two sessions racing claim_report with the same op_id: one claim, both get the same answer
 set -uo pipefail
 cd "$(dirname "$0")/.."
 P="psql -X -q -v ON_ERROR_STOP=1"
@@ -46,6 +47,23 @@ sleep 0.1; b=$(psql -X -At -d $C -c "$call"); wait
 [ -n "$b" ] && [ "$b" = "$(q $C "select id from supplier_claims")" ] && ok "racing retry got the same claim" || bad "racing retry answer '$b'"
 call2="select claim_report(gen_random_uuid(), 'CC1', 1, 'damaged', 6, 1, null, 'Local A', false, timestamptz '2026-12-07 09:00+11')->>'http'"
 [ "$(q $C "$call2")" = 409 ] && ok "second op for the same line and kind: already reported" || bad "duplicate claim allowed"
+
+# drop_bread_helper: only the bread function goes; shift and claims keep working; rollback restores the identical body
+DB=migrations/20261206_drop_bread_helper.sql
+DBR=rollback/20261206_drop_bread_helper_rollback.sql
+E=poppies_scb_drop
+fresh $E && $P -1 -d $E -f $M >/dev/null || bad "drop db"
+orig=$(q $E "select md5(prosrc) from pg_proc where proname = 'bread_order_helper'")
+$P -1 -d $E -f $DB >/dev/null && ok "drop_bread_helper applies" || bad "drop_bread_helper did not apply"
+[ "$(q $E "select to_regprocedure('public.bread_order_helper(text,integer,date,integer)') is null")" = t ] && ok "bread_order_helper dropped" || bad "bread_order_helper still there"
+[ "$(q $E "select count(*) from pg_proc where proname in ('claim_pilot','claim_json','claim_reply','claim_report','claim_update','claim_list','shift_handover')")" = 7 ] && ok "shift and claim functions untouched" || bad "shift/claim functions changed"
+[ "$(q $E "select (shift_handover() ? 'claims_open') and (claim_list(false) is not null)")" = t ] && ok "shift_handover and claim_list still answer" || bad "shift/claims broken after drop"
+$P -1 -d $E -f $DB >/dev/null 2>&1 && bad "drop re-run was not refused" || ok "drop re-run refused"
+$P -1 -d $E -f $DBR >/dev/null || bad "drop rollback failed"
+[ "$(q $E "select md5(prosrc) from pg_proc where proname = 'bread_order_helper'")" = "$orig" ] && ok "drop rollback restores the identical body" || bad "restored body differs"
+[ "$(q $E "select has_function_privilege('anon', 'public.bread_order_helper(text,integer,date,integer)', 'execute') or has_function_privilege('authenticated', 'public.bread_order_helper(text,integer,date,integer)', 'execute')")" = f ] && ok "restored function is service_role only" || bad "restored function exposed"
+$P -1 -d $E -f $DBR >/dev/null 2>&1 && bad "drop rollback re-run was not refused" || ok "drop rollback re-run refused"
+$P -1 -d $E -f $DB >/dev/null && $P -1 -d $E -f $R >/dev/null && ok "20261205 rollback still works after the drop" || bad "20261205 rollback fails after the drop"
 
 [ $fail = 0 ] && echo "ALL OK" || echo "SOME FAILED"
 exit $fail

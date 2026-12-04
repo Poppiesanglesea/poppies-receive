@@ -16,13 +16,13 @@ const KEYS = ['index', 'auth', 'receipts', 'tags', 'retail', 'ordering', 'recent
 const REQUIRED = {
   'index.ts': ['Deno.serve(', 'from "./auth.ts"', 'export const BUILD = "', 'export const SOURCE_SHA = {', '"/health"', '"/deliveries"', 'retailRoute(', 'retailOwnerRoute(', 'from "./retail.ts"',
                '"/recent-deliveries"', '"/prices/all"', '"/recent"', '"/suppliers"', '"/receipts"', 'op_id', 'ConfigUnavailable', 'whoFromHeaders', 'from "./receipts.ts"', 'from "./tags.ts"', 'confirmTag(', 'price_op_resolve',
-               'from "./ordering.ts"', 'orderRoute(', 'orderOwnerRoute(', 'from "./recent.ts"', 'recentLinesRoute(', 'from "./pilots.ts"', 'pilotRoute(', 'pilotOwnerRoute('],
+               'from "./ordering.ts"', 'orderRoute(', 'orderOwnerRoute(', 'from "./recent.ts"', 'recentLinesRoute(', 'from "./pilots.ts"', 'pilotRoute('],
   'auth.ts': ['export class ConfigUnavailable', 'export function makeCfg', 'export async function whoFromHeaders'],
   'tags.ts': ['export async function confirmTag', 'delivery_tag_claim', 'delivery_tag_apply', 'missingClaimFunction'],
   'retail.ts': ['export async function retailRoute', 'export async function retailOwnerRoute', 'delivery_retail_answer', 'delivery_retail_lines_list', 'delivery_retail_search', 'delivery_retail_promote', 'uncertain'],
   'ordering.ts': ['export async function orderRoute', 'export async function orderOwnerRoute', 'order_request_add', 'order_request_list_open',
                   'order_request_set_status', 'order_item_search', 'order_due_today', 'order_schedule_list', 'order_schedule_upsert', 'uncertain'],
-  'pilots.ts': ['export async function pilotRoute', 'export async function pilotOwnerRoute', 'shift_handover', 'claim_report', 'claim_update', 'claim_list', 'bread_order_helper', 'uncertain'],
+  'pilots.ts': ['export async function pilotRoute', 'shift_handover', 'claim_report', 'claim_update', 'claim_list', 'uncertain'],
   'recent.ts': ['export async function recentLinesRoute', 'export function shapeInvoice', 'delivery_invoice_lines'],
   'receipts.ts': ['export async function createReceipt', 'export async function reconcileReceipt', 'status: "uploading"', 'upload_failed'],
 };
