@@ -64,7 +64,9 @@ test('owner buttons from /deliveries and /recent use separate slots (no overwrit
   const { el } = app({ '/recent': async () => ({ owner: true, items: [] }), '/deliveries': async () => ({ owner: true, staff: [], cards: [] }) });
   await settle(8);
   assert.match(el('own-josh').innerHTML, /price decisions/);
-  assert.match(el('own-needs').innerHTML, /waiting for a price/);
+  // 4 Dec tidy-up: "products waiting for a price" now opens from inside Price decisions, not the Home row
+  assert.doesNotMatch(el('own-needs').innerHTML, /waiting for a price/);
+  assert.match(el('own-needs').innerHTML, /café lines/);
 });
 
 test('a failed month load shows an error, not an empty month', async () => {
@@ -207,4 +209,16 @@ test('changing the photos after an uncertain send starts a new upload id; discar
   assert.notEqual(vm.runInContext('DRAFT', ctx), null);
   vm.runInContext('discardDraft()', ctx); await settle(4);
   assert.equal(vm.runInContext('DRAFT', ctx), null);
+});
+
+test('4 Dec tidy-up: Price decisions opens products waiting for a price, and its Back returns to Price decisions', async () => {
+  const { ctx, el } = app({ '/recent': async () => ({ owner: true, items: [] }), '/deliveries': async () => ({ owner: true, staff: [], cards: [] }),
+    '/owner/needs': async () => [], '/owner/awaiting': async () => [], '/owner/awaiting-retail': async () => [] });
+  await settle(8);
+  await vm.runInContext('joshScreen()', ctx); await settle();
+  assert.match(el('app').innerHTML, /<h2>Price decisions<\/h2>/);
+  assert.match(el('app').innerHTML, /onclick="S.view=null;needsScreen\(\)">Products waiting for a price/);
+  await vm.runInContext('needsScreen()', ctx); await settle();
+  assert.match(el('app').innerHTML, /Nothing waiting/);
+  assert.match(el('app').innerHTML, /onclick="joshScreen\(\)">Back/);
 });

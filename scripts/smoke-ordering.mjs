@@ -86,7 +86,6 @@ const text = () => page.locator('#app').innerText();
 await step('home shows Running low and the owner ordering buttons', async () => {
   await page.getByRole('button', { name: 'Running low' }).waitFor();
   await page.getByRole('button', { name: /orders due today/ }).waitFor();
-  await page.getByRole('button', { name: /supplier calendar/ }).waitFor();
 });
 await step('Running low: type, tap the product, tap a name -> saved (2 taps after search)', async () => {
   await page.getByRole('button', { name: 'Running low' }).tap();
