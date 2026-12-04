@@ -101,7 +101,7 @@ test('Running low: "not listed" free text; a lost reply re-sends the same op_id,
   a.run('lowPick(-1)');
   a.run('lowDept("Grocer")');
   await a.run('lowSave(0)');
-  assert.match(a.el('low-msg').innerHTML, /saved twice/);
+  assert.match(a.el('low-msg').innerHTML, /Tap <b>Fern<\/b> again — it won't be added twice/);
   await a.run('lowSave(0)');
   a.el('low-note').value = 'shorter';
   await a.run('lowSave(0)');

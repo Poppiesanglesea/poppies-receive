@@ -62,10 +62,23 @@ await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {}
 const page = await ctx.newPage();
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-await page.route('**/functions/v1/delivery-app/**', async (route) => {
+// Every request is answered here; none reaches the network (4 Dec 2026: the owner home page also calls owner-cafe-lines,
+// which the earlier version let through to the real service). delivery-app gets the mock API above; the other owner
+// services get empty answers; anything else on a Supabase host is refused and fails the run; other hosts (fonts, CDN)
+// get an empty reply and are recorded.
+const offPage = { production: [], other: [] };
+await ctx.route('**/*', async (route) => {
   const req = route.request(), url = new URL(req.url());
-  const [status, body] = api(req.method(), url.pathname.replace(/^.*\/delivery-app/, '') + url.search, req.postData() ? JSON.parse(req.postData()) : null);
-  await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body), headers: { 'access-control-allow-origin': '*' } });
+  if (url.protocol === 'file:' || url.protocol === 'data:') return route.continue();
+  if (url.pathname.includes('/functions/v1/delivery-app')) {
+    const [status, body] = api(req.method(), url.pathname.replace(/^.*\/delivery-app/, '') + url.search, req.postData() ? JSON.parse(req.postData()) : null);
+    return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body), headers: { 'access-control-allow-origin': '*' } });
+  }
+  if (url.pathname.includes('/functions/v1/owner-cafe-lines')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ cards: [] }) });
+  if (url.pathname.includes('/functions/v1/owner-tag-price')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  if (/supabase\.(co|in)$/.test(url.hostname)) { offPage.production.push(req.method() + ' ' + url.host + url.pathname); return route.abort(); }
+  offPage.other.push(url.host);
+  return route.fulfill({ status: 200, contentType: req.resourceType() === 'stylesheet' ? 'text/css' : 'text/plain', body: '' });
 });
 await page.goto('file://' + page_ + '#key=' + 'd'.repeat(48) + '&owner=' + 'e'.repeat(48));
 const text = () => page.locator('#app').innerText();
@@ -146,9 +159,11 @@ await step('calendar: missing fields highlighted, edit and save', async () => {
   if (shots) await page.screenshot({ path: shots + '/smoke-calendar.png', fullPage: true });
 });
 await step('no page errors or console errors', async () => expect(!errors.length, errors.join(' | ')));
+await step('no request reached a production service (all answered locally)', async () => expect(!offPage.production.length, offPage.production.join(' | ')));
 await browser.close();
 
 for (const [s, n] of results) console.log(`${s}: ${n}`);
 const failed = results.filter(r => r[0] !== 'pass').length;
 console.log(`${results.length - failed} passed, ${failed} failed`);
+console.log('stubbed non-app hosts:', [...new Set(offPage.other)].join(', ') || 'none');
 process.exit(failed ? 1 : 0);

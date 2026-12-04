@@ -54,7 +54,7 @@ test('a count far from the last box needs a recount before it is saved', async (
   a.el('n2').value = '12';
   a.run('saveCount(2)');
   assert.equal(a.requests.filter(r => r.url.includes('/count')).length, 0);
-  assert.match(a.el('cm2').innerHTML, /last box of this had 36/);
+  assert.match(a.el('cm2').innerHTML, /Last time this had 36 per box/);
   await a.run('saveCount(2)');
   const sent = a.requests.find(r => r.url.endsWith('/tasks/2/count'));
   assert.deepEqual(sent.body, { stock_item_id: 1860, count: 12, by: 'Fern' });
@@ -66,6 +66,9 @@ test('"None of these" sends the count and what was counted, with no product, for
   a.run("deliveryScreen('inv-1'); WHO='Rach'");
   a.el('n2').value = '4';
   a.el('us2').value = 'kg';
+  a.run('saveCount(2)');   // 4 Dec 2026: products are listed, so "None of these" asks for a confirming second tap first
+  assert.equal(a.requests.filter(r => r.url.includes('/count')).length, 0);
+  assert.match(a.el('cm2').innerHTML, /sends this for set-up as a new product/);
   await a.run('saveCount(2)');
   const sent = a.requests.find(r => r.url.endsWith('/tasks/2/count'));
   assert.deepEqual(sent.body, { stock_item_id: null, count: 4, by: 'Rach', note: 'unit: kg' });
