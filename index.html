@@ -114,6 +114,7 @@ td.miss{background:var(--warn-soft)}
 <script>
 const API = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/delivery-app";
 const API_OWNER_TAG = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-tag-price";  // Josh's custom tag price (owner key only)
+const API_OWNER_CAFE = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-cafe-lines";  // Josh's café lines (owner key only)
 const DEPTS = ["Garden","Gift Store","Grocer"];
 // one-time device setup: open .../#key=<device key> on the shop iPad
 (function(){
@@ -188,7 +189,156 @@ async function homeScreen() {
   RD.photos = {}; for (const x of ((r.body && r.body.items) || [])) RD.photos[x.id] = x;
   RD.recent = (rd.ok && rd.body.recent) || []; RD.months = (rd.ok && rd.body.months) || []; RD.open = {}; RD.err = !rd.ok;
   drawRecent();
-  if (r.body && r.body.owner) document.getElementById("own-needs").innerHTML = `<div class="row" style="margin:0 0 18px"><button class="secondary" onclick="needsScreen()">products waiting for a price</button><button class="secondary" onclick="dueScreen()">orders due today</button><button class="secondary" onclick="calScreen()">supplier calendar</button></div>`;
+  if (r.body && r.body.owner) document.getElementById("own-needs").innerHTML = `<div class="row" style="margin:0 0 18px"><button class="secondary" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="secondary" onclick="needsScreen()">products waiting for a price</button><button class="secondary" onclick="dueScreen()">orders due today</button><button class="secondary" onclick="calScreen()">supplier calendar</button></div>`;
+  if (r.body && r.body.owner) cafeCount(v);
+}
+
+// ---------- Josh only: café waiting lines (v27, 4 Dec 2026). Never shown on the staff iPad: the routes need the owner key.
+// Pick the café item, say how much is in one invoice unit, check the preview, then book. Mapping books every waiting
+// line with the same words at its own invoice date. Nothing is guessed: the amount is always typed by Josh.
+let CAFE = { cards: [], pick: {}, ops: {}, prev: {} };
+async function cafeCount(v) {
+  const r = await api("/owner/cafe-lines", {}, API_OWNER_CAFE);
+  if (v !== VIEW || !r.ok || !Array.isArray(r.body.cards)) return;
+  CAFE.cards = r.body.cards;
+  const n = CAFE.cards.reduce((a, c) => a + (c.open || 0), 0), b = document.getElementById("cafe-btn");
+  if (b) b.textContent = n ? `café lines (${n})` : "café lines";
+}
+async function cafeScreen() {
+  $(`<h2>Café lines</h2><div class="spinner"></div>`);
+  RETRY = cafeScreen;
+  const v = VIEW, r = await api("/owner/cafe-lines", {}, API_OWNER_CAFE);
+  if (v !== VIEW) return;
+  if (!r.ok || !Array.isArray(r.body.cards)) return $(`<h2>Café lines</h2>${loadErr(r, "café lines", "cafeScreen()")}<button class="secondary" onclick="homeScreen()">Back</button>`);
+  CAFE.cards = r.body.cards;
+  const open = CAFE.cards.filter(c => c.open), done = CAFE.cards.filter(c => !c.open);
+  $(`<h2>Café lines</h2><p class="muted">Café invoice lines the system couldn't match to a stock item. Only you see these. Matching one books it into stock at its invoice date, along with any other waiting lines with the same words.</p>
+  ${open.length ? `<div class="list">${open.map(c => `<button class="big" onclick="cafeCard(${ja(c.source_id)})"><b>${esc(c.supplier)}</b>${c.invoice_number ? " · " + esc(c.invoice_number) : ""} · ${esc(dday(c.invoice_date))}<br>${esc(c.open)} waiting</button>`).join("")}</div>` : `<p>Nothing waiting.</p>`}
+  ${done.length ? `<h3>Done in the last 48 hours</h3><div class="list">${done.map(c => `<button class="big secondary" onclick="cafeCard(${ja(c.source_id)})">${esc(c.supplier)}${c.invoice_number ? " · " + esc(c.invoice_number) : ""}</button>`).join("")}</div>` : ""}
+  <button class="secondary" onclick="homeScreen()">Back</button>`);
+}
+function cafeCardData(src) { return CAFE.cards.find(c => c.source_id === src); }
+async function cafeCard(src) {
+  const c = cafeCardData(src);
+  if (!c) return cafeScreen();
+  const need = c.lines.filter(l => l.status === "open" && !l.suggestions).map(l => l.id);
+  if (need.length) {
+    $(`<h2>${esc(c.supplier)}</h2><div class="spinner"></div>`);
+    const v = VIEW, r = await api(`/owner/cafe-lines/suggest?ids=${need.join(",")}`, {}, API_OWNER_CAFE);
+    if (v !== VIEW) return;
+    const s = r.ok && r.body && typeof r.body === "object" ? r.body : {};
+    for (const l of c.lines) if (need.includes(l.id)) l.suggestions = Array.isArray(s[l.id]) ? s[l.id] : [];
+  }
+  $(`<h2>${esc(c.supplier)}</h2><p class="muted">${c.invoice_number ? "Invoice " + esc(c.invoice_number) + " · " : ""}${esc(dday(c.invoice_date))}</p>
+  ${c.lines.map(l => `<div class="card" id="cl${l.id}">${cafeLine(l)}</div>`).join("")}
+  <button class="secondary" onclick="cafeScreen()">Back to café lines</button>`);
+  SCREEN = "cafe:" + src;
+}
+const cafeQty = l => `${l.qty == null ? "no quantity printed" : esc(l.qty) + " × " + esc(l.unit || "invoice unit")}${l.unit_price != null ? " @ " + money(l.unit_price) : ""}`;
+function cafeLine(l) {
+  if (l.status !== "open") {
+    const d = l.done || {};
+    return `<b>${esc(l.description)}</b><div class="muted">${cafeQty(l)}</div><div class="note ok">${l.status === "mapped" ? `Booked to <b>${esc(d.stock_item)}</b> — ${esc(d.count_per_invoice_unit)} ${esc(d.count_unit || "")} per invoice unit (${esc(d.lines_booked ?? 0)} line${d.lines_booked === 1 ? "" : "s"} booked).` : `Marked not stock: ${esc(d.reason || "")}`}</div>`;
+  }
+  const pick = CAFE.pick[l.id];
+  const sug = (l.suggestions || []).filter(x => x && x.stock_item_id);
+  const hint = it => (it.packs_this_supplier || []).length ? `<div class="muted">Before from this supplier: ${it.packs_this_supplier.map(p => `${esc(p.count_per_invoice_unit)} ${esc(it.count_unit || "")} for “${esc(p.match_text)}”`).join("; ")}</div>` : "";
+  return `<b>${esc(l.description)}</b><div class="muted">${cafeQty(l)}${l.needs && l.needs !== "needs_mapping" ? " · " + esc(l.needs) : ""}</div>
+  ${pick ? `<div class="note">Item: <b>${esc(pick.name)}</b> <span class="muted">(counted in ${esc(pick.count_unit || "units")}${pick.cost_per_count_unit != null ? ", current cost " + money(pick.cost_per_count_unit) + " per " + esc(pick.count_unit || "unit") : ""})</span> <button class="secondary small" onclick="cafeUnpick(${l.id})">Change</button>${hint(pick)}</div>
+     <label class="q">How many ${esc(pick.count_unit || "units")} are in one ${esc(l.unit || "invoice unit")}?</label>
+     <input id="cn${l.id}" inputmode="decimal" placeholder="e.g. 2" style="max-width:160px">
+     <label class="q">Words to match on future invoices</label>
+     <input id="cm${l.id}" value="${esc(l.description.replace(/\s*\[UNRESOLVED UNIT:[^\]]*\]$/, ""))}">
+     <p class="muted" style="margin-top:4px">Trim it to the part that stays the same each time (keep the size if the supplier sells more than one).</p>
+     <div class="row"><button class="primary small" onclick="cafePreview(${l.id})">Check</button></div><div id="cp${l.id}"></div>`
+   : `${sug.length ? `<p class="q" style="margin-bottom:6px">Is it one of these?</p><div class="row">${sug.map(x => `<button class="secondary small" onclick='cafePickId(${l.id},${x.stock_item_id})'>${esc(x.name)}</button>`).join("")}</div>` : ""}
+     <div class="row" style="margin-top:8px"><input id="cs${l.id}" type="search" placeholder="Search café items" autocomplete="off" oninput="cafeSearchSoon(${l.id})"></div><div id="cr${l.id}"></div>
+     <details style="margin-top:10px"><summary>Not stock (freight, service…)</summary>
+       <input id="cx${l.id}" placeholder="Why, e.g. freight" style="margin-top:8px"><label class="muted" style="display:block;margin:8px 0"><input type="checkbox" id="ci${l.id}"> Ignore this exact line on future invoices too</label>
+       <button class="secondary small" onclick="cafeNotStock(${l.id})">Save as not stock</button><div id="cxm${l.id}"></div></details>`}`;
+}
+function cafeFind(id) { for (const c of CAFE.cards) for (const l of c.lines) if (l.id === id) return l; return null; }
+function cafeRedraw(id) { const el = document.getElementById("cl" + id), l = cafeFind(id); if (el && l) el.innerHTML = cafeLine(l); }
+const CAFE_ITEMS = {};
+function cafePickId(id, itemId) { const l = cafeFind(id); const it = (l.suggestions || []).find(x => x.stock_item_id === itemId) || CAFE_ITEMS[itemId]; if (!it) return; CAFE.pick[id] = it; delete CAFE.prev[id]; cafeRedraw(id); }
+function cafeUnpick(id) { delete CAFE.pick[id]; delete CAFE.prev[id]; delete CAFE.ops[id]; cafeRedraw(id); }
+let cafeT;
+function cafeSearchSoon(id) { clearTimeout(cafeT); cafeT = setTimeout(() => cafeSearch(id), 250); }
+async function cafeSearch(id) {
+  const q = (document.getElementById("cs" + id) || {}).value || "", box = document.getElementById("cr" + id);
+  if (!box) return;
+  if (q.trim().length < 2) { box.innerHTML = ""; return; }
+  const v = VIEW, r = await api(`/owner/cafe-lines/${id}/search?q=${encodeURIComponent(q.trim())}`, {}, API_OWNER_CAFE);
+  if (v !== VIEW || !document.getElementById("cr" + id)) return;
+  if (!r.ok || !Array.isArray(r.body)) { box.innerHTML = `<div class="note err">${esc((r.body && r.body.error) || "Search isn't working right now.")}</div>`; return; }
+  for (const it of r.body) CAFE_ITEMS[it.stock_item_id] = it;
+  box.innerHTML = r.body.length ? `<div class="row" style="margin-top:8px">${r.body.map(x => `<button class="secondary small" onclick='cafePickId(${id},${x.stock_item_id})'>${esc(x.name)} <span class="muted">(${esc(x.count_unit || "")})</span></button>`).join("")}</div>`
+    : `<p class="muted">No café item by that name. If it's a new item, set it up in a chat with Claude first.</p>`;
+}
+function cafeBody(id) {
+  const pick = CAFE.pick[id], n = Number(String((document.getElementById("cn" + id) || {}).value || "").replace(",", "."));
+  return { stock_item_id: pick ? pick.stock_item_id : null, count_per_invoice_unit: n, match_text: ((document.getElementById("cm" + id) || {}).value || "").trim() };
+}
+function cafePreview(id) {
+  return once("cafep" + id, async () => {
+    const out = document.getElementById("cp" + id), b = cafeBody(id);
+    if (!(b.count_per_invoice_unit > 0)) { out.innerHTML = `<div class="note err">Type how much is in one invoice unit, like 2 or 0.5.</div>`; return; }
+    out.innerHTML = `<div class="spinner"></div>`;
+    const r = await api(`/owner/cafe-lines/${id}/preview`, { method: "POST", body: JSON.stringify(b) }, API_OWNER_CAFE);
+    if (!document.getElementById("cp" + id)) return;
+    if (!r.ok || !r.body.ok) { out.innerHTML = `<div class="note err">${esc((r.body && r.body.error) || "Couldn't check that.")}</div>`; return; }
+    const p = r.body; CAFE.prev[id] = JSON.stringify(b);
+    const lines = p.would_book || [];
+    out.innerHTML = `<div class="note">This books <b>${esc(lines.length)}</b> waiting line${lines.length === 1 ? "" : "s"} to <b>${esc(p.stock_item)}</b> at <b>${esc(p.count_per_invoice_unit)} ${esc(p.count_unit || "")}</b> per invoice unit — ${money(p.cost_per_count_unit)} per ${esc(p.count_unit || "unit")}.
+      <ul style="margin:8px 0 0 18px">${lines.map(x => `<li>${esc(dday(x.invoice_date))}: ${esc(x.description)} — ${x.qty == null ? "price only" : esc(x.qty) + " × " + money(x.unit_price)}</li>`).join("")}</ul>
+      ${p.map_already_exists ? `<p class="muted">A mapping with these words already exists; it will be updated.</p>` : ""}</div>
+      ${(p.warnings || []).map(w => `<div class="note err">${esc(w)}</div>`).join("")}
+      ${(p.overlapping_mappings || []).length ? `<div class="muted">Similar mappings: ${p.overlapping_mappings.map(o => esc(o.match_text) + " → " + esc(o.stock_item)).join("; ")}</div>` : ""}
+      <div class="row"><button class="primary" id="cb${id}" onclick="cafeBook(${id})">Book it</button></div><div id="cbm${id}"></div>`;
+  });
+}
+function cafeBook(id) {
+  return once("cafeb" + id, async () => {
+    const b = cafeBody(id), m = document.getElementById("cbm" + id), btn = document.getElementById("cb" + id);
+    if (CAFE.prev[id] !== JSON.stringify(b)) { m.innerHTML = `<div class="note err">You changed something after checking. Tap Check again.</div>`; return; }
+    CAFE.ops[id] ||= newOp();
+    if (btn) btn.disabled = true;
+    m.innerHTML = `<div class="spinner"></div>`;
+    const r = await api(`/owner/cafe-lines/${id}/map`, { method: "POST", body: JSON.stringify({ ...b, op_id: CAFE.ops[id] }) }, API_OWNER_CAFE);
+    if (r.ok && r.body.ok) {
+      for (const c of CAFE.cards) for (const l of c.lines) if (l.id === id) { l.status = "mapped"; l.done = r.body; }
+      c_refreshOpen(); cafeRedraw(id); return;
+    }
+    if (btn) btn.disabled = false;
+    if (!(r.body && r.body.code === "uncertain")) delete CAFE.ops[id];  // a definite refusal: a new attempt gets a new op
+    m.innerHTML = `<div class="note err">${esc((r.body && r.body.error) || "Couldn't book it.")}</div>`;
+  });
+}
+function cafeNotStock(id) {
+  return once("cafex" + id, async () => {
+    const reason = ((document.getElementById("cx" + id) || {}).value || "").trim(), m = document.getElementById("cxm" + id);
+    if (!reason) { m.innerHTML = `<div class="note err">Say why it isn't stock, e.g. freight.</div>`; return; }
+    CAFE.ops["x" + id] ||= newOp();
+    m.innerHTML = `<div class="spinner"></div>`;
+    const r = await api(`/owner/cafe-lines/${id}/not-stock`, { method: "POST", body: JSON.stringify({ op_id: CAFE.ops["x" + id], reason, ignore_future: !!(document.getElementById("ci" + id) || {}).checked }) }, API_OWNER_CAFE);
+    if (r.ok && r.body.ok) { const l = cafeFind(id); l.status = "not_stock"; l.done = r.body; c_refreshOpen(); cafeRedraw(id); return; }
+    if (!(r.body && r.body.code === "uncertain")) delete CAFE.ops["x" + id];
+    m.innerHTML = `<div class="note err">${esc((r.body && r.body.error) || "Couldn't save.")}</div>`;
+  });
+}
+// A booking can also clear other waiting lines with the same words, possibly on other invoices: reload the list quietly.
+async function c_refreshOpen() {
+  const v = VIEW, r = await api("/owner/cafe-lines", {}, API_OWNER_CAFE);
+  if (v !== VIEW || !r.ok || !Array.isArray(r.body.cards)) return;
+  const keep = CAFE.cards; CAFE.cards = r.body.cards;
+  for (const c of keep) for (const l of c.lines) { const n = cafeFind(l.id); if (n && l.suggestions && !n.suggestions) n.suggestions = l.suggestions; }
+  for (const c of keep) for (const l of c.lines) {
+    const n = cafeFind(l.id);
+    if (l.status !== "open") { if (n && n.status === "open") Object.assign(n, { status: l.status, done: l.done }); continue; }
+    // gone from the list = booked by a mapping made on another line with the same words
+    const el = document.getElementById("cl" + l.id);
+    if (!n && el) el.innerHTML = `<b>${esc(l.description)}</b><div class="note ok">Booked along with the matching line above.</div>`;
+  }
 }
 
 // ---------- shelf prices: retail produce list (read-only; copy of Square refreshed every ~10 min)

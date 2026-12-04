@@ -9,4 +9,6 @@ Staff page for the shop iPad. The page holds no keys or data; the iPad is set up
 
 - **Supplier ordering v1** (live 30 Nov 2026, suggest-only): a **Running low** button for staff (scan or type, tap, tap your name); Josh's **Orders due today** board (cut-off countdowns, suggestions plus staff requests, copy a plain-text order) and **Supplier calendar** editor. Nothing is ordered, emailed or changed in Square. See `docs/handover-2026-11-30-ordering-v1.md`.
 
+- **Café lines** (4 Dec 2026, Josh only): café invoice lines waiting for a match, booked from Josh's phone (`owner-cafe-lines` function). See `docs/handover-2026-12-04-cafe-lines.md`.
+
 Tests: `node --experimental-strip-types --test test/*.test.mjs` (Node 22+; the auth test imports the Edge `auth.ts` directly)
