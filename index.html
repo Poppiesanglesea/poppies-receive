@@ -125,6 +125,28 @@ main{padding-bottom:110px}
 .nthumb{float:right;width:84px;height:84px;object-fit:cover;border-radius:var(--r-sm);border:1px solid var(--line);margin:0 0 6px 12px;cursor:pointer}
 .ndone summary{font-weight:600;padding:8px 0 12px;cursor:pointer;color:var(--quiet)}
 .days button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+/* Garden lookup (5 Dec 2026) */
+.ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.gcard{display:flex;flex-direction:column;gap:4px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:10px;min-height:44px;color:var(--ink);font-size:15px}
+.gcard b{font-size:16px;line-height:1.3}
+.gthumb,.gcard .gnoimg{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:var(--r-sm);background:var(--line-2)}
+.gnoimg{background:var(--line-2);border-radius:var(--r-sm);min-height:80px}
+.gprice{font-weight:600}
+.gband{margin:12px 0 0}
+.gsup{margin-top:10px;font-size:15px}.gsup summary{cursor:pointer;color:var(--quiet);padding:6px 0;min-height:32px}
+.gbig img,.gbig .gnoimg{width:100%;max-height:520px;object-fit:contain;border-radius:var(--r);background:#fff;border:1px solid var(--line)}
+.gchips{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.gchip{display:flex;flex-direction:column;align-items:center;gap:4px;width:116px;padding:6px;border:2px solid var(--line);border-radius:var(--r-sm);background:#fff;font-size:13px;color:var(--ink);min-height:44px}
+.gchip.on{border-color:var(--brand);background:var(--brand-soft);font-weight:600}
+.gchip img,.gchip .gnoimg{width:100px;height:100px;object-fit:cover;border-radius:8px;min-height:0}
+.gshop{display:flex;gap:10px;flex-wrap:wrap}.gshop>div{display:flex;flex-direction:column;gap:4px;width:140px}.gshop img{width:140px;height:140px;object-fit:cover;border-radius:var(--r-sm)}
+.gsizes td{vertical-align:middle;padding:10px 6px}
+.gsku{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:600;letter-spacing:.02em}
+.gskucard{text-align:center;padding:24px 0}
+.gskubig{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:clamp(48px,11vw,96px);font-weight:700;letter-spacing:.04em;margin:8px 0 16px;word-break:break-all}
+.gbar svg{max-width:100%;height:auto}
+.gskuprice{font-size:32px;font-weight:700;margin:8px 0 20px}
+.gun.done{opacity:.6}.gunrow{display:flex;gap:14px}.gunrow img,.gunrow .gnoimg{width:120px;height:120px;object-fit:cover;border-radius:var(--r-sm);flex:none}
 </style>
 </head>
 <body>
@@ -272,7 +294,7 @@ function findChips() {
 }
 function findPick(id) { try { localStorage.setItem("pd_find", id); } catch (e) {} TAB = "find"; homeScreen(); }
 function findTab() {
-  if (findChip() === "garden") return $(`${findChips()}<h2>Garden</h2><p class="q">Coming soon.</p>`);
+  if (findChip() === "garden") return gardenScreen();
   return pricesScreen();
 }
 // Josh: the four Josh-only buttons. Filled only when the server confirms the owner key, as the old Home row was.
@@ -286,8 +308,8 @@ async function joshTab() {
   if (DLV.owner !== true) { TAB = "today"; return homeScreen(); }
   const josh = DLV.cards.reduce((n, c) => n + openJobs(c, ["hold", "noprice", "boxsize"]).length, 0);
   document.getElementById("own-josh").innerHTML = `<button class="big" onclick="joshScreen()">price decisions${josh ? ` (${josh})` : ""}</button>`;
-  document.getElementById("own-needs").innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="big" onclick="dueScreen()">orders due today</button><button class="big" onclick="claimsScreen()">supplier claims</button><button class="big" onclick="notesHistory()">shift notes history</button>`;
-  cafeCount(v);
+  document.getElementById("own-needs").innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="big" onclick="dueScreen()">orders due today</button><button class="big" onclick="claimsScreen()">supplier claims</button><button class="big" onclick="notesHistory()">shift notes history</button><button class="big" id="g-review-btn" onclick="gardenReview()">garden: can't find it</button>`;
+  cafeCount(v); gReviewCount(v);
 }
 
 // ---------- Josh only: café waiting lines (v27, 4 Dec 2026). Never shown on the staff iPad: the routes need the owner key.
@@ -2404,6 +2426,287 @@ function claimAct(id, action) {
 const CLAIM_PENDING = {};
 function CLAIM_BY(id, n) { const f = CLAIM_PENDING[id]; if (f) f(n); }
 
+
+// ---------- Garden lookup (5 Dec 2026, Part 2): pots and ornaments for when the weather takes a price tag off.
+// Read-only copy of Square (prices as at the last sync) with cm sizes and photos. GET /garden/catalogue; shop photos
+// and "Can't find it" reports are the only writes, each with an op_id so a re-send never saves twice.
+let GD = { cat: null, at: null, offline: false, group: "Pots", q: "", band: "any", sup: "", supOpen: false, who: null, unOp: null, unPhoto: null, unClosest: null, shopOp: null };
+const G_BANDS = [{ id: "any", label: "Any" }, { id: "u16", label: "under 16", lo: 0, hi: 16 }, { id: "16", label: "16–20", lo: 16, hi: 21 },
+  { id: "21", label: "21–25", lo: 21, hi: 26 }, { id: "26", label: "26–35", lo: 26, hi: 36 }, { id: "36", label: "36+ cm", lo: 36, hi: 1e9 }];
+const G_SIZE = { XL: "XL", L: "Large", M: "Medium", S: "Small" };
+const gNum = (n) => String(Math.round(Number(n) * 10) / 10);
+// "Atlantic Moss (green)": the supplier's colour name with the plain words in brackets (none when they're the same)
+function gColourLabel(c) {
+  if (!c || !c.name) return "One colour";
+  // on screen: the first two guessed words (search still uses them all); "gray" is only there for searching
+  const w = String(c.words || "").trim().split(/\s+/).filter(x => x && x.toLowerCase() !== "gray").slice(0, 2).join(" ");
+  return w && w.toLowerCase() !== c.name.toLowerCase() ? `${c.name} (${w})` : c.name;
+}
+function gPriceRange(p) { return !p.price ? "" : p.price[0] === p.price[1] ? money(p.price[0]) : `${money(p.price[0])}–${money(p.price[1])}`; }
+function gCmRange(p) { return !p.cm ? "" : p.cm[0] === p.cm[1] ? `${gNum(p.cm[0])} cm` : `${gNum(p.cm[0])}–${gNum(p.cm[1])} cm`; }
+// Search: every typed word must appear somewhere in the product: names, supplier, colour names, colour words, SKUs
+// (with or without dashes) and size words.
+function gText(p) {
+  if (p._t) return p._t;
+  const parts = [p.name, p.supplier];
+  for (const c of p.colours || []) parts.push(c.name, c.words);
+  for (const v of p.variations || []) parts.push(v.sku, String(v.sku || "").replace(/-/g, ""), G_SIZE[v.size], v.size);
+  return (p._t = parts.filter(Boolean).join(" ").toLowerCase());
+}
+function gInBand(p, band) {
+  const b = G_BANDS.find(x => x.id === band);
+  if (!b || b.id === "any") return true;
+  const vs = p.variations || [];
+  return vs.some(v => v.diameter_cm == null) || vs.some(v => v.diameter_cm >= b.lo && v.diameter_cm < b.hi);
+}
+function gFilter(cat, st) {
+  const words = String(st.q || "").toLowerCase().split(/\s+/).filter(Boolean);
+  return ((cat && cat.products) || []).filter(p => p.group === st.group && (!st.sup || p.supplier === st.sup)
+    && (st.group !== "Pots" || gInBand(p, st.band)) && words.every(w => gText(p).includes(w)))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+// Photos: shown from a signed link and kept in the iPad's cache by photo id, so they still show on weak signal.
+function gImg(photo, cls = "", alt = "") {
+  if (!photo || (!photo.url && !photo.id)) return `<div class="gnoimg ${cls}" aria-hidden="true"></div>`;
+  return `<img class="${cls}" alt="${esc(alt)}" data-gk="${esc(photo.id || "")}" data-src="${esc(photo.url || "")}" loading="lazy">`;
+}
+async function gImgs() {
+  const v = VIEW, imgs = document.querySelectorAll ? [...document.querySelectorAll("img[data-src]")] : [];
+  let cache = null;
+  try { cache = typeof caches !== "undefined" ? await caches.open("garden-photos-v1") : null; } catch (e) { cache = null; }
+  for (const img of imgs) {
+    if (v !== VIEW) return;
+    const key = img.dataset.gk ? `/garden-photo/${img.dataset.gk}` : null, url = img.dataset.src;
+    try {
+      const hit = cache && key ? await cache.match(key) : null;
+      if (hit) { img.src = URL.createObjectURL(await hit.blob()); continue; }
+    } catch (e) {}
+    if (!url) continue;
+    img.src = url;
+    if (cache && key) fetch(url).then(r => r.ok ? cache.put(key, r) : null).catch(() => null);
+  }
+}
+async function gLoad() {
+  const r = await api("/garden/catalogue");
+  if (r.ok && r.body && Array.isArray(r.body.products)) {
+    GD.cat = r.body; GD.at = Date.now(); GD.offline = false;
+    try { localStorage.setItem("pd_garden", JSON.stringify({ at: GD.at, cat: r.body })); } catch (e) {}
+    return true;
+  }
+  if (!GD.cat) { try { const s = JSON.parse(localStorage.getItem("pd_garden") || "null"); if (s && s.cat) { GD.cat = s.cat; GD.at = s.at; } } catch (e) {} }
+  GD.offline = !!GD.cat;
+  return !!GD.cat;
+}
+async function gardenScreen() {
+  $(`${findChips()}<h2>Garden</h2><div class="spinner"></div>`);
+  RETRY = gardenScreen;
+  const v = VIEW;
+  if (!GD.cat || !GD.at || Date.now() - GD.at > 5 * 60000) await gLoad();
+  if (v !== VIEW) return;
+  if (!GD.cat) return $(`${findChips()}<h2>Garden</h2><div class="note err">Couldn't load the Garden list. Check the wifi and try again. <button class="secondary small" onclick="gardenScreen()">Try again</button></div>`);
+  if (GD.cat && typeof GD.cat.owner === "boolean") ownerSeen(GD.cat.owner);
+  const sups = [...new Set((GD.cat.products || []).map(p => p.supplier).filter(Boolean))].sort();
+  $(`${findChips()}<h2>Garden</h2>
+  ${GD.offline ? `<div class="note">Weak signal — showing the list saved ${esc(gWhen(GD.at))}. Prices may be out of date.</div>` : ""}
+  <div class="row seg" id="g-group">${["Pots", "Ornaments"].map(g => `<button id="gg-${g}" class="${GD.group === g ? "primary" : "secondary"} small" onclick="gGroup('${g}')">${g}</button>`).join("")}</div>
+  <input id="gq" type="search" placeholder="Type a colour, name or SKU, e.g. green fluted" autocomplete="off" value="${esc(GD.q)}" oninput="GD.q=this.value;clearTimeout(priceT);priceT=setTimeout(gGrid,150)">
+  <div id="g-band"></div>
+  <details id="g-sup" class="gsup"${GD.supOpen || GD.sup ? " open" : ""} ontoggle="GD.supOpen=this.open"><summary>Supplier: ${esc(GD.sup || "All")}</summary>
+    <div class="row" style="margin-top:6px">${["", ...sups].map(s => `<button class="${GD.sup === s ? "primary" : "secondary"} small" onclick="gSup(${ja(s)})">${esc(s || "All")}</button>`).join("")}</div></details>
+  <div id="gres" style="margin-top:14px"></div>
+  <div class="row"><button class="secondary" onclick="gardenUnmatched(null)">Can't find it</button></div>`);
+  gGrid();
+}
+function gWhen(t) { return t ? new Date(t).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", hour: "numeric", minute: "2-digit", day: "numeric", month: "short" }) : "earlier"; }
+function gGroup(g) { GD.group = g; GD.band = "any"; gardenScreen(); }
+function gSup(s) { GD.sup = s; GD.supOpen = false; gardenScreen(); }
+function gBand(b) { GD.band = b; gGrid(); }
+function gGrid() {
+  const band = document.getElementById("g-band");
+  if (band) band.innerHTML = GD.group === "Pots" ? `<div class="gband"><span class="muted">Measure across the top</span>
+    <div class="row seg" style="margin-top:4px">${G_BANDS.map(b => `<button id="gb-${b.id}" class="${GD.band === b.id ? "primary" : "secondary"} small" onclick="gBand('${b.id}')">${esc(b.label)}</button>`).join("")}</div></div>` : "";
+  const el = document.getElementById("gres"); if (!el) return;
+  const rows = gFilter(GD.cat, GD);
+  el.innerHTML = rows.length ? `<div class="ggrid">${rows.map(p => {
+    const n = (p.colours || []).filter(c => c.name).length;
+    return `<button class="gcard" onclick="gardenItem(${ja(p.item_id)})">${gImg(p.photo, "gthumb", p.name)}
+      <b>${esc(p.name)}</b><span class="muted">${n > 1 ? `${n} colours · ` : ""}${p.cm ? esc(gCmRange(p)) : ""}${p.size_not_listed && GD.group === "Pots" ? `${p.cm ? " · " : ""}<span class="pill warn">size not listed</span>` : ""}</span>
+      <span class="gprice">${esc(gPriceRange(p))}</span></button>`; }).join("")}</div><p class="muted">${rows.length} ${rows.length === 1 ? "product" : "products"}</p>`
+    : `<p class="muted">Nothing matches. Try fewer words, another size, or tap Can't find it.</p>`;
+  gImgs();
+}
+const gProduct = (id) => ((GD.cat && GD.cat.products) || []).find(p => p.item_id === id);
+function gardenItem(id, colour) {
+  const p = gProduct(id); if (!p) return gardenScreen();
+  const cols = p.colours || [];
+  // open on the colour the search was about, if any
+  if (colour === undefined) {
+    const words = String(GD.q || "").toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = words.length ? cols.find(c => words.some(w => `${c.name || ""} ${c.words || ""}`.toLowerCase().includes(w))) : null;
+    colour = (hit || cols[0] || {}).name ?? null;
+  }
+  const c = cols.find(x => x.name === colour) || cols[0] || { name: null, shop: [] };
+  const big = c.photo || (c.shop || [])[0] || null;
+  const vars = (p.variations || []).filter(v => v.colour === c.name);
+  $(`<div class="row" style="margin-top:0"><button class="secondary small" onclick="gardenScreen()">Back</button></div>
+  <h2>${esc(p.name)}</h2><p class="q">${esc(p.supplier || "")}${p.group ? " · " + esc(p.group) : ""}</p>
+  <div class="gbig">${gImg(big || p.photo, "", p.name)}${big ? "" : `<div class="note" style="margin-top:8px">No photo of this colour yet${p.photo ? " — showing the product photo" : ""}.</div>`}</div>
+  ${cols.length > 1 ? `<div class="gchips">${cols.map(x => `<button class="gchip${x.name === c.name ? " on" : ""}" onclick="gardenItem(${ja(p.item_id)}, ${ja(x.name)})">${gImg(x.photo || (x.shop || [])[0] || p.photo, "", x.name || "")}<span>${esc(gColourLabel(x))}</span></button>`).join("")}</div>` : `<p><b>${esc(gColourLabel(c))}</b></p>`}
+  ${(c.shop || []).length ? `<h3 style="margin-top:16px">Shop photos</h3><div class="gshop">${c.shop.map(s => `<div>${gImg(s, "", "shop photo")}<span class="muted">${esc(s.added_by || "")}</span>${OWNER_OK ? `<button class="secondary small" onclick="gRemove(${Number(s.id)}, ${ja(p.item_id)}, ${ja(c.name)})">Remove</button>` : ""}</div>`).join("")}</div>` : ""}
+  <div class="card" style="margin-top:16px;padding:8px 12px"><table class="gsizes"><thead><tr><th>Size</th><th>cm (Ø × height)</th><th>Price</th><th>SKU</th><th></th></tr></thead><tbody>
+  ${vars.map(v => `<tr><td>${esc(G_SIZE[v.size] || (v.size || "One size"))}</td><td>${v.diameter_cm != null ? `${gNum(v.diameter_cm)} × ${v.height_cm != null ? gNum(v.height_cm) : "?"}` : '<span class="muted">size not listed</span>'}</td>
+    <td><b>${v.price != null ? money(v.price) : "at register"}</b></td><td class="gsku">${esc(v.sku || "no SKU")}</td>
+    <td><button class="primary small" onclick="gThisIs(${ja(p.item_id)}, ${ja(v.variation_id)})"${v.sku ? "" : " disabled"}>This is it</button></td></tr>`).join("")}
+  </tbody></table></div>
+  <div class="row"><button class="secondary" onclick="gShopPhoto(${ja(p.item_id)}, ${ja((vars[0] || {}).variation_id || "")})"${vars.length ? "" : " disabled"}>Add a shop photo</button>
+  <button class="secondary" onclick="gardenUnmatched(${ja((vars[0] || {}).variation_id || "")})">Can't find it</button></div>
+  <div id="g-shop"></div>
+  <p class="muted" style="margin-top:20px">Prices as at last sync${GD.cat && GD.cat.synced_at ? ` (${esc(gWhen(GD.cat.synced_at))})` : ""}. Torn between two? Charge the lower price and log it with Can't find it.</p>`);
+  gImgs();
+}
+// "This is it": full-screen SKU card to key or scan into Square
+function gThisIs(id, vid) {
+  const p = gProduct(id), v = p && (p.variations || []).find(x => x.variation_id === vid); if (!v) return;
+  const c = (p.colours || []).find(x => x.name === v.colour);
+  $(`<div class="gskucard"><p class="muted">Type or scan this SKU in Square</p><div class="gskubig">${esc(v.sku)}</div>
+  <div class="gbar">${code128Svg(v.sku)}</div>
+  <h2 style="margin:16px 0 4px">${esc(p.name)}</h2><p>${esc(v.colour ? gColourLabel(c) : "")}${v.colour && v.size ? " · " : ""}${esc(G_SIZE[v.size] || "")}</p>
+  <p class="gskuprice">${v.price != null ? money(v.price) : "Price at register"}</p>
+  <div class="row" style="justify-content:center"><button class="primary" onclick="gardenItem(${ja(id)}, ${ja(v.colour)})">Done</button></div></div>`);
+  tabsShow(false, false);
+}
+// Code 128 (set B) as SVG, so Square's scanner can read the SKU off the screen.
+const C128 = "212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112".split(" ");
+function code128Svg(text) {
+  const s = String(text || "");
+  if (!s || /[^\x20-\x7e]/.test(s)) return "";
+  const codes = [104, ...[...s].map(ch => ch.charCodeAt(0) - 32)];
+  codes.push(codes.reduce((a, c, i) => a + c * (i || 1), 0) % 103, 106);
+  let x = 10, bars = "";
+  for (const c of codes) [...C128[c]].forEach((w, i) => { const n = Number(w); if (i % 2 === 0) bars += `<rect x="${x}" y="0" width="${n * 2}" height="90"/>`; x += n * 2; });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x + 10} 90" width="${x + 10}" height="90" role="img" aria-label="Barcode ${esc(s)}"><rect width="100%" height="100%" fill="#fff"/><g fill="#000">${bars}</g></svg>`;
+}
+function gNameSelect(id) {
+  const staff = (GD.cat && GD.cat.staff) || [];
+  return `<label>Your name <select id="${id}"><option value="">Choose your name</option>${staff.map(n => `<option ${n === GD.who ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
+}
+// Add a shop photo of the colour on screen: camera, name, save; shown straight away.
+function gShopPhoto(id, vid) {
+  const el = document.getElementById("g-shop"); if (!el || !vid) return;
+  GD.shopOp = null;
+  el.innerHTML = `<div class="card" style="margin-top:12px"><h3>Add a shop photo</h3><p class="muted">Photo of this colour as it sits in the shop. It's saved against this colour and shows straight away.</p>
+    <input type="file" accept="image/*" capture="environment" id="g-shop-file" onchange="GD.shopOp=null">
+    <div style="margin-top:10px">${gNameSelect("g-shop-by")}</div>
+    <div class="row"><button class="primary" id="g-shop-save" onclick="gShopSave(${ja(id)}, ${ja(vid)})">Save photo</button></div><div id="g-shop-msg"></div></div>`;
+}
+async function gShopSave(id, vid) {
+  const f = document.getElementById("g-shop-file"), by = (document.getElementById("g-shop-by") || {}).value, msg = document.getElementById("g-shop-msg");
+  const file = f && f.files && f.files[0];
+  if (!file) { msg.innerHTML = `<div class="note err">Take the photo first.</div>`; return; }
+  if (!by) { msg.innerHTML = `<div class="note err">Pick your name first.</div>`; return; }
+  GD.who = by;
+  return once("g-shop", async () => {
+    const b = document.getElementById("g-shop-save"); if (b) b.disabled = true;
+    msg.innerHTML = `<p class="muted">Saving…</p>`;
+    let data; try { data = await shrink(file); } catch (e) { msg.innerHTML = `<div class="note err">Couldn't read that photo. Take it again.</div>`; if (b) b.disabled = false; return; }
+    GD.shopOp = GD.shopOp || newOp();
+    const v0 = VIEW, r = await api("/garden/photo", { method: "POST", inline: true, body: JSON.stringify({ op_id: GD.shopOp, by, item_id: id, variation_id: vid, image_base64: data }) });
+    if (v0 !== VIEW) return;
+    if (!r.ok) { if (b) b.disabled = false; msg.innerHTML = `<div class="note err">${esc(r.body.error || "Couldn't save the photo.")}${r.status === 503 || r.status === 0 ? " Tap Save photo again — it won't be saved twice." : ""}</div>`; return; }
+    gAddShop(id, vid, r.body.photo || { id: r.body.id, added_by: by });
+    GD.shopOp = null;
+    const p = gProduct(id), v = p && p.variations.find(x => x.variation_id === vid);
+    gardenItem(id, v ? v.colour : undefined);
+  });
+}
+function gAddShop(id, vid, photo) {
+  const p = gProduct(id), v = p && (p.variations || []).find(x => x.variation_id === vid); if (!v) return;
+  const c = (p.colours || []).find(x => x.name === v.colour); if (!c) return;
+  c.shop = [{ ...photo, variation_id: vid }, ...(c.shop || []).filter(s => s.id !== photo.id)];
+  try { localStorage.setItem("pd_garden", JSON.stringify({ at: GD.at, cat: GD.cat })); } catch (e) {}
+}
+function gRemove(mediaId, id, colour) {
+  if (typeof confirm === "function" && !confirm("Remove this shop photo?")) return;
+  return once("g-rm" + mediaId, async () => {
+    const v0 = VIEW, r = await api("/garden/photo", { method: "POST", inline: true, body: JSON.stringify({ remove: mediaId }) });
+    if (v0 !== VIEW) return;
+    if (!r.ok) { const el = document.getElementById("g-shop"); if (el) el.innerHTML = `<div class="note err">${esc(r.body.error || "Couldn't remove it.")} Try again.</div>`; return; }
+    const p = gProduct(id); for (const c of (p && p.colours) || []) c.shop = (c.shop || []).filter(s => s.id !== mediaId);
+    gardenItem(id, colour);
+  });
+}
+// Can't find it: photo (required), note, what was charged, closest item (optional), name. For Josh to check.
+function gClosestOptions(sel) {
+  const out = [];
+  for (const p of ((GD.cat && GD.cat.products) || []).slice().sort((a, b) => a.name.localeCompare(b.name)))
+    for (const v of p.variations || []) out.push(`<option value="${esc(v.variation_id)}"${v.variation_id === sel ? " selected" : ""}>${esc(p.name)}${v.colour ? " — " + esc(v.colour) : ""}${v.size ? " " + esc(G_SIZE[v.size]) : ""}${v.sku ? " (" + esc(v.sku) + ")" : ""}</option>`);
+  return out.join("");
+}
+function gardenUnmatched(closest) {
+  GD.unOp = null; GD.unPhoto = null; GD.unClosest = closest || null;
+  $(`<div class="row" style="margin-top:0"><button class="secondary small" onclick="gardenScreen()">Back</button></div>
+  <h2>Can't find it</h2><p class="q">Photograph it, note what you charged, and Josh will sort it out.</p>
+  <div class="card"><label>Photo (needed)<input type="file" accept="image/*" capture="environment" id="gu-file" onchange="gUnPhoto(this)"></label>
+  <div id="gu-prev" class="thumbs"></div>
+  <label style="display:block;margin-top:12px">Note<textarea id="gu-note" rows="2" maxlength="300" placeholder="e.g. tall blue glazed pot, no tag, by the gate"></textarea></label>
+  <label style="display:block;margin-top:12px">What was charged<input id="gu-charged" inputmode="decimal" placeholder="e.g. 34.90" style="max-width:160px"></label>
+  <label style="display:block;margin-top:12px">Closest item (optional)<select id="gu-closest"><option value="">Not sure</option>${gClosestOptions(GD.unClosest)}</select></label>
+  <div style="margin-top:12px">${gNameSelect("gu-by")}</div>
+  <div class="row"><button class="primary" id="gu-save" onclick="gUnSave()">Save for Josh</button></div><div id="gu-msg"></div></div>`);
+}
+async function gUnPhoto(input) {
+  const file = input.files && input.files[0]; if (!file) return;
+  try { GD.unPhoto = await shrink(file); GD.unOp = null; } catch (e) { GD.unPhoto = null; }
+  const el = document.getElementById("gu-prev"); if (el) el.innerHTML = GD.unPhoto ? `<img src="${GD.unPhoto}" alt="photo">` : `<div class="note err">Couldn't read that photo. Take it again.</div>`;
+}
+function gUnSave() {
+  const msg = document.getElementById("gu-msg"), val = (id) => ((document.getElementById(id) || {}).value || "").trim();
+  const by = val("gu-by"), charged = val("gu-charged").replace(/^\$/, "");
+  if (!GD.unPhoto) { msg.innerHTML = `<div class="note err">Take a photo of it first.</div>`; return; }
+  if (charged && !(Number(charged) >= 0 && Number(charged) < 10000)) { msg.innerHTML = `<div class="note err">What was charged isn't a valid amount.</div>`; return; }
+  if (!by) { msg.innerHTML = `<div class="note err">Pick your name first.</div>`; return; }
+  GD.who = by;
+  return once("g-un", async () => {
+    const b = document.getElementById("gu-save"); if (b) b.disabled = true;
+    msg.innerHTML = `<p class="muted">Saving…</p>`;
+    GD.unOp = GD.unOp || newOp();
+    const v0 = VIEW, r = await api("/garden/unmatched", { method: "POST", inline: true, body: JSON.stringify({ op_id: GD.unOp, by, image_base64: GD.unPhoto,
+      note: val("gu-note"), charged: charged || null, closest_variation_id: val("gu-closest") || null }) });
+    if (v0 !== VIEW) return;
+    if (!r.ok) { if (b) b.disabled = false; msg.innerHTML = `<div class="note err">${esc(r.body.error || "Couldn't save.")}${r.status === 503 || r.status === 0 ? " Tap Save for Josh again — it won't be saved twice." : ""}</div>`; return; }
+    GD.unOp = null; GD.unPhoto = null;
+    $(`<h2>Saved for Josh</h2><div class="note ok">Thanks${by !== "Josh" ? ", " + esc(by) : ""}. Josh will check it.</div><div class="row"><button class="primary" onclick="gardenScreen()">Back to Garden</button></div>`);
+  });
+}
+// Josh: the Can't find it review list, newest first, with a Done tick.
+async function gardenReview(msg = "") {
+  $(`<h2>Can't find it — Garden</h2><div class="spinner"></div>`);
+  RETRY = () => gardenReview(msg);
+  const v = VIEW, r = await api("/garden/unmatched");
+  if (v !== VIEW) return;
+  if (!r.ok || !Array.isArray(r.body.reports)) return $(`<h2>Can't find it — Garden</h2>${loadErr(r, "the list", "gardenReview()")}${backHome}`);
+  const rows = r.body.reports, open = rows.filter(x => !x.done_at).length;
+  $(`<h2>Can't find it — Garden</h2><p class="q">Pots and ornaments staff couldn't match. Newest first; ticked ones stay for 14 days.</p>${msg}
+  ${rows.length ? rows.map(x => `<div class="card gun${x.done_at ? " done" : ""}"><div class="gunrow">${x.photo_url ? `<img src="${esc(x.photo_url)}" alt="photo">` : `<div class="gnoimg"></div>`}
+    <div><b>${esc(x.staff_name || "")}</b> · <span class="muted">${esc(gWhen(x.created_at))}</span>
+    ${x.note ? `<p style="margin:6px 0">${esc(x.note)}</p>` : ""}
+    <p class="muted" style="margin:4px 0">Charged: ${x.charged != null ? money(x.charged) : "not given"}${x.closest_name ? ` · Closest: ${esc(x.closest_name)}` : ""}</p>
+    ${x.done_at ? `<span class="pill">Done${x.done_by ? " · " + esc(x.done_by) : ""}</span>` : `<button class="primary small" onclick="gReviewDone(${Number(x.id)})">Done</button>`}</div></div></div>`).join("")
+    : `<p>Nothing to check.</p>`}${backHome}`);
+  const b = document.getElementById("g-review-btn"); if (b) b.textContent = open ? `can't find it (${open})` : "can't find it";
+}
+function gReviewDone(id) {
+  return once("g-done" + id, async () => {
+    const r = await api(`/garden/unmatched/${id}/done`, { method: "POST", inline: true, body: "{}" });
+    gardenReview(r.ok ? "" : `<div class="note err">${esc(r.body.error || "Couldn't tick it off.")} Try again.</div>`);
+  });
+}
+async function gReviewCount(v) {
+  const r = await api("/garden/unmatched");
+  if (v !== VIEW || !r.ok || !Array.isArray(r.body.reports)) return;
+  const n = r.body.reports.filter(x => !x.done_at).length, b = document.getElementById("g-review-btn");
+  if (b) b.textContent = n ? `garden: can't find it (${n})` : "garden: can't find it";
+}
 </script>
 </body>
 </html>

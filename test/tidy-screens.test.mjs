@@ -168,13 +168,15 @@ test('tabs: Find shows Shelf prices under a Produce / Garden chip row (Gift Stor
   await a.run('findPick("garden")'); await tick();
   h = a.app();
   assert.match(h, /id="fc-garden" class="primary small"/);
-  assert.match(h, /<h2>Garden<\/h2><p class="q">Coming soon\.<\/p>/);
+  assert.match(h, /<h2>Garden<\/h2>/);
   assert.equal(a.ls.pd_find, 'garden');
-  assert.equal(a.calls.filter(c => c.path === '/prices/all').length, 1, 'Garden reads nothing');
+  assert.equal(a.calls.filter(c => c.path === '/prices/all').length, 1, 'Garden does not read the produce list');
+  assert.equal(a.calls.filter(c => c.path === '/garden/catalogue').length, 1, 'Garden reads its own catalogue (Part 2, test/garden-ui.test.mjs)');
   // same device later: Find opens on the chip used last
   const b = tabsPage({ store: { pd_find: 'garden' } }); await tick();
   await b.run('goTab("find")'); await tick();
-  assert.match(b.app(), /Coming soon/);
+  assert.match(b.app(), /<h2>Garden<\/h2>/);
+  assert.ok(b.calls.some(c => c.path === '/garden/catalogue'));
   // an unknown or hidden chip falls back to Produce
   const c = tabsPage({ store: { pd_find: 'gift' } }); await tick();
   await c.run('goTab("find")'); await tick();
