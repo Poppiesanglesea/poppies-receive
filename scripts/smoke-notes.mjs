@@ -68,6 +68,8 @@ async function open(owner) {
     if (url.host === 'signed.example') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SVG });
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     const answer = (r) => route.fulfill({ status: r[0], contentType: 'application/json', body: JSON.stringify(r[1]) });
+    // slow first Today load (5 Dec race): hold /notes and /deliveries so Add a note opens before any staff names arrive
+    if (st.holdMs && url.pathname.includes('/functions/v1/delivery-app') && req.method() === 'GET' && /\/(notes|deliveries)$/.test(url.pathname)) await new Promise(r => setTimeout(r, st.holdMs));
     if (url.pathname.includes('/functions/v1/delivery-app')) return answer(deliveryApp(req.method(), url.pathname.replace(/^.*\/delivery-app/, '') + url.search, body, !!req.headers()['x-owner-key']));
     if (url.pathname.includes('/functions/v1/owner-cafe-lines')) return answer([200, { cards: [] }]);
     if (/supabase\.(co|in)$/.test(url.hostname)) { st.offPage.production.push(req.method() + ' ' + url.host + url.pathname); return route.abort(); }
@@ -181,6 +183,22 @@ await step('staff Pin: a heads-up can be pinned', async () => {
   expect(st.posts.at(-1).path === '/notes/5/pin' && st.posts.at(-1).body.pinned === true, JSON.stringify(st.posts.at(-1)));
 });
 
+await step('race (5 Dec): Add a note before Today loads shows Loading names, then the names; what was typed is kept', async () => {
+  st.holdMs = 2500;
+  const q = await open(false);
+  await q.getByRole('button', { name: 'Add a note' }).tap();
+  await q.getByRole('button', { name: 'Heads-up', exact: true }).tap();
+  await q.fill('#nf-body', 'Side gate sticks, lift it');
+  await q.getByText('Loading names…').waitFor();
+  await shot(q, 'staff-9-names-loading');
+  await q.getByRole('button', { name: 'Fern', exact: true }).waitFor({ timeout: 8000 });
+  expect(await q.inputValue('#nf-body') === 'Side gate sticks, lift it', 'typed text lost');
+  st.holdMs = 0;
+  await q.getByRole('button', { name: 'Fern', exact: true }).tap();
+  await q.getByText('Note added. Everyone sees it on Today.').waitFor();
+  expect(st.posts.at(-1).body.body === 'Side gate sticks, lift it' && st.posts.at(-1).body.by === 'Fern', JSON.stringify(st.posts.at(-1).body));
+  await q.close();
+});
 const o = await open(true);
 await step('owner Today: same notes; Josh can save as Josh', async () => {
   await o.getByText('Notes for next shift').waitFor();

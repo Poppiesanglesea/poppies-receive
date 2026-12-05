@@ -2076,12 +2076,26 @@ function noteCard(n, done) {
     <div class="nbody">${esc(n.body)}</div>${extra ? `<div class="muted">${extra}</div>` : ""}
     <div class="muted">${esc(n.created_by)}, ${esc(noteWhen(n.created_at))}${done && n.done_by ? ` — done by ${esc(n.done_by)}, ${esc(noteWhen(n.done_at))}` : ""}${n.has_photo && !n.photo_url ? " · photo not loaded" : ""}</div>${btns}</div>`;
 }
+// One /notes read at a time: Today's load and the add form's name list share it.
+var NOTES_P;   // no initialiser: the start-up homeScreen() above this line may already have set it
+function fetchNotes(opts) {
+  if (!NOTES_P) NOTES_P = api("/notes", opts).finally(() => { NOTES_P = null; });
+  return NOTES_P;
+}
+function notesKeepReply(r) {
+  if (!r.ok || !r.body || !Array.isArray(r.body.open)) return false;
+  NOTES = { open: r.body.open, done_today: r.body.done_today || [], staff: r.body.staff || [], owner: r.body.owner === true, today: r.body.today };
+  return true;
+}
 async function loadNotes() {
-  const v = VIEW, r = await api("/notes");
+  const v = VIEW, r = await fetchNotes();
+  // Keep a good reply even if the screen changed meanwhile (5 Dec fix: Add a note tapped before /notes answered
+  // showed no names); an open add form waiting for names is redrawn with them.
+  const ok = notesKeepReply(r);
+  if (ok && v !== VIEW) return noteFormNamesArrived();
   const box = document.getElementById("notes");
   if (v !== VIEW || !box) return;
-  if (!r.ok || !Array.isArray(r.body.open)) { box.innerHTML = loadErr(r, "the notes", "loadNotes()"); return; }
-  NOTES = { open: r.body.open, done_today: r.body.done_today || [], staff: r.body.staff || [], owner: r.body.owner === true, today: r.body.today };
+  if (!ok) { box.innerHTML = loadErr(r, "the notes", "loadNotes()"); return; }
   drawNotes();
 }
 function drawNotes() {
@@ -2160,11 +2174,32 @@ function drawNoteForm(msg = "") {
       <label style="display:block;margin-top:12px;max-width:240px">Quantity (optional)<input id="nf-qty" inputmode="decimal" maxlength="8" value="${esc(f.qty)}" placeholder="e.g. 2"></label></div>` : ""}
     <div class="row">${f.photo ? `<img src="${f.photo}" alt="Photo" class="nthumb" style="float:none"><button class="secondary small" onclick="notePhotoSet(null)">Remove photo</button>`
       : `<label class="secondary" style="display:inline-flex;align-items:center">Add photo (optional)<input type="file" accept="image/*" capture="environment" class="hidden" onchange="notePhotoSet(this.files)"></label>`}</div>
-    <h3 style="margin-top:22px">Tap your name to save</h3><div class="grid">${noteNames().map((n, k) => `<button class="big" onclick="noteSave(${k})">${esc(n)}</button>`).join("")}</div>
+    <h3 style="margin-top:22px">Tap your name to save</h3>${noteNames().length ? `<div class="grid">${noteNames().map((n, k) => `<button class="big" onclick="noteSave(${k})">${esc(n)}</button>`).join("")}</div>`
+      : f.namesErr ? `<div class="note err" id="nf-names">Couldn't load the staff names. What you've typed is kept. <button class="secondary small" onclick="noteNamesLoad()">Try again</button></div>`
+      : `<p class="muted" id="nf-names">Loading names…</p>`}
     <p class="muted" style="margin-top:12px">${NOTE_PRIVACY}</p>
     <p id="nf-msg" role="status">${msg}</p><div class="row"><button class="secondary" onclick="homeScreen()">Cancel</button></div>`);
   SCREEN = "note-form";
   if (!f.item && !f.itemText && f.results) drawNoteResults();
+  if (!noteNames().length && !f.namesErr) noteNamesLoad();
+}
+// The add form can open before Today's /notes reply (or after it failed): fetch the names, then redraw the form with
+// everything typed kept. A failure shows Try again in place of the names, never an empty list.
+async function noteNamesLoad() {
+  const f = NOTEF; if (!f || f.namesBusy) return;
+  f.namesBusy = true;
+  if (f.namesErr) { f.namesErr = false; noteFormRedraw(); }
+  let r; try { r = await fetchNotes({ inline: true }); } finally { f.namesBusy = false; }
+  const ok = notesKeepReply(r);
+  if (NOTEF !== f || SCREEN !== "note-form") return;
+  if (!ok || !noteNames().length) f.namesErr = true;
+  noteFormRedraw();
+}
+function noteFormNamesArrived() { if (NOTEF && SCREEN === "note-form") noteFormRedraw(); }
+function noteFormRedraw() {   // redraw the add form, keeping typed text and any message
+  noteKeep();
+  const m = document.getElementById("nf-msg");
+  drawNoteForm(m ? m.innerHTML : "");
 }
 function noteKind(k) { noteKeep(); NOTEF.kind = k; drawNoteForm(); }
 function noteDept(d) { noteKeep(); NOTEF.dept = NOTEF.dept === d ? null : d; drawNoteForm(); }
