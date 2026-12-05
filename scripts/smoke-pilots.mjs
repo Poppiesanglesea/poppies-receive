@@ -79,10 +79,10 @@ async function open(owner) {
 }
 
 const p = await open(false);
-await step('home shows the This shift tile beside Running low and Shelf prices', async () => {
-  await p.getByRole('button', { name: /This shift/ }).waitFor();
-  const boxes = await Promise.all(['Running low', 'Shelf prices', 'This shift'].map(n => p.getByRole('button', { name: new RegExp(n) }).first().boundingBox()));
-  expect(boxes.every(b => b && b.width > 150 && b.y === boxes[0].y), 'tiles not in one row: ' + JSON.stringify(boxes));
+await step('Today shows the This shift tile; Running low and Shelf prices are the Stock and Find tabs (5 Dec tab bar)', async () => {
+  const b = await p.getByRole('button', { name: /This shift/ }).boundingBox();
+  expect(b && b.width > 150 && b.height >= 44, 'tile ' + JSON.stringify(b));
+  for (const t of ['Stock', 'Find']) await p.getByRole('button', { name: t, exact: true }).waitFor();
 });
 await step('This shift: to do, on order and done today, with no fields to type in', async () => {
   await p.getByRole('button', { name: /This shift/ }).tap();
@@ -98,7 +98,7 @@ await step('Open on a count goes to that delivery', async () => {
   await p.getByText(/Synthetic Produce/).first().waitFor();
 });
 await step('claim: Short/damaged on an invoice line; lost reply keeps answers; retry sends the same op_id', async () => {
-  await p.getByRole('button', { name: 'Home' }).tap();
+  await p.getByRole('button', { name: 'Deliveries', exact: true }).tap();
   await p.locator('#recent').getByText(/Synthetic Produce/).first().tap();
   await p.getByRole('button', { name: 'Short/damaged' }).first().tap();
   await p.getByText(/Apples Pink Lady 12kg — invoiced/).waitFor();
@@ -128,6 +128,7 @@ await step('claim: staff note asks for a name; no status buttons for staff', asy
 
 const o = await open(true);
 await step('owner: claim value shown to Josh only; close needs evidence then closes', async () => {
+  await o.getByRole('button', { name: 'Josh', exact: true }).tap();
   await o.getByRole('button', { name: /supplier claims/ }).tap();
   await o.getByText(/\$12\.50 ex GST/).waitFor();
   await o.getByRole('button', { name: /Close/ }).tap();
@@ -140,7 +141,7 @@ await step('owner: claim value shown to Josh only; close needs evidence then clo
   expect(st.posts.at(-1).action === 'closed' && st.posts.at(-1).note === 'Credit note SYN-CN1' && st.posts.at(-1).by === 'Josh', JSON.stringify(st.posts.at(-1)));
 });
 await step('owner: no Dench bread order button (removed)', async () => {
-  await o.getByRole('button', { name: 'Home' }).tap();
+  await o.getByRole('button', { name: 'Josh', exact: true }).tap();
   await o.getByRole('button', { name: /supplier claims/i }).waitFor();
   expect(await o.getByRole('button', { name: /bread/i }).count() === 0, 'bread button still shown');
 });

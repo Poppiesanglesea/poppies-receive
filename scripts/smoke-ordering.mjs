@@ -83,12 +83,13 @@ await ctx.route('**/*', async (route) => {
 await page.goto('file://' + page_ + '#key=' + 'd'.repeat(48) + '&owner=' + 'e'.repeat(48));
 const text = () => page.locator('#app').innerText();
 
-await step('home shows Running low and the owner ordering buttons', async () => {
-  await page.getByRole('button', { name: 'Running low' }).waitFor();
+await step('Stock tab and the owner ordering buttons on the Josh tab (5 Dec tab bar)', async () => {
+  await page.getByRole('button', { name: 'Stock', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Josh', exact: true }).tap();
   await page.getByRole('button', { name: /orders due today/ }).waitFor();
 });
 await step('Running low: type, tap the product, tap a name -> saved (2 taps after search)', async () => {
-  await page.getByRole('button', { name: 'Running low' }).tap();
+  await page.getByRole('button', { name: 'Stock', exact: true }).tap();
   await page.fill('#lowq', 'oat');
   await page.getByRole('button', { name: /Oat milk 1L/ }).tap();
   await page.fill('#low-qty', '2 left');

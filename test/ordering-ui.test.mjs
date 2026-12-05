@@ -34,19 +34,22 @@ function page(routes, { owner = false } = {}) {
 }
 const flush = () => new Promise(r => setImmediate(r));
 
-test('home shows a big Running low button; owner sees the ordering buttons, staff do not', async () => {
-  const routes = async (p) => p === '/recent' ? [200, { owner: true, items: [] }] : [200, { cards: [], recent: [], months: [], staff: [] }];
+test('Stock tab opens Running low; owner sees the ordering buttons on the Josh tab, staff do not', async () => {
+  const routes = async (p) => p === '/recent' ? [200, { owner: true, items: [] }] : p === '/deliveries' ? [200, { owner: true, cards: [], staff: [] }] : [200, { cards: [], recent: [], months: [], staff: [], requests: [] }];
   const josh = page(routes, { owner: true });
-  await josh.run('homeScreen()'); await flush();
-  assert.match(josh.app(), /onclick="lowScreen\(\)">Running low/);
+  await josh.run('goTab("stock")'); await flush();
+  assert.match(josh.app(), /<h2>Running low<\/h2>/);
+  await josh.run('goTab("josh")'); await flush();
   assert.match(josh.el('own-needs').innerHTML, /orders due today/);
   // 4 Dec tidy-up: the supplier calendar moved inside Orders due today (its button is at the bottom of that board)
   assert.doesNotMatch(josh.el('own-needs').innerHTML, /supplier calendar/);
   assert.match(script, /onclick="calScreen\(\)">Supplier calendar<\/button><button class="secondary" onclick="homeScreen\(\)">Back/);
-  const staff = page(async (p) => p === '/recent' ? [200, { owner: false, items: [] }] : [200, { cards: [], recent: [], months: [], staff: [] }]);
-  await staff.run('homeScreen()'); await flush();
+  const staff = page(async (p) => p === '/recent' ? [200, { owner: false, items: [] }] : [200, { owner: false, cards: [], recent: [], months: [], staff: [], requests: [] }]);
+  await staff.run('goTab("stock")'); await flush();
   assert.match(staff.app(), /Running low/);
+  await staff.run('goTab("josh")'); await flush();
   assert.doesNotMatch(staff.el('own-needs').innerHTML, /orders due/);
+  assert.equal(staff.run('TAB'), 'today', 'a device without the owner key is sent back to Today');
 });
 
 test('Running low: search, tap the product, tap your name -> one POST with item, name and an op_id', async () => {

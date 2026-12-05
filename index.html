@@ -97,21 +97,29 @@ td.miss{background:var(--warn-soft)}
 .seg{display:inline-flex;gap:0;padding:4px;border-radius:12px;background:var(--line-2);margin:0 0 12px!important}
 .seg button{border:0!important;background:transparent;color:var(--quiet);min-height:36px;border-radius:9px;font-weight:500}
 .seg button.primary{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
-#own{display:flex;flex-wrap:wrap;gap:10px;margin-top:32px;padding-top:16px;border-top:1px dashed #d6d3d1}
-#own:not(:has(button)){display:none}
-#own::before{content:"Josh only";width:100%;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--quiet)}
+/* Josh tab: the four Josh-only buttons (owner key only) */
+#own{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 #own>div,#own .row{display:contents}
+#own button{min-height:72px}
 #own button::first-letter{text-transform:uppercase}
+@media (max-width:560px){#own{grid-template-columns:1fr}}
+/* Bottom tab bar (5 Dec 2026). Hidden on full-screen tasks with unsaved work (photo capture, line check), where the
+   header Home button comes back so the "leave without sending?" confirm still works. */
+main{padding-bottom:110px}
+#tabs{position:fixed;left:0;right:0;bottom:0;z-index:8;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:center;gap:4px;padding:6px max(12px,env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+#tabs button{flex:1;max-width:170px;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:none;color:var(--quiet);font-size:13px;font-weight:500;border-radius:var(--r-sm);padding:4px 6px}
+#tabs button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#tabs button.on{color:var(--brand);font-weight:600;background:var(--brand-soft)}
+#tabs.hidden,#tabs button.hidden,header button.hidden{display:none}
 .due details summary{font-weight:600;padding:10px 0;cursor:pointer}
 @media (max-width:600px){.duet td{padding:8px 2px}.duet .qty{gap:4px}.duet .qty button{width:38px;height:38px}.duet .qty input{width:48px}}
-/* Phone (Josh's iPhone): Josh-only buttons at the top of Home; iPad keeps them at the bottom. */
-@media (max-width:600px){main:has(>#own){display:flex;flex-direction:column}main:has(>#own)>*{min-width:0}#own{order:-1;margin:0 0 24px;padding:0 0 16px;border-top:0;border-bottom:1px dashed #d6d3d1}}
 @media (max-width:560px){.actions{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-<header><div class="brand"><div class="mark" aria-hidden="true">P</div><h1>New stock<small>Poppie's Anglesea</small></h1></div><button onclick="homeScreen()">Home</button></header>
+<header><div class="brand"><div class="mark" aria-hidden="true">P</div><h1>New stock<small>Poppie's Anglesea</small></h1></div><button id="home-btn" class="hidden" onclick="goTab('today')">Home</button></header>
 <div id="busy" style="max-width:960px;margin:0 auto;padding:0 24px"></div><main id="app"></main>
+<nav id="tabs" aria-label="Sections"><button id="tab-today" onclick="goTab('today')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="m9 15.5 2 2 4-4"/></svg>Today</button><button id="tab-deliveries" onclick="goTab('deliveries')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v10H2z"/><path d="M14 9h4l4 4v3h-8"/><circle cx="6" cy="17.5" r="2"/><circle cx="18" cy="17.5" r="2"/></svg>Deliveries</button><button id="tab-find" onclick="goTab('find')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Find</button><button id="tab-stock" onclick="goTab('stock')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></svg>Stock</button><button id="tab-josh" class="hidden" onclick="goTab('josh')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>Josh</button></nav>
 <script>
 const API = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/delivery-app";
 const API_OWNER_TAG = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-tag-price";  // Josh's custom tag price (owner key only)
@@ -133,7 +141,7 @@ let VIEW = 0; // bumped on every screen render; async work started on an older s
 // SCREEN names the screen now showing ("due", "cal-edit"), set by that screen after rendering; any render resets it.
 // A late reply checks it, so it never redraws a screen the user has since left.
 let SCREEN = null;
-const $ = (h) => { VIEW++; SCREEN = null; RETRY = null; clearBusy(); document.getElementById("app").innerHTML = h; window.scrollTo(0,0); };
+const $ = (h) => { VIEW++; SCREEN = null; RETRY = null; clearBusy(); document.getElementById("app").innerHTML = h; tabsShow(true); window.scrollTo(0,0); };
 // JS string literal for use inside a double-quoted onclick="..." (JSON for JS, then HTML-escaped for the attribute)
 const ja = (v) => esc(JSON.stringify(String(v ?? "")));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -165,37 +173,106 @@ function loadErr(r, what, retryCall) {
   const msg = r && r.status === 0 ? "No connection." : r && r.status === 503 ? "The app can't reach its settings right now." : `Couldn't load ${what}.`;
   return `<div class="note err">${esc(msg)} <button class="secondary small" onclick="${retryCall}">Try again</button></div>`;
 }
-function noKey(){ $(`<h2>This iPad isn't set up yet</h2><p>Ask Josh to open the setup link on this iPad once. After that it opens straight to the app.</p>`); }
+function noKey(){ $(`<h2>This iPad isn't set up yet</h2><p>Ask Josh to open the setup link on this iPad once. After that it opens straight to the app.</p>`); tabsShow(false, false); }
 
-// ---------- home
-let idleT; function idle(){ clearTimeout(idleT); idleT = setTimeout(() => { if (!S.receipt) homeScreen(); }, 15*60*1000); }
+// ---------- home: bottom tab bar (5 Dec 2026, Part 1). homeScreen() opens the current tab, so every existing Back /
+// Done returns to the tab the screen was opened from. Department is never a tab: it stays a filter inside screens.
+const TABS = ["today", "deliveries", "find", "stock", "josh"];
+let TAB = "today", OWNER_OK = false;   // OWNER_OK: the server said this device has the owner key (same flag as the old Josh-only row)
+function ownerSeen(flag) { OWNER_OK = flag === true; drawTabs(); }
+function drawTabs() {
+  for (const t of TABS) {
+    const b = document.getElementById("tab-" + t); if (!b) continue;
+    b.className = ((t === TAB ? "on" : "") + (t === "josh" && !OWNER_OK ? " hidden" : "")).trim();
+    if (b.setAttribute) b.setAttribute("aria-current", t === TAB ? "page" : "false");
+  }
+}
+// show=false on full-screen tasks with unsaved work (photo capture, line check): no tab bar; the header Home button
+// comes back, so leaving still goes through homeScreen() and its "leave without sending?" confirm.
+function tabsShow(show, home = !show) {
+  const n = document.getElementById("tabs"), h = document.getElementById("home-btn");
+  if (n) n.className = show ? "" : "hidden";
+  if (h) h.className = home ? "" : "hidden";
+  drawTabs();
+}
+function goTab(t) { TAB = TABS.includes(t) ? t : "today"; homeScreen(); }
+// 15 minutes idle: back to Today (never during the line check)
+let idleT; function idle(){ clearTimeout(idleT); idleT = setTimeout(() => { if (!S.receipt) { TAB = "today"; homeScreen(); } }, 15*60*1000); }
 async function homeScreen() {
   if (!KEY && !OWNER) return noKey();
   // Leaving the line check: the delivery can be reopened from Recent deliveries, but edits made here are lost.
   if (S.receipt && REC && REC.id === S.receipt && document.getElementById("go") && typeof confirm === "function"
       && !confirm("Leave this delivery without sending it? You can reopen it from Recent deliveries, but changes made here will be lost.")) return;
-  if (S.photos.length && !S.receipt) DRAFT = { dept: S.dept, supplier: S.supplier, photos: S.photos, op: S.op, uncertain: !!S.uncertain };
+  // Photos left unsent become the draft; go to Today, where its Resume / Discard note is.
+  if (S.photos.length && !S.receipt) { DRAFT = { dept: S.dept, supplier: S.supplier, photos: S.photos, op: S.op, uncertain: !!S.uncertain }; TAB = "today"; }
   S = { dept: S.dept, supplier: null, photos: [], receipt: null }; WHO = null;
-  $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries below. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div class="actions"><button class="tile main" onclick="lowScreen()">Running low<small>Scan or type an item</small></button><button class="tile" onclick="pricesScreen()">Shelf prices<small>When a tag is missing</small></button><button class="tile" onclick="shiftScreen()">This shift<small>What's done and what's next</small></button></div><div id="dlv"></div><div id="retail"></div><h2>New delivery</h2><p class="q">Which department is it for?</p>
+  if (TAB === "deliveries") return deliveriesTab();
+  if (TAB === "find") return findTab();
+  if (TAB === "stock") return lowScreen();
+  if (TAB === "josh") return joshTab();
+  TAB = "today";
+  return todayTab();
+}
+// Today: This shift, Deliveries to finish, retail cards waiting on staff, and the unsent-photos note.
+function todayTab() {
+  $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div class="actions"><button class="tile" onclick="shiftScreen()">This shift<small>What's done and what's next</small></button></div><div id="dlv"></div><div id="retail"></div>`);
+  RETAIL = { cards: [], staff: [] };
+  retailForm = null;
+  RETRY = homeScreen;
+  loadRetail();
+  loadDeliveries();
+}
+// Deliveries: New delivery (department picker), Recent deliveries (department buttons), supplier claims.
+async function deliveriesTab() {
+  $(`<h2>New delivery</h2><p class="q">Which department is it for?</p>
   <div class="grid">${DEPTS.map(d=>`<button class="big dept" data-d="${d}" onclick="S.dept='${d}';supplierScreen()">${d}</button>`).join("")}</div>
   <h2>Recent deliveries</h2><p class="muted" style="margin:-6px 0 10px">Deliveries from the last 14 days — retail and café. Tap one to see what came in; tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
   <div class="row seg">${RD_TABS.map(d => `<button id="rd-${d.replace(" ","")}" class="secondary small" onclick="RD.dept='${d}';drawRecent()">${esc(deptLabel(d))}</button>`).join("")}</div>
-  <div class="list" id="recent"><span class="muted">Loading…</span></div><div id="months"></div><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div>`);
+  <div class="list" id="recent"><span class="muted">Loading…</span></div><div id="months"></div>
+  <div class="row" style="margin-top:28px"><button class="secondary" onclick="claimsScreen()">Supplier claims</button></div>`);
   RETAIL = { cards: [], staff: [] };
   retailForm = null;
-  loadRetail();
-  loadDeliveries();
+  loadRetail();   // for the "Review waiting lines" buttons in the list
   RETRY = homeScreen;
   const v = VIEW;
   const [r, rd] = await Promise.all([api("/recent"), api("/recent-deliveries")]);
   if (v !== VIEW || !document.getElementById("recent")) return; // navigated away while loading
+  if (r.ok && r.body && typeof r.body.owner === "boolean") ownerSeen(r.body.owner);
   RD.photos = {}; for (const x of ((r.body && r.body.items) || [])) RD.photos[x.id] = x;
   RD.recent = (rd.ok && rd.body.recent) || []; RD.months = (rd.ok && rd.body.months) || []; const reopen = Object.keys(RD.open || {}); RD.open = {}; RD.err = !rd.ok;
   drawRecent();
   for (const m of reopen) if (RD.months.some(x => x.month === m)) toggleMonth(m);   // months opened before reopen after returning
-  if (r.body && r.body.owner) document.getElementById("own-needs").innerHTML = `<div class="row" style="margin:0 0 18px"><button class="secondary" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="secondary" onclick="dueScreen()">orders due today</button><button class="secondary" onclick="claimsScreen()">supplier claims</button></div>`;
-  if (r.body && r.body.owner) cafeCount(v);
+}
+// Find: Shelf prices with a department chip row. Produce = the Shelf prices list as before; Garden is a placeholder
+// for now; Gift Store is hidden for now. The last chip used is remembered on this device.
+const FIND_CHIPS = [{ id: "produce", label: "Produce" }, { id: "garden", label: "Garden" }, { id: "gift", label: "Gift Store", hidden: true }];
+function findChip() {
+  let c = null; try { c = localStorage.getItem("pd_find"); } catch (e) {}
+  return FIND_CHIPS.some(x => x.id === c && !x.hidden) ? c : "produce";
+}
+function findChips() {
+  const cur = findChip();
+  return `<div class="row seg" id="find-chips">${FIND_CHIPS.filter(x => !x.hidden).map(x => `<button id="fc-${x.id}" class="${x.id === cur ? "primary" : "secondary"} small" onclick="findPick('${x.id}')">${esc(x.label)}</button>`).join("")}</div>`;
+}
+function findPick(id) { try { localStorage.setItem("pd_find", id); } catch (e) {} TAB = "find"; homeScreen(); }
+function findTab() {
+  if (findChip() === "garden") return $(`${findChips()}<h2>Garden</h2><p class="q">Coming soon.</p>`);
+  return pricesScreen();
+}
+// Josh: the four Josh-only buttons. Filled only when the server confirms the owner key, as the old Home row was.
+async function joshTab() {
+  $(`<h2>Josh only</h2><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-wait" class="spinner"></div>`);
+  RETRY = homeScreen;
+  const v = VIEW, ok = await fetchDeliveries();
+  if (v !== VIEW || !document.getElementById("own")) return;   // navigated away while loading
+  const w = document.getElementById("own-wait"); if (w) w.className = "hidden";
+  if (!ok) { document.getElementById("own-josh").innerHTML = loadErr({}, "Josh's buttons", "homeScreen()"); return; }
+  if (DLV.owner !== true) { TAB = "today"; return homeScreen(); }
+  const josh = DLV.cards.reduce((n, c) => n + openJobs(c, ["hold", "noprice", "boxsize"]).length, 0);
+  document.getElementById("own-josh").innerHTML = `<button class="big" onclick="joshScreen()">price decisions${josh ? ` (${josh})` : ""}</button>`;
+  document.getElementById("own-needs").innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="big" onclick="dueScreen()">orders due today</button><button class="big" onclick="claimsScreen()">supplier claims</button>`;
+  cafeCount(v);
 }
 
 // ---------- Josh only: café waiting lines (v27, 4 Dec 2026). Never shown on the staff iPad: the routes need the owner key.
@@ -389,14 +466,14 @@ async function c_refreshOpen() {
 // ---------- shelf prices: retail produce list (read-only; copy of Square refreshed every ~10 min)
 let PL = { rows: [], dept: "Grocer", at: null }, priceT;
 async function pricesScreen() {
-  $(`<h2>Shelf prices</h2><div class="spinner"></div>`);
+  $(`${findChips()}<h2>Shelf prices</h2><div class="spinner"></div>`);
   const r = await api("/prices/all");
-  if (!r.ok || !r.body.ok) return $(`<h2>Shelf prices</h2><div class="note err">${esc((r.body && r.body.error) || "Couldn't load the price list. Try again in a minute.")}</div><button class="secondary" onclick="homeScreen()">Back</button>`);
+  if (!r.ok || !r.body.ok) return $(`${findChips()}<h2>Shelf prices</h2><div class="note err">${esc((r.body && r.body.error) || "Couldn't load the price list. Try again in a minute.")}</div><button class="secondary" onclick="homeScreen()">Back</button>`);
   PL.rows = r.body.rows || []; PL.at = r.body.checked_at;
   const at = PL.at ? new Date(PL.at).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", hour: "numeric", minute: "2-digit", day: "numeric", month: "short" }) : "";
-  $(`<h2>Shelf prices</h2><p class="q">Retail produce — what the register charges, from Square${at ? ` (as at ${esc(at)})` : ""}. Type to filter.</p>
+  $(`${findChips()}<h2>Shelf prices</h2><p class="q">Retail produce — what the register charges, from Square${at ? ` (as at ${esc(at)})` : ""}. Type to filter.</p>
   <input id="pq" type="search" placeholder="Filter, e.g. strawberries" autocomplete="off" oninput="clearTimeout(priceT);priceT=setTimeout(priceDraw,200)">
-  <div id="pres" style="margin-top:14px"></div><div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+  <div id="pres" style="margin-top:14px"></div>`);
   priceDraw();
 }
 function priceFilter(rows, dept, q) {
@@ -487,15 +564,17 @@ function setPrice(id) {
 }
 let RETAIL = { cards: [], staff: [] }, retailForm = null;
 async function loadRetail() {
-  const v = VIEW, box = document.getElementById("retail");
-  if (!box) return;
+  const v = VIEW;
+  if (!document.getElementById("retail") && !document.getElementById("recent")) return;
   const r = await api("/retail-lines");
   if (v !== VIEW) return;
+  const box = document.getElementById("retail");
   if (!r.ok || !Array.isArray(r.body.cards)) {
-    box.innerHTML = r.status === 404 ? "" : loadErr(r, "waiting invoice lines", "loadRetail()");
+    if (box) box.innerHTML = r.status === 404 ? "" : loadErr(r, "waiting invoice lines", "loadRetail()");
     return;
   }
   RETAIL = r.body;
+  if (!box) return drawRecent();   // Deliveries tab: only the "Review waiting lines" buttons need it
   const cards = RETAIL.cards.filter(c => c.open > 0 || c.lines?.some(l => ["setting_up", "with_josh"].includes(l.status)));
   box.innerHTML = cards.length ? `<h2>Retail deliveries to finish</h2><div class="grid">${cards.map(c =>
     `<button class="big" onclick="retailScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br>${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}<br>${c.open ? esc(c.open) + " waiting" : "View progress"}</button>`).join("")}</div>` : "";
@@ -749,7 +828,7 @@ function unitWord(u, n) {
 // Replace the Deliveries data only with a well-formed reply: a malformed or partial read never wipes what is shown.
 async function fetchDeliveries() {
   const r = await api("/deliveries");
-  if (r.ok && r.body && typeof r.body === "object" && Array.isArray(r.body.cards)) { DLV = r.body; return true; }
+  if (r.ok && r.body && typeof r.body === "object" && Array.isArray(r.body.cards)) { DLV = r.body; ownerSeen(DLV.owner === true); return true; }
   return false;
 }
 async function loadDeliveries() {
@@ -758,9 +837,6 @@ async function loadDeliveries() {
   if (v !== VIEW) return; // navigated away while loading
   const box = document.getElementById("dlv"); if (!box) return;
   const open = DLV.cards.filter(c => openJobs(c, ["tag", "count"]).length);
-  const own = document.getElementById("own-josh");
-  const josh = DLV.cards.reduce((n, c) => n + openJobs(c, ["hold", "noprice", "boxsize"]).length, 0);
-  if (DLV.owner && own) own.innerHTML = `<div class="row" style="margin:0 0 10px"><button class="secondary" onclick="joshScreen()">price decisions${josh ? ` (${josh})` : ""}</button></div>`;
   const others = DLV.cards.filter(c => !openJobs(c, ["tag", "count"]).length && (c.boxes || []).length);
   box.innerHTML = (open.length ? `<h2>Deliveries to finish</h2><div class="grid" style="margin-bottom:${others.length ? 10 : 24}px">${open.map(c => {
       const t = openJobs(c, ["tag"]).length, n = openJobs(c, ["count"]).length;
@@ -920,7 +996,7 @@ async function searchItems(id) {
 // or "manual" (Josh sets it up) on new counts; older counts have neither, so they get neutral guidance.
 function setupOf(x) { const v = x && (x.setup || (x.answer && x.answer.setup)); return v === "automatic" || v === "manual" ? v : null; }
 function setupGuidance(setup) {
-  if (setup === "automatic") return "It's being set up automatically. Follow it under this delivery in Recent deliveries on Home: \"New product … in Square — print the label\" means it's done. Don't put out a tag until then.";
+  if (setup === "automatic") return "It's being set up automatically. Follow it under this delivery in Recent deliveries on Deliveries: \"New product … in Square — print the label\" means it's done. Don't put out a tag until then.";
   if (setup === "manual") return "Josh will set it up. Don't put out a tag yet.";
   return "Don't put out a tag until this product shows under this delivery in Recent deliveries as \"in Square — print the label\".";
 }
@@ -1275,6 +1351,7 @@ function photoScreen() {
   <label class="primary" style="display:inline-block">📷 Take photo<input type="file" accept="image/*" capture="environment" class="hidden" onchange="addPhotos(this.files)"></label>
   <div class="thumbs" id="th"></div><div id="pmsg"></div>
   <div class="row"><button class="primary" id="send" disabled onclick="sendPhotos()">Send to be read</button><button class="secondary" onclick="supplierScreen()">Back</button></div>`);
+  tabsShow(false);
   drawThumbs();
 }
 function drawThumbs(){ document.getElementById("th").innerHTML = S.photos.map((p,i)=>`<div><img src="${p}"><br><button class="secondary small" onclick="S.photos.splice(${i},1);if(S.uncertain){S.op=newOp();S.uncertain=false;}drawThumbs()">Remove</button></div>`).join(""); document.getElementById("send").disabled = !S.photos.length; }
@@ -1382,6 +1459,7 @@ function linesScreen(rec) {
   <div class="row"><button class="secondary" onclick="addLine()">+ Add a product that's not listed</button></div></div>
   <div id="cmsg"></div>
   <div class="row"><button class="primary" id="go" onclick="submitLines()">Send for set-up</button><button class="secondary" id="cancel" onclick="cancelRec()">Cancel</button></div>`);
+  tabsShow(false);
   drawLines();
 }
 function drawLines() {
@@ -1540,8 +1618,7 @@ async function lowScreen(msg = "") {
     <div class="row" style="margin-top:0"><input id="lowq" type="search" placeholder="Product name or barcode" autocomplete="off" style="flex:1;min-width:220px"
       oninput="clearTimeout(lowT);lowT=setTimeout(lowSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('lowq');if(i){i.value=v;lowSearch();}})">Scan barcode</button></div>
     <div id="lowres" style="margin-top:12px"></div>
-    <h3 style="margin-top:24px">On the list</h3><div id="lowlist"><span class="muted">Loading…</span></div>
-    <div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+    <h3 style="margin-top:24px">On the list</h3><div id="lowlist"><span class="muted">Loading…</span></div>`);
   SCREEN = "low";
   RETRY = () => lowScreen();
   const v = VIEW, r = await api("/order-requests");
