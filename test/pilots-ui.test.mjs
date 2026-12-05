@@ -46,13 +46,15 @@ const SHIFT = { today: '2026-12-06', now: '2026-12-06T00:00:00Z', owner: false,
   low_arrived_today: [{ id: 9, name: 'Rice Test', status: 'received' }],
   claims_open: [{ id: 5, supplier: 'Fresh Test', description: 'Pears', kind: 'short', qty_affected: 1, status: 'reported' }] };
 
-test('home: "This shift" tile for staff; claims button only for the owner; no bread order button for anyone', async () => {
+test('Today: "This shift" tile for staff; claims on Deliveries for staff and on the Josh tab for the owner; no bread order button for anyone', async () => {
   const s = page(async p => p === '/recent' ? [200, { owner: false, items: [] }] : DEFAULT);
   await s.run('homeScreen()'); await flush();
   assert.match(s.app(), /onclick="shiftScreen\(\)">This shift/);
-  assert.doesNotMatch(s.el('own-needs').innerHTML, /bread/i);
-  const o = page(async p => p === '/recent' ? [200, { owner: true, items: [] }] : p.startsWith('/owner-cafe') ? [200, []] : DEFAULT, { owner: true });
-  await o.run('homeScreen()'); await flush();
+  await s.run('goTab("deliveries")'); await flush();
+  assert.match(s.app(), /onclick="claimsScreen\(\)">Supplier claims/);
+  assert.doesNotMatch(s.app(), /bread/i);
+  const o = page(async p => p === '/recent' ? [200, { owner: true, items: [] }] : p === '/deliveries' ? [200, { owner: true, staff: [], cards: [] }] : p.startsWith('/owner-cafe') ? [200, []] : DEFAULT, { owner: true });
+  await o.run('goTab("josh")'); await flush();
   assert.doesNotMatch(o.el('own-needs').innerHTML, /bread/i);
   assert.equal(o.run('typeof breadScreen'), 'undefined');
   assert.match(o.el('own-needs').innerHTML, /claimsScreen\(\)">supplier claims/);

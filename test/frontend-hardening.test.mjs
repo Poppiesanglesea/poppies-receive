@@ -61,7 +61,7 @@ test('escalated rows: automatic, manual and older (unknown) set-up each get thei
     { ...BOX, id: 16, status: 'escalated', done_by: 'Rach', answer: { count: 30, note: 'unit: each' } }], () => [200, {}]);
   await openDelivery(a);
   const h = a.app();
-  assert.match(h, /being set up automatically\. Follow it under this delivery in Recent deliveries on Home/);
+  assert.match(h, /being set up automatically\. Follow it under this delivery in Recent deliveries on Deliveries/);
   assert.match(h, /Josh will set it up\. Don't put out a tag yet\./);
   assert.match(h, /Don't put out a tag until this product shows under this delivery in Recent deliveries/);
   assert.doesNotMatch(h, /sent for set-up/, 'older counts: neutral wording only');
@@ -281,7 +281,7 @@ function recentPage({ owner = false, detail } = {}) {
 }
 test('Recent: Café tab (stored as Cafe) shows café and mixed invoices; labels say Café; copy covers retail and café', async () => {
   const a = recentPage();
-  await a.run('homeScreen()'); await flush();
+  await a.run('goTab("deliveries")'); await flush();
   assert.match(a.app(), /Deliveries from the last 14 days — retail and café/);
   assert.match(a.app(), /id="rd-Cafe"[^>]*>Café</);
   a.run("RD.dept='Cafe'; drawRecent()");
@@ -294,7 +294,7 @@ test('Recent: Café tab (stored as Cafe) shows café and mixed invoices; labels 
 });
 test('Recent: month headings use the selected tab count (by_dept), fall back to count, hide months with none', async () => {
   const a = recentPage();
-  await a.run('homeScreen()'); await flush();
+  await a.run('goTab("deliveries")'); await flush();
   a.run("RD.dept='Cafe'; drawRecent()");
   const h = a.el('months').innerHTML;
   assert.match(h, /November 2026<\/b><span class="muted">2 deliveries/);
@@ -305,7 +305,7 @@ test('Recent: month headings use the selected tab count (by_dept), fall back to 
 });
 test('Recent: new-product set-ups are shown under their invoice with a plain status', async () => {
   const a = recentPage();
-  await a.run('homeScreen()'); await flush();
+  await a.run('goTab("deliveries")'); await flush();
   const h = a.el('recent').innerHTML;
   assert.match(h, /New product: Oat milk 1L — <b>in Square — waiting for a price, no label yet<\/b>/);
   assert.match(h, /New product: Kale — <b>being set up<\/b>/);
@@ -313,7 +313,7 @@ test('Recent: new-product set-ups are shown under their invoice with a plain sta
 test('Recent: back from a delivery keeps the tab and reopens the months that were open', async () => {
   const a = recentPage({ detail: () => [200, { supplier: 'Old Café Co', invoice_number: '5', invoice_date: '2026-11-10', open_jobs: 0, owner: false,
     lines: [{ line_no: 1, description: 'Milk', qty: 6, unit: 'L', department: 'Cafe', status: 'booked', stock_name: 'Milk' }] }] });
-  await a.run('homeScreen()'); await flush();
+  await a.run('goTab("deliveries")'); await flush();
   a.run("RD.dept='Cafe'; drawRecent()");
   await a.run("toggleMonth('2026-11')");
   assert.match(a.el('months').innerHTML, /Old Café Co/);

@@ -98,3 +98,162 @@ test('Keep all stops at the first refusal and says how many were kept', async ()
   await a.run('keepAll("inv-1")');
   assert.match(a.app(), /Kept 1 of 2\. Already decided\. Try again for the rest\./);
 });
+
+// ---------- 5 Dec 2026 tab bar (Part 1): Today, Deliveries, Find, Stock, Josh. Only where screens open from changed.
+function tabsPage({ owner = false, store = {} } = {}) {
+  const elements = new Map(), calls = [], timers = [];
+  const el = id => {
+    if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '', textContent: '', checked: false, className: id === 'tab-josh' || id === 'home-btn' ? 'hidden' : '', disabled: false, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } });
+    return elements.get(id);
+  };
+  const ls = { pd_key: 'd'.repeat(48), ...(owner ? { pd_owner: 'e'.repeat(48) } : {}), ...store };
+  const ctx = vm.createContext({
+    location: { hash: '', pathname: '/' }, history: { replaceState() {} },
+    localStorage: { getItem: k => (k in ls ? ls[k] : null), setItem: (k, v) => { ls[k] = String(v); } },
+    window: { scrollTo() {} }, navigator: {},
+    document: { getElementById: el, querySelector: () => null, addEventListener() {}, createElement: () => ({ style: {} }), head: { appendChild() {} }, body: { appendChild() {} } },
+    setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, Intl, Date, Math, JSON, Promise,
+    crypto: { randomUUID: () => 'op-' + Math.random().toString(36).slice(2) },
+    fetch: async (url, opts = {}) => {
+      const path = url.replace(/^https:\/\/[^/]+\/functions\/v1\/[^/]+/, '');
+      calls.push({ path, method: opts.method || 'GET' });
+      const json = path === '/deliveries' ? { owner, staff: ['Fern'], cards: [{ source_id: 's1', supplier: 'Veg Co', invoice_date: '2026-12-04', tasks: [{ id: 1, kind: 'count', status: 'open', info: {} }] }] }
+        : path === '/recent' ? { owner, items: [] }
+        : path === '/recent-deliveries' ? { recent: [{ kind: 'invoice', id: 's1', supplier: 'Veg Co', depts: ['Grocer'], date: '2026-12-04', lines: 2, booked: 1 }], months: [] }
+        : path === '/retail-lines' ? { cards: [{ source_id: 'r1', supplier: 'Gift Co', department: 'Gift Store', invoice_number: 'G1', invoice_date: '2026-12-03', open: 2, lines: [] }], staff: [] }
+        : path === '/prices/all' ? { ok: true, rows: [{ d: 'Grocer', s: 'Fruit', i: 'Apples', p: 4.5, u: 'kg' }], checked_at: '2026-12-05T00:00:00Z' }
+        : path === '/order-requests' ? { owner, staff: ['Fern'], requests: [] }
+        : path === '/owner/cafe-lines' ? { cards: [] } : {};
+      return { ok: true, status: 200, json: async () => json };
+    },
+  });
+  const run = s => vm.runInContext(s, ctx);
+  run(script);
+  return { run, el, calls, ls, timers, app: () => el('app').innerHTML };
+}
+const tick = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
+
+test('tabs: the app opens on Today with This shift, Deliveries to finish and retail cards waiting', async () => {
+  const a = tabsPage(); await tick();
+  assert.equal(a.run('TAB'), 'today');
+  assert.equal(a.el('tab-today').className, 'on');
+  assert.match(a.app(), /onclick="shiftScreen\(\)">This shift/);
+  assert.match(a.el('dlv').innerHTML, /Deliveries to finish/);
+  assert.match(a.el('retail').innerHTML, /Retail deliveries to finish[\s\S]*Gift Co/);
+  assert.doesNotMatch(a.app(), /New delivery|Recent deliveries|Shelf prices|Running low/);
+});
+
+test('tabs: Deliveries has New delivery (department picker), Recent deliveries with department buttons, and staff claims', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("deliveries")'); await tick();
+  const h = a.app();
+  assert.equal(a.el('tab-deliveries').className, 'on');
+  assert.match(h, /<h2>New delivery<\/h2>/);
+  for (const d of ['Garden', 'Gift Store', 'Grocer']) assert.match(h, new RegExp(`data-d="${d}" onclick="S.dept='${d}';supplierScreen\\(\\)"`));
+  assert.match(h, /id="rd-All"[\s\S]*id="rd-Cafe"/);
+  assert.match(a.el('recent').innerHTML, /Veg Co/);
+  assert.match(h, /onclick="claimsScreen\(\)">Supplier claims/);
+});
+
+test('tabs: Find shows Shelf prices under a Produce / Garden chip row (Gift Store hidden) and remembers the chip', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("find")'); await tick();
+  let h = a.app();
+  assert.match(h, /id="fc-produce" class="primary small"/);
+  assert.match(h, /id="fc-garden" class="secondary small"/);
+  assert.doesNotMatch(h, /Gift Store/, 'Gift Store chip hidden for now');
+  assert.match(h, /<h2>Shelf prices<\/h2>/);
+  assert.match(a.el('pres').innerHTML, /Apples/);
+  assert.doesNotMatch(h, /onclick="homeScreen\(\)">Back/, 'a tab root has no Back');
+  await a.run('findPick("garden")'); await tick();
+  h = a.app();
+  assert.match(h, /id="fc-garden" class="primary small"/);
+  assert.match(h, /<h2>Garden<\/h2><p class="q">Coming soon\.<\/p>/);
+  assert.equal(a.ls.pd_find, 'garden');
+  assert.equal(a.calls.filter(c => c.path === '/prices/all').length, 1, 'Garden reads nothing');
+  // same device later: Find opens on the chip used last
+  const b = tabsPage({ store: { pd_find: 'garden' } }); await tick();
+  await b.run('goTab("find")'); await tick();
+  assert.match(b.app(), /Coming soon/);
+  // an unknown or hidden chip falls back to Produce
+  const c = tabsPage({ store: { pd_find: 'gift' } }); await tick();
+  await c.run('goTab("find")'); await tick();
+  assert.match(c.app(), /<h2>Shelf prices<\/h2>/);
+});
+
+test('tabs: Stock opens Running low', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("stock")'); await tick();
+  assert.match(a.app(), /<h2>Running low<\/h2>/);
+  assert.equal(a.el('tab-stock').className, 'on');
+  assert.equal(a.run('SCREEN'), 'low');
+});
+
+test('tabs: Josh tab is hidden without the owner flag, and opening it anyway goes back to Today', async () => {
+  const a = tabsPage(); await tick();
+  assert.match(a.el('tab-josh').className, /hidden/);
+  await a.run('goTab("josh")'); await tick();
+  assert.match(a.el('tab-josh').className, /hidden/);
+  assert.equal(a.run('TAB'), 'today');
+  assert.doesNotMatch(a.el('own-josh').innerHTML + a.el('own-needs').innerHTML, /price decisions|café lines|orders due|supplier claims/);
+  assert.ok(!a.calls.some(c => c.path.startsWith('/owner')), 'no owner route called');
+});
+
+test('tabs: Josh tab is shown once the server confirms the owner key, with the four Josh-only buttons', async () => {
+  const a = tabsPage({ owner: true }); await tick();
+  assert.doesNotMatch(a.el('tab-josh').className, /hidden/);
+  await a.run('goTab("josh")'); await tick();
+  assert.equal(a.el('tab-josh').className, 'on');
+  assert.match(a.el('own-josh').innerHTML, /onclick="joshScreen\(\)">price decisions/);
+  const n = a.el('own-needs').innerHTML;
+  assert.match(n, /onclick="cafeScreen\(\)">café lines/);
+  assert.match(n, /onclick="dueScreen\(\)">orders due today/);
+  assert.match(n, /onclick="claimsScreen\(\)">supplier claims/);
+});
+
+test('tabs: Back from a screen returns to the tab it was opened from', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("deliveries")'); await tick();
+  await a.run('claimsScreen()'); await tick();
+  await a.run('homeScreen()'); await tick();          // the claims screen's Back
+  assert.match(a.app(), /<h2>New delivery<\/h2>/);
+  await a.run('goTab("today")'); await tick();
+  await a.run('deliveryScreen("s1")');
+  await a.run('homeScreen()'); await tick();          // "Done for now"
+  assert.match(a.app(), /This shift/);
+});
+
+test('tabs: photo capture and the line check hide the tab bar and bring back the header Home button', async () => {
+  const a = tabsPage(); await tick();
+  assert.equal(a.el('tabs').className, ''); assert.equal(a.el('home-btn').className, 'hidden');
+  a.run('S.supplier = "Veg Co"; photoScreen()');
+  assert.equal(a.el('tabs').className, 'hidden'); assert.equal(a.el('home-btn').className, '');
+  a.run('supplierScreen()');
+  assert.equal(a.el('tabs').className, '', 'tab bar back once the task is left');
+  a.run('linesScreen({ id: "r1", supplier: "Veg Co", extraction: { lines: [] } })');
+  assert.equal(a.el('tabs').className, 'hidden');
+});
+
+test('tabs: unsent photos go to Today, where the Resume note is', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("deliveries")'); await tick();
+  a.run('S.supplier = "Veg Co"; S.dept = "Grocer"; S.photos = ["data:image/jpeg;base64,AAA"]; photoScreen()');
+  await a.run('supplierScreen()'); await a.run('homeScreen()'); await tick();   // Back, Back
+  assert.equal(a.run('TAB'), 'today');
+  assert.match(a.app(), /Unsent photos<\/b> for Veg Co/);
+});
+
+test('tabs: the 15-minute idle return goes to Today, never during the line check', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("stock")'); await tick();
+  a.run('idle()');
+  const t = a.timers.filter(x => x.ms === 15 * 60 * 1000).at(-1);
+  assert.ok(t, '15-minute timer set');
+  await t.f(); await tick();
+  assert.equal(a.run('TAB'), 'today');
+  assert.match(a.app(), /This shift/);
+  await a.run('goTab("find")'); await tick();
+  a.run('S.receipt = "r1"; idle()');
+  await a.timers.filter(x => x.ms === 15 * 60 * 1000).at(-1).f(); await tick();
+  assert.equal(a.run('TAB'), 'find', 'line check open: idle does nothing');
+});

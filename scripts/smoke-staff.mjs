@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Synthetic browser smoke for staff counts, Running low, owner café one-offs and the Recent "Café" tab (4 Dec 2026).
+// Synthetic browser smoke for staff counts, Running low, owner café one-offs and the Recent "Café" tab (4 Dec 2026),
+// plus the bottom tab bar (5 Dec 2026): Today, Deliveries, Find, Stock, and Josh for the owner only.
 // Real Chromium at iPad size (820x1180, touch) with index.html from this repo. Every request is answered in-page:
 // delivery-app, owner-cafe-lines and owner-tag-price are mocked with synthetic data; any other Supabase host is refused
 // and fails the run; other hosts (fonts) get an empty reply. No network, no keys, no production data.
@@ -42,7 +43,8 @@ function deliveryApp(method, path, body, owner = false) {
     if (mode === 'lost' || mode === 'unsaved') return [503, { error: 'Synthetic: no reply.' }];
     return [200, { ok: true, ...(body.stock_item_id ? {} : { setup: 'automatic' }) }];
   }
-  if (path === '/deliveries') return [200, { owner: false, staff: ['Fern', 'Rach'], cards: [card()] }];
+  if (path === '/deliveries') return [200, { owner, staff: ['Fern', 'Rach'], cards: [card()] }];
+  if (path === '/prices/all') return [200, { ok: true, checked_at: '2026-12-05T00:00:00Z', rows: [{ d: 'Grocer', s: 'Fruit', i: 'Apples Pink Lady', p: 6.9, u: 'kg' }] }];
   if (path === '/order-requests' && method === 'GET') return [200, { owner: false, staff: ['Fern', 'Rach'], requests: [] }];
   if (path === '/order-requests' && method === 'POST') { st.requests.push(body); return st.requests.length === 1 ? [503, { ok: false, code: 'uncertain', error: 'x' }]
     : [200, { ok: true, request: { id: 7, name: body.free_text, requested_by: body.by, status: 'open' } }]; }
@@ -162,6 +164,8 @@ await step('one-off "None of these": confirm first, then automatic set-up guidan
 });
 await step('Recent: set-up status under the invoice; Café tab filters; detail and back keeps the tab', async () => {
   await p.getByRole('button', { name: 'Done for now' }).tap();
+  await p.getByRole('button', { name: 'This shift' }).waitFor();   // back to Today, where the delivery was opened
+  await p.getByRole('button', { name: 'Deliveries', exact: true }).tap();
   await p.getByText(/New product: Sundry Fruit Sundry — being set up/).waitFor();
   await p.locator('#rd-Cafe').tap();
   const rec = await p.locator('#recent').innerText();
@@ -173,8 +177,25 @@ await step('Recent: set-up status under the invoice; Café tab filters; detail a
   await p.getByRole('button', { name: 'Back to deliveries' }).tap();
   await p.locator('#rd-Cafe.primary').waitFor();
 });
+await step('tab bar: Today, Deliveries, Find (Produce / Garden), Stock; no Josh tab on the staff iPad; targets at least 44px', async () => {
+  const tabs = ['Today', 'Deliveries', 'Find', 'Stock'];
+  for (const t of tabs) { const b = await p.getByRole('button', { name: t, exact: true }).boundingBox(); expect(b && b.height >= 44 && b.width >= 44, t + ' ' + JSON.stringify(b)); }
+  expect(!(await p.locator('#tab-josh').isVisible()), 'Josh tab shown to staff');
+  await p.getByRole('button', { name: 'Find', exact: true }).tap();
+  await p.getByRole('heading', { name: 'Shelf prices' }).waitFor();
+  expect(!(await p.locator('#find-chips').innerText()).includes('Gift Store'), 'Gift Store chip shown');
+  await p.locator('#fc-garden').tap();
+  await p.getByText('Coming soon.').waitFor();
+  await p.getByRole('button', { name: 'Stock', exact: true }).tap();
+  await p.getByRole('heading', { name: 'Running low' }).waitFor();
+  await p.getByRole('button', { name: 'Find', exact: true }).tap();
+  await p.getByText('Coming soon.').waitFor();   // remembers the last chip
+  await p.locator('#fc-produce').tap();
+  await p.getByRole('button', { name: 'Today', exact: true }).tap();
+  await p.getByRole('button', { name: 'This shift' }).waitFor();
+});
 await step('Running low: uncertain save shows one inline message naming the name; same name saves', async () => {
-  await p.evaluate(() => lowScreen());
+  await p.getByRole('button', { name: 'Stock', exact: true }).tap();
   await p.fill('#lowq', 'Paper bags');
   await p.getByRole('button', { name: /Not listed/ }).tap();
   await p.getByRole('button', { name: 'Rach' }).tap();
@@ -186,7 +207,8 @@ await step('Running low: uncertain save shows one inline message naming the name
 });
 
 const o = await open(true);
-await step('owner café: repeated line first; one-off books this line only with no match words', async () => {
+await step('owner: Josh tab shown; café: repeated line first; one-off books this line only with no match words', async () => {
+  await o.getByRole('button', { name: 'Josh', exact: true }).tap();
   await o.getByRole('button', { name: /café lines/ }).tap();
   await o.getByText(/Waiting on more than one invoice/).waitFor();
   expect(/Milk Full Cream 2L · Dairy Co\s*2 lines on 2 invoices/.test(await o.locator('#app').innerText()), 'group');

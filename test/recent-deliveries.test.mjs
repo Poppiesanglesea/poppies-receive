@@ -28,6 +28,7 @@ function app() {
     setTimeout: () => 0, clearTimeout() {}, history: { replaceState() {} }, encodeURIComponent, Date,
   });
   vm.runInContext(script, ctx);
+  vm.runInContext('goTab("deliveries")', ctx); // 5 Dec tab bar: Recent deliveries lives on the Deliveries tab
   return { ctx, el, reqs };
 }
 const settle = () => new Promise(r => setImmediate(r));

@@ -78,6 +78,8 @@ test('an empty amount is refused before any call', async () => {
 });
 
 test('the café button sits only in the owner-only row', () => {
-  const i = html.indexOf('id="cafe-btn"'), row = html.lastIndexOf('if (r.body && r.body.owner) document.getElementById("own-needs")', i);
-  assert.ok(i > 0 && row > 0 && i - row < 400, 'button is rendered by the owner-only branch');
+  // 5 Dec tab bar: the row moved to the Josh tab, filled only after the server confirms the owner key
+  const i = html.indexOf('id="cafe-btn"'), row = html.lastIndexOf('if (DLV.owner !== true) { TAB = "today"; return homeScreen(); }', i);
+  assert.ok(i > 0 && row > 0 && i - row < 600, 'button is rendered only after the owner check');
+  assert.equal(html.split('id="cafe-btn"').length, 2, 'rendered in one place only');
 });

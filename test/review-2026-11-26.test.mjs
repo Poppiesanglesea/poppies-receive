@@ -29,6 +29,7 @@ function app(routes = {}) {
     setTimeout: () => 0, clearTimeout() {}, history: { replaceState() {} }, encodeURIComponent, Date, JSON, String,
   });
   vm.runInContext(script, ctx);
+  vm.runInContext('goTab("deliveries")', ctx); // 5 Dec tab bar: Recent deliveries lives on the Deliveries tab
   return { ctx, el, els, reqs };
 }
 const settle = async (n = 4) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
@@ -51,20 +52,24 @@ test("supplier names with apostrophes produce a valid onclick (Farmer's Co)", as
 test('home screen replies that arrive after navigating away do not write into the new screen', async () => {
   let release; const wait = new Promise(r => (release = r));
   const { ctx, el } = app({ '/recent': async () => { await wait; return { owner: true, items: [] }; },
+                            '/deliveries': async () => { await wait; return { owner: true, staff: [], cards: [] }; },
                             '/recent-deliveries': async () => { await wait; return { recent: [{ kind: 'invoice', id: 'x', supplier: 'LATE', date: '2026-11-26', depts: ['Grocer'], lines: 1, booked: 1, waiting: 0, open_jobs: 0 }], months: [] }; } });
   await settle();
+  vm.runInContext('goTab("josh")', ctx); await settle();   // Josh tab waiting on /deliveries too
   vm.runInContext('$(`<h2>Other screen</h2>`)', ctx); // navigate away
-  el('recent').innerHTML = 'SENTINEL'; el('own-needs').innerHTML = 'SENTINEL';
+  el('recent').innerHTML = 'SENTINEL'; el('own-needs').innerHTML = 'SENTINEL'; el('own-josh').innerHTML = 'SENTINEL';
   release(); await settle(8);
   assert.equal(el('recent').innerHTML, 'SENTINEL');
   assert.equal(el('own-needs').innerHTML, 'SENTINEL');
+  assert.equal(el('own-josh').innerHTML, 'SENTINEL');
 });
 
-test('owner buttons from /deliveries and /recent use separate slots (no overwrite race)', async () => {
-  const { el } = app({ '/recent': async () => ({ owner: true, items: [] }), '/deliveries': async () => ({ owner: true, staff: [], cards: [] }) });
+test('Josh tab: price decisions and the other three owner buttons fill their own slots', async () => {
+  const { ctx, el } = app({ '/recent': async () => ({ owner: true, items: [] }), '/deliveries': async () => ({ owner: true, staff: [], cards: [] }) });
   await settle(8);
+  vm.runInContext('goTab("josh")', ctx); await settle(8);
   assert.match(el('own-josh').innerHTML, /price decisions/);
-  // 4 Dec tidy-up: "products waiting for a price" now opens from inside Price decisions, not the Home row
+  // 4 Dec tidy-up: "products waiting for a price" now opens from inside Price decisions, not the Josh-only row
   assert.doesNotMatch(el('own-needs').innerHTML, /waiting for a price/);
   assert.match(el('own-needs').innerHTML, /café lines/);
 });
