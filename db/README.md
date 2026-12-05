@@ -36,6 +36,8 @@
 | `rollback/20261205_shift_claims_bread_rollback.sql` | Drops the functions; empty claim tables dropped, tables with claims kept as `*_archived` |
 | `migrations/20261206_drop_bread_helper.sql` | **Staged, not applied** (Codex applies, after Edge v28). Drops `bread_order_helper` only (Josh removed the bread helper 4 Dec). Tests in `tests/run_shift_claims_bread_local.sh` |
 | `rollback/20261206_drop_bread_helper_rollback.sql` | Recreates `bread_order_helper` with the identical body, service_role only |
+| `migrations/20261207_shift_notes.sql` | **Applied 5 Dec 2026** (~12:58 pm Melbourne, Supabase migration `shift_notes`, on Josh's yes). Notes for next shift: table `shift_notes` (RLS on, no anon/authenticated access; service_role select/insert/update, no delete), 9 `shift_note*` functions (SECURITY DEFINER, service_role only), private bucket `shift-note-photos` (JPEG, 2 MB). New objects only. Post-apply: all 9 function bodies md5-match this file, `delivery_app_selfcheck` ok, 0 rows. Tests: `tests/run_shift_notes_local.sh` (67/67 + privileges, rollback, re-run, race) |
+| `rollback/20261207_shift_notes_rollback.sql` | Drops the functions; empty table dropped, a table with notes kept as `shift_notes_archived`. Leaves the photo bucket (remove it in the Storage dashboard if wanted) |
 | `tests/run_local.sh` | Reproducible local run of everything below (disposable PostgreSQL 16+ with dblink) |
 
 Statuses re-read from the live database 29 Nov 2026 (function markers and `function_backup` labels); provenance_02 confirmed not applied.

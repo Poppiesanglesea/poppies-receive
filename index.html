@@ -114,6 +114,17 @@ main{padding-bottom:110px}
 .due details summary{font-weight:600;padding:10px 0;cursor:pointer}
 @media (max-width:600px){.duet td{padding:8px 2px}.duet .qty{gap:4px}.duet .qty button{width:38px;height:38px}.duet .qty input{width:48px}}
 @media (max-width:560px){.actions{grid-template-columns:1fr}}
+/* Notes for next shift (v29) */
+.nhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:26px 0 12px}
+.nhead h2{margin:0}
+.nnote{padding:14px 16px;overflow:hidden}
+.nnote.urgent{border-left:5px solid var(--bad)}
+.nnote .nbody{font-size:17px;margin:6px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.nnote b.red{color:var(--bad)}
+.nnote.done{opacity:.8}
+.nthumb{float:right;width:84px;height:84px;object-fit:cover;border-radius:var(--r-sm);border:1px solid var(--line);margin:0 0 6px 12px;cursor:pointer}
+.ndone summary{font-weight:600;padding:8px 0 12px;cursor:pointer;color:var(--quiet)}
+.days button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
 </style>
 </head>
 <body>
@@ -213,13 +224,17 @@ async function homeScreen() {
   TAB = "today";
   return todayTab();
 }
-// Today: This shift, Deliveries to finish, retail cards waiting on staff, and the unsent-photos note.
+// Today: This shift, Notes for next shift (v29), Deliveries to finish, retail cards waiting on staff, and the unsent-photos note.
 function todayTab() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div class="actions"><button class="tile" onclick="shiftScreen()">This shift<small>What's done and what's next</small></button></div><div id="dlv"></div><div id="retail"></div>`);
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div class="actions"><button class="tile" onclick="shiftScreen()">This shift<small>What's done and what's next</small></button></div>
+  <div class="nhead"><h2>Notes for next shift</h2><button class="primary small" onclick="noteForm()">Add a note</button></div><div id="notes"><span class="muted">Loading…</span></div>
+  <div id="dlv"></div><div id="retail"></div>`);
   RETAIL = { cards: [], staff: [] };
   retailForm = null;
+  NOTEF = null; NOTEA = null;
   RETRY = homeScreen;
+  loadNotes();
   loadRetail();
   loadDeliveries();
 }
@@ -271,7 +286,7 @@ async function joshTab() {
   if (DLV.owner !== true) { TAB = "today"; return homeScreen(); }
   const josh = DLV.cards.reduce((n, c) => n + openJobs(c, ["hold", "noprice", "boxsize"]).length, 0);
   document.getElementById("own-josh").innerHTML = `<button class="big" onclick="joshScreen()">price decisions${josh ? ` (${josh})` : ""}</button>`;
-  document.getElementById("own-needs").innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="big" onclick="dueScreen()">orders due today</button><button class="big" onclick="claimsScreen()">supplier claims</button>`;
+  document.getElementById("own-needs").innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">café lines</button><button class="big" onclick="dueScreen()">orders due today</button><button class="big" onclick="claimsScreen()">supplier claims</button><button class="big" onclick="notesHistory()">shift notes history</button>`;
   cafeCount(v);
 }
 
@@ -1364,13 +1379,13 @@ async function addPhotos(files) {
 }
 function resumeDraft() { if (!DRAFT) return homeScreen(); S = { dept: DRAFT.dept, supplier: DRAFT.supplier, photos: DRAFT.photos, op: DRAFT.op, uncertain: DRAFT.uncertain, receipt: null }; DRAFT = null; photoScreen(); }
 function discardDraft() { DRAFT = null; homeScreen(); }
-function shrink(file) {
+function shrink(file, max = 2000, quality = 0.82) {
   return new Promise((res, rej) => {
     const img = new Image(); img.onload = () => {
-      const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+      const k = Math.min(1, max / Math.max(img.width, img.height));
       const c = document.createElement("canvas"); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
-      res(c.toDataURL("image/jpeg", 0.82));
+      res(c.toDataURL("image/jpeg", quality));
     }; img.onerror = rej; img.src = URL.createObjectURL(file);
   });
 }
@@ -1994,6 +2009,221 @@ async function calSave() {
 
 document.addEventListener("click", idle); document.addEventListener("input", idle);
 homeScreen();
+
+// ---------- Notes for next shift (v29, 5 Dec 2026). One shared list on every iPad (shift_notes, via delivery-app).
+// Add: type, optional department, text (280), Use soon: use-by (+ optional item from the Running low search and qty),
+// optional photo, then tap your name. The op_id is kept until the server gives a definite answer, so tapping the name
+// again after a lost reply never adds it twice. Clearing (use-by, 2-day heads-ups) is worked out by the server from
+// Melbourne dates. Done and Pin need a name too. Nothing here changes Square, stock, prices or invoices.
+const NOTE_KIND = { use_soon: "Use soon", unfinished: "Unfinished job", heads_up: "Heads-up" };
+const NOTE_DEPTS = ["Cafe", "Grocer", "Gift Store", "Garden"];
+const NOTE_PRIVACY = "Notes are visible to all staff on this iPad, so leave out anything personal.";
+// var, not let: homeScreen() runs at start-up, before this part of the script is reached
+var NOTES = { open: [], done_today: [], staff: [], owner: false, today: null }, NOTEF = null, NOTE_FLASH = "", noteT, NOTE_SEQ = 0;
+// "Fern, Sat 2:40pm" (Melbourne)
+function noteWhen(iso) {
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", hour: "numeric", minute: "2-digit", hour12: true })
+      .formatToParts(new Date(iso)).map(x => [x.type, x.value]));
+    return `${p.weekday} ${p.hour}:${p.minute}${String(p.dayPeriod || "").toLowerCase().replace(/\./g, "")}`;
+  } catch (e) { return ""; }
+}
+function noteDay(d) {
+  if (!d) return "";
+  if (d === melDate(0)) return "today";
+  if (d === melDate(1)) return "tomorrow";
+  try { return new Date(d + "T00:00:00Z").toLocaleDateString("en-AU", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).replace(",", ""); } catch (e) { return d; }
+}
+const noteNames = () => { const s = (NOTES.staff && NOTES.staff.length ? NOTES.staff : DLV.staff) || []; return OWNER ? ["Josh", ...s.filter(n => n !== "Josh")] : s; };
+function noteCard(n, done) {
+  const urgent = n.urgent === true && !done;
+  const kindPill = `<span class="pill${n.kind === "use_soon" ? (urgent ? " bad" : " warn") : n.kind === "unfinished" ? "" : " staff"}">${NOTE_KIND[n.kind] || ""}</span>`;
+  const extra = n.kind === "use_soon" ? [n.item ? esc(n.item) : "", n.qty != null ? "qty " + num(n.qty) : "",
+    n.use_by ? `<b${urgent ? ' class="red"' : ""}>use by ${esc(noteDay(n.use_by))}</b>` : ""].filter(Boolean).join(" · ") : "";
+  const btns = done ? "" : `<div class="row" style="margin-top:10px"><button class="secondary small" onclick="noteAct(${Number(n.id)},'done')">Done</button>${n.kind === "heads_up"
+    ? `<button class="secondary small" onclick="noteAct(${Number(n.id)},'${n.pinned ? "unpin" : "pin"}')">${n.pinned ? "Unpin" : "Pin"}</button>` : ""}</div>`;
+  return `<div class="card nnote${urgent ? " urgent" : ""}${done ? " done" : ""}" id="note${Number(n.id)}">${n.photo_url ? `<img class="nthumb" src="${esc(n.photo_url)}" alt="Photo" onclick="notePhoto(${Number(n.id)})">` : ""}
+    <div>${kindPill}${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}${n.pinned ? `<span class="pill">Pinned</span>` : ""}</div>
+    <div class="nbody">${esc(n.body)}</div>${extra ? `<div class="muted">${extra}</div>` : ""}
+    <div class="muted">${esc(n.created_by)}, ${esc(noteWhen(n.created_at))}${done && n.done_by ? ` — done by ${esc(n.done_by)}, ${esc(noteWhen(n.done_at))}` : ""}${n.has_photo && !n.photo_url ? " · photo not loaded" : ""}</div>${btns}</div>`;
+}
+async function loadNotes() {
+  const v = VIEW, r = await api("/notes");
+  const box = document.getElementById("notes");
+  if (v !== VIEW || !box) return;
+  if (!r.ok || !Array.isArray(r.body.open)) { box.innerHTML = loadErr(r, "the notes", "loadNotes()"); return; }
+  NOTES = { open: r.body.open, done_today: r.body.done_today || [], staff: r.body.staff || [], owner: r.body.owner === true, today: r.body.today };
+  drawNotes();
+}
+function drawNotes() {
+  const box = document.getElementById("notes"); if (!box) return;
+  const flash = NOTE_FLASH; NOTE_FLASH = "";
+  const done = NOTES.done_today || [];
+  box.innerHTML = `${flash ? `<div class="note ok">${esc(flash)}</div>` : ""}${NOTES.open.length ? NOTES.open.map(n => noteCard(n, false)).join("") : `<p class="muted" style="margin:0 0 12px">No notes. Add one if the next shift needs to know something.</p>`}
+    ${done.length ? `<details class="ndone"><summary>Done today (${done.length})</summary>${done.map(n => noteCard(n, true)).join("")}</details>` : ""}`;
+}
+function notePhoto(id) {
+  const n = [...NOTES.open, ...(NOTES.done_today || [])].find(x => x.id === id) || (NOTEH.notes || []).find(x => x.id === id);
+  if (!n || !n.photo_url) return;
+  const back = SCREEN === "notes-history" ? "notesHistory()" : "homeScreen()";
+  $(`<h2>${esc(NOTE_KIND[n.kind] || "Note")}</h2><p class="q">${esc(n.body)}</p><img src="${esc(n.photo_url)}" alt="Photo" style="max-width:100%;border-radius:var(--r);border:1px solid var(--line)">
+    <div class="row"><button class="secondary" onclick="${back}">Back</button></div>`);
+}
+// Done / Pin / Unpin: tap your name. Both are safe to repeat (the server answers already done / unchanged).
+var NOTEA = null;
+function noteAct(id, act) {
+  const n = NOTES.open.find(x => x.id === id); if (!n) return homeScreen();
+  NOTEA = { id, act, pending: false };
+  const head = act === "done" ? "Tick off this note" : act === "pin" ? "Pin this heads-up" : "Unpin this heads-up";
+  $(`<h2>${head}</h2><p class="q">${esc(n.body)}</p>${act === "pin" ? `<p class="muted" style="margin-top:-6px">A pinned heads-up stays on Today until someone ticks it Done or unpins it.</p>` : ""}
+    <h3>Tap your name</h3><div class="grid">${noteNames().map((x, k) => `<button class="big" onclick="noteActSave(${k})">${esc(x)}</button>`).join("")}</div>
+    <p id="nact-msg" role="status"></p><div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+  SCREEN = "note-act";
+}
+async function noteActSave(k) {
+  const a = NOTEA; if (!a || a.pending) return;
+  const by = noteNames()[k], msg = document.getElementById("nact-msg");
+  a.pending = true; if (msg) msg.textContent = "Saving…";
+  try {
+    const path = `/notes/${a.id}/${a.act === "done" ? "done" : "pin"}`;
+    const r = await api(path, { method: "POST", body: JSON.stringify(a.act === "done" ? { by } : { by, pinned: a.act === "pin" }), inline: true });
+    if (NOTEA !== a) return;
+    if (r.ok && r.body.ok) {
+      const n = r.body.note || {};
+      NOTE_FLASH = a.act === "done" ? (r.body.already_done ? `Already ticked off by ${n.done_by || "someone"}.` : "Ticked off.") : a.act === "pin" ? "Pinned." : "Unpinned.";
+      NOTEA = null; TAB = "today"; return homeScreen();
+    }
+    const uncertain = r.status === 0 || r.status >= 500;
+    const m = document.getElementById("nact-msg");
+    if (m) m.innerHTML = `<span class="note err" style="display:block">${uncertain ? `${r.status === 0 ? "No connection — this wasn't confirmed." : "The app couldn't confirm it."} Tap <b>${esc(by)}</b> again.` : esc(r.body.error || "Couldn't save. Try again.")}</span>`;
+  } finally { a.pending = false; }
+}
+// ---- add a note
+function noteForm() {
+  NOTEF = { op: newOp(), kind: null, dept: null, body: "", useBy: "", item: null, itemText: "", qty: "", photo: null, q: "", results: null, pending: false, sig: null };
+  drawNoteForm();
+}
+function noteKeep() {   // copy what's typed into NOTEF before a redraw
+  const f = NOTEF; if (!f) return;
+  const g = (id) => document.getElementById(id);
+  if (g("nf-body")) f.body = g("nf-body").value;
+  if (g("nf-useby")) f.useBy = g("nf-useby").value;
+  if (g("nf-qty")) f.qty = g("nf-qty").value;
+  if (g("nf-q")) f.q = g("nf-q").value;
+}
+function drawNoteForm(msg = "") {
+  const f = NOTEF; if (!f) return homeScreen();
+  const chip = (on, label, call) => `<button class="secondary small${on ? " on" : ""}" onclick="${call}">${label}</button>`;
+  const today = melDate(0), max = melDate(60);
+  const item = f.item ? `<div class="row" style="margin-top:0"><span class="pill staff">${esc(f.item.name)}</span><button class="secondary small" onclick="noteItem(null)">Change</button></div>`
+    : f.itemText ? `<div class="row" style="margin-top:0"><span class="pill staff">${esc(f.itemText)}</span><span class="muted">as typed</span><button class="secondary small" onclick="noteItem(null)">Change</button></div>`
+    : `<div class="row" style="margin-top:0"><input id="nf-q" type="search" placeholder="Product name or barcode" autocomplete="off" value="${esc(f.q)}" style="flex:1;min-width:220px"
+        oninput="clearTimeout(noteT);noteT=setTimeout(noteSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('nf-q');if(i){i.value=v;noteSearch();}})">Scan barcode</button></div><div id="nf-res" style="margin-top:10px"></div>`;
+  $(`<h2>Add a note for the next shift</h2>
+    <p class="q" style="margin-bottom:6px">Type</p><div class="row days" style="margin-top:0">${Object.keys(NOTE_KIND).map(k => chip(f.kind === k, NOTE_KIND[k], `noteKind('${k}')`)).join("")}</div>
+    <p class="q" style="margin:14px 0 6px">Department (optional)</p><div class="row days" style="margin-top:0">${NOTE_DEPTS.map(d => chip(f.dept === d, deptLabel(d), `noteDept('${d}')`)).join("")}</div>
+    <label style="display:block;margin-top:14px">Note<textarea id="nf-body" rows="3" maxlength="280" placeholder="${f.kind === "use_soon" ? "e.g. open tub of ricotta in the café fridge" : f.kind === "unfinished" ? "e.g. half the garden pots are re-priced, back row still to do" : "e.g. courier coming Monday for the return"}"
+      oninput="document.getElementById('nf-count').textContent=[...this.value].length+'/280'">${esc(f.body)}</textarea></label>
+    <div class="muted" id="nf-count" style="text-align:right">${[...f.body].length}/280</div>
+    ${f.kind === "use_soon" ? `<div class="card" style="margin-top:6px"><h3>Use by</h3><div class="row days" style="margin-top:0">${chip(f.useBy === today, "Today", `noteUseBy('${today}')`)}${chip(f.useBy === melDate(1), "Tomorrow", `noteUseBy('${melDate(1)}')`)}
+        <input id="nf-useby" type="date" min="${today}" max="${max}" value="${esc(f.useBy)}" style="width:auto" onchange="noteUseBy(this.value)"></div>
+      <h3 style="margin-top:16px">Item (optional)</h3>${item}
+      <label style="display:block;margin-top:12px;max-width:240px">Quantity (optional)<input id="nf-qty" inputmode="decimal" maxlength="8" value="${esc(f.qty)}" placeholder="e.g. 2"></label></div>` : ""}
+    <div class="row">${f.photo ? `<img src="${f.photo}" alt="Photo" class="nthumb" style="float:none"><button class="secondary small" onclick="notePhotoSet(null)">Remove photo</button>`
+      : `<label class="secondary" style="display:inline-flex;align-items:center">Add photo (optional)<input type="file" accept="image/*" capture="environment" class="hidden" onchange="notePhotoSet(this.files)"></label>`}</div>
+    <h3 style="margin-top:22px">Tap your name to save</h3><div class="grid">${noteNames().map((n, k) => `<button class="big" onclick="noteSave(${k})">${esc(n)}</button>`).join("")}</div>
+    <p class="muted" style="margin-top:12px">${NOTE_PRIVACY}</p>
+    <p id="nf-msg" role="status">${msg}</p><div class="row"><button class="secondary" onclick="homeScreen()">Cancel</button></div>`);
+  SCREEN = "note-form";
+  if (!f.item && !f.itemText && f.results) drawNoteResults();
+}
+function noteKind(k) { noteKeep(); NOTEF.kind = k; drawNoteForm(); }
+function noteDept(d) { noteKeep(); NOTEF.dept = NOTEF.dept === d ? null : d; drawNoteForm(); }
+function noteUseBy(d) { noteKeep(); NOTEF.useBy = d || ""; drawNoteForm(); }
+function noteItem(i) {
+  noteKeep();
+  const f = NOTEF;
+  if (i === null) { f.item = null; f.itemText = ""; }
+  else if (i < 0) { f.item = null; f.itemText = f.q.trim().slice(0, 120); }
+  else { const x = (f.results || [])[i]; if (x) { f.item = { stock_item_id: x.stock_item_id, name: x.name }; f.itemText = ""; } }
+  f.results = null;
+  drawNoteForm();
+}
+async function notePhotoSet(files) {
+  noteKeep();
+  if (!files) { NOTEF.photo = null; return drawNoteForm(); }
+  const file = files[0]; if (!file) return;
+  const f = NOTEF;
+  try { const p = await shrink(file, 1280, 0.8); if (NOTEF === f) { f.photo = p; drawNoteForm(); } }
+  catch (e) { if (NOTEF === f) drawNoteForm(`<span class="note err" style="display:block">That photo couldn't be read. Try again.</span>`); }
+}
+async function noteSearch() {
+  const f = NOTEF, inp = document.getElementById("nf-q"); if (!f || !inp) return;
+  f.q = inp.value; const q = f.q.trim(), box = document.getElementById("nf-res");
+  if (q.length < 2) { f.results = null; if (box) box.innerHTML = ""; return; }
+  const seq = ++NOTE_SEQ, v = VIEW;
+  if (box) box.innerHTML = `<span class="muted">Searching…</span>`;
+  const r = await api("/order-items/search?q=" + encodeURIComponent(q));
+  if (seq !== NOTE_SEQ || v !== VIEW || NOTEF !== f) return;
+  if (!r.ok || !Array.isArray(r.body)) { const b = document.getElementById("nf-res"); if (b) b.innerHTML = `<div class="note err">Search isn't working right now. You can still type the item in the note.</div>`; return; }
+  f.results = r.body;
+  drawNoteResults();
+}
+function drawNoteResults() {
+  const f = NOTEF, box = document.getElementById("nf-res"); if (!f || !box) return;
+  box.innerHTML = `<div class="grid">${(f.results || []).slice(0, 8).map((x, i) => `<button class="big" style="text-align:left;min-height:0;padding:12px 14px" onclick="noteItem(${i})"><b>${esc(x.name)}</b><br><span class="muted">${esc(deptLabel(x.department || ""))}</span></button>`).join("")}
+    <button class="big" style="text-align:left;min-height:0;padding:12px 14px" onclick="noteItem(-1)"><b>Not listed?</b><br><span class="muted">Use “${esc(f.q.trim())}” as typed</span></button></div>`;
+}
+async function noteSave(k) {
+  const f = NOTEF; if (!f || f.pending) return;
+  noteKeep();
+  const by = noteNames()[k], msg = document.getElementById("nf-msg");
+  const say = (t) => { if (msg) msg.innerHTML = `<span class="note err" style="display:block">${t}</span>`; };
+  const text = f.body.trim();
+  if (!f.kind) return say("Pick the type first: Use soon, Unfinished job or Heads-up.");
+  if (!text) return say("Type the note first.");
+  if ([...text].length > 280) return say("Keep the note to 280 characters.");
+  const body = { op_id: f.op, by, kind: f.kind, department: f.dept, body: text };
+  if (f.kind === "use_soon") {
+    if (!f.useBy) return say("Pick the use-by date.");
+    if (f.useBy < melDate(0) || f.useBy > melDate(60)) return say("Pick a use-by date from today up to 60 days away.");
+    body.use_by = f.useBy;
+    if (f.item) body.stock_item_id = f.item.stock_item_id; else if (f.itemText) body.item_text = f.itemText;
+    if (String(f.qty).trim()) {
+      const q = Number(String(f.qty).trim());
+      if (!(q > 0 && q <= 1000)) return say("Quantity can be more than 0 and up to 1000, or leave it blank.");
+      body.qty = q;
+    }
+  }
+  if (f.photo) body.photo = f.photo;
+  // the same op_id is re-sent on retry; a change of what is sent needs a new one (the server refuses a reused op_id)
+  const sig = JSON.stringify({ ...body, op_id: null, photo: f.photo ? f.photo.length + f.photo.slice(-40) : null });
+  if (f.sig && f.sig !== sig) f.op = body.op_id = newOp();
+  f.sig = sig; f.pending = true; if (msg) msg.textContent = "Saving…";
+  try {
+    const r = await api("/notes", { method: "POST", body: JSON.stringify(body), inline: true });
+    if (NOTEF !== f) return;
+    if (r.ok && r.body.ok) { NOTEF = null; NOTE_FLASH = "Note added. Everyone sees it on Today."; TAB = "today"; return homeScreen(); }
+    const uncertain = r.status === 0 || r.status >= 500;
+    say(uncertain ? `${r.status === 0 ? "No connection — this wasn't confirmed." : esc(r.body.error || "The app couldn't confirm whether this was saved.")} Tap <b>${esc(by)}</b> again — it won't be added twice.`
+      : esc(r.body.error || "Couldn't save. Try again."));
+  } finally { f.pending = false; }
+}
+// ---- Josh only: notes history (done and expired, last 30 days)
+var NOTEH = { notes: [] };
+async function notesHistory() {
+  $(`<h2>Shift notes history</h2><div class="spinner"></div>`);
+  RETRY = notesHistory;
+  const v = VIEW, r = await api("/notes/history");
+  if (v !== VIEW) return;
+  if (!r.ok || !Array.isArray(r.body.notes)) return $(`<h2>Shift notes history</h2>${loadErr(r, "the notes history", "notesHistory()")}${backHome}`);
+  NOTEH = r.body;
+  const why = (n) => n.kind === "use_soon" ? `Cleared after its use-by date (${esc(noteDay(n.use_by))})` : "Cleared after 2 days";
+  $(`<h2>Shift notes history</h2><p class="q">Notes ticked off or cleared in the last 30 days. Only you see this. Nothing is deleted.</p>
+    ${NOTEH.notes.length ? NOTEH.notes.map(n => n.done_by ? noteCard(n, true) : noteCard(n, true).replace(/<\/div>$/, `<div class="muted"><b>${why(n)}</b></div></div>`)).join("") : `<p class="muted">Nothing yet.</p>`}
+    <div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+  SCREEN = "notes-history";
+}
 
 // ---------- This shift (v27, 5 Dec 2026). Built from what is saved in the app: nothing to type, nothing written.
 let SHIFT = null;

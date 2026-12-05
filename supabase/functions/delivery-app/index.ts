@@ -40,6 +40,7 @@ import { retailOwnerRoute, retailRoute } from "./retail.ts";
 import { orderOwnerRoute, orderRoute } from "./ordering.ts";
 import { recentLinesRoute } from "./recent.ts";
 import { pilotRoute } from "./pilots.ts";
+import { NOTES_BUCKET, noteRoute, type NoteStore } from "./notes.ts";
 
 // v23 (29 Nov 2026): "Match existing product" can pick a live Square product with no Supabase link yet:
 //   GET /retail-lines/:id/search?square=1 -> delivery_retail_search_all; POST .../existing with square_variation_id
@@ -56,9 +57,12 @@ import { pilotRoute } from "./pilots.ts";
 //   closes with evidence; costs only with the owner key). Needs migration 20261205_shift_claims_bread first.
 // v28 (4 Dec 2026): GET /owner/bread-helper (Dench bread order helper) removed at Josh's request; unknown owner path now.
 //   Deploy before migrations/20261206_drop_bread_helper.sql, which drops bread_order_helper.
-export const BUILD = "delivery-app v28 2026-12-04 no-bread-helper";
+// v29 (5 Dec 2026): Notes for next shift (notes.ts). Device key: GET/POST /notes, POST /notes/:id/done, POST /notes/:id/pin;
+//   owner key: GET /notes/history. Photos in the private bucket shift-note-photos (signed links only).
+//   Needs migration 20261207_shift_notes first.
+export const BUILD = "delivery-app v29 2026-12-05 shift-notes";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts and pilots.ts.
-export const SOURCE_SHA = { index: "4c71f328ba27b6a55c97a7ff2f1d87474293f1041f2804a3cd1aaa5c2c7cd3fc", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "9d19c9a324c16c5fa57d7155f26869878dc48095942fd17dc4c744fffe43e273" };
+export const SOURCE_SHA = { index: "930bd09e449c99f7a3c9ca80c81ad8a923196942307909d374700b32ff6cc0ea", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "9d19c9a324c16c5fa57d7155f26869878dc48095942fd17dc4c744fffe43e273", notes: "390202faaa42d47d6e741e0a0ebd494c8474ebe5ae04ec7c7fd318d817b7ec15" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -124,6 +128,19 @@ const DEPS: Deps = {
   now: () => new Date(),
   sha256: async (d) => hex(await crypto.subtle.digest("SHA-256", typeof d === "string" ? new TextEncoder().encode(d) : new Uint8Array(d))),
   uuid: () => crypto.randomUUID(),
+};
+const NOTE_STORE: NoteStore = {
+  upload: async (path, bytes) => {
+    const r = await SB.storage.from(NOTES_BUCKET).upload(path, bytes, { contentType: "image/jpeg", upsert: false });
+    if (!r.error) return { error: null };
+    const e = r.error as { message: string; statusCode?: string | number };
+    return { error: { message: e.message }, exists: String(e.statusCode ?? "") === "409" || /already exists|duplicate/i.test(e.message) };
+  },
+  sign: async (paths) => {
+    const { data, error } = await SB.storage.from(NOTES_BUCKET).createSignedUrls(paths, 3600);
+    if (error || !data) return {};
+    return Object.fromEntries(data.filter((x) => x.signedUrl && !x.error && x.path).map((x) => [x.path as string, x.signedUrl]));
+  },
 };
 function setup(body: unknown) {
   return fetch(`${URL_}/functions/v1/new-stock-setup`, { method: "POST", headers: { "content-type": "application/json", "x-poppies-key": HOOK_KEY }, body: JSON.stringify(body) });
@@ -288,6 +305,14 @@ Deno.serve(async (req) => {
       const staff = async () => (await cfg("delivery_staff_names")).split(",").map((n) => n.trim()).filter(Boolean);
       // deno-lint-ignore no-explicit-any
       const out = await pilotRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>,
+        req.method, path, () => req.json(), staff, w.owner);
+      if (out) return json(out.body, out.status);
+    }
+    // ---- Notes for next shift (v29)
+    if (path === "/notes" || path.startsWith("/notes/")) {
+      const staff = async () => (await cfg("delivery_staff_names")).split(",").map((n) => n.trim()).filter(Boolean);
+      // deno-lint-ignore no-explicit-any
+      const out = await noteRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>, NOTE_STORE,
         req.method, path, () => req.json(), staff, w.owner);
       if (out) return json(out.body, out.status);
     }
