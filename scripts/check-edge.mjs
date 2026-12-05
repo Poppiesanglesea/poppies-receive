@@ -11,12 +11,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const dir = new URL('../supabase/functions/delivery-app/', import.meta.url);
-const FILES = ['index.ts', 'auth.ts', 'receipts.ts', 'tags.ts', 'retail.ts', 'ordering.ts', 'recent.ts', 'pilots.ts', 'notes.ts'];
-const KEYS = ['index', 'auth', 'receipts', 'tags', 'retail', 'ordering', 'recent', 'pilots', 'notes'];  // SOURCE_SHA keys, same order as FILES
+const FILES = ['index.ts', 'auth.ts', 'receipts.ts', 'tags.ts', 'retail.ts', 'ordering.ts', 'recent.ts', 'pilots.ts', 'notes.ts', 'garden.ts'];
+const KEYS = ['index', 'auth', 'receipts', 'tags', 'retail', 'ordering', 'recent', 'pilots', 'notes', 'garden'];  // SOURCE_SHA keys, same order as FILES
 const REQUIRED = {
   'index.ts': ['Deno.serve(', 'from "./auth.ts"', 'export const BUILD = "', 'export const SOURCE_SHA = {', '"/health"', '"/deliveries"', 'retailRoute(', 'retailOwnerRoute(', 'from "./retail.ts"',
                '"/recent-deliveries"', '"/prices/all"', '"/recent"', '"/suppliers"', '"/receipts"', 'op_id', 'ConfigUnavailable', 'whoFromHeaders', 'from "./receipts.ts"', 'from "./tags.ts"', 'confirmTag(', 'price_op_resolve',
-               'from "./ordering.ts"', 'orderRoute(', 'orderOwnerRoute(', 'from "./recent.ts"', 'recentLinesRoute(', 'from "./pilots.ts"', 'pilotRoute(', 'from "./notes.ts"', 'noteRoute(', 'NOTES_BUCKET'],
+               'from "./ordering.ts"', 'orderRoute(', 'orderOwnerRoute(', 'from "./recent.ts"', 'recentLinesRoute(', 'from "./pilots.ts"', 'pilotRoute(', 'from "./notes.ts"', 'noteRoute(', 'NOTES_BUCKET', 'from "./garden.ts"', 'gardenRoute(', '"garden-lookup"'],
   'auth.ts': ['export class ConfigUnavailable', 'export function makeCfg', 'export async function whoFromHeaders'],
   'tags.ts': ['export async function confirmTag', 'delivery_tag_claim', 'delivery_tag_apply', 'missingClaimFunction'],
   'retail.ts': ['export async function retailRoute', 'export async function retailOwnerRoute', 'delivery_retail_answer', 'delivery_retail_lines_list', 'delivery_retail_search', 'delivery_retail_promote', 'uncertain'],
@@ -24,10 +24,11 @@ const REQUIRED = {
                   'order_request_set_status', 'order_item_search', 'order_due_today', 'order_schedule_list', 'order_schedule_upsert', 'uncertain'],
   'pilots.ts': ['export async function pilotRoute', 'shift_handover', 'claim_report', 'claim_update', 'claim_list', 'uncertain'],
   'notes.ts': ['export async function noteRoute', 'shift_notes_list', 'shift_note_add', 'shift_note_done', 'shift_note_pin', 'shift_notes_history', 'owner_only', 'uncertain', 'signed link'],
+  'garden.ts': ['export async function gardenRoute', 'garden_catalogue', 'garden_media_add', 'garden_media_remove', 'garden_unmatched_add', 'garden_unmatched_list', 'garden_unmatched_done', 'uncertain'],
   'recent.ts': ['export async function recentLinesRoute', 'export function shapeInvoice', 'delivery_invoice_lines'],
   'receipts.ts': ['export async function createReceipt', 'export async function reconcileReceipt', 'status: "uploading"', 'upload_failed'],
 };
-const MIN_BYTES = { 'index.ts': 15000, 'auth.ts': 1500, 'receipts.ts': 5000, 'tags.ts': 1000, 'retail.ts': 1500, 'ordering.ts': 3000, 'recent.ts': 1500, 'pilots.ts': 5000, 'notes.ts': 5000 };
+const MIN_BYTES = { 'index.ts': 15000, 'auth.ts': 1500, 'receipts.ts': 5000, 'tags.ts': 1000, 'retail.ts': 1500, 'ordering.ts': 3000, 'recent.ts': 1500, 'pilots.ts': 5000, 'notes.ts': 5000, 'garden.ts': 5000 };
 const SHA_LINE = /^export const SOURCE_SHA = \{[^\n]*\};\n/m;
 const sha = (t) => createHash('sha256').update(t).digest('hex');
 const path = (f) => fileURLToPath(new URL(f, dir));

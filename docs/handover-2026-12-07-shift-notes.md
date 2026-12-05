@@ -14,7 +14,7 @@ Nothing here orders, emails a supplier, posts to a ledger, or changes Square, st
     Running low search box (type or scan; "Not listed?" keeps the typed words) and a quantity.
   - Photo (optional): shrunk to 1280 px JPEG on the iPad.
   - Name: tap your name (the staff list from `app_config.delivery_staff_names`; Josh's device also shows Josh).
-  - Under the form: "Notes are visible to all staff on this iPad, so leave out anything personal."
+  - Under the form: "All staff can read these notes across the shop’s iPads. Leave out anything personal."
 - **Each note shows:** type, department, text, item/qty/use-by where set, photo thumbnail (tap to enlarge), and who/when
   ("Fern, Sat 2:40pm", Melbourne time).
 - **Order:** Use soon (soonest use-by first; red when the use-by is today), then Unfinished jobs (oldest first), then
