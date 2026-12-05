@@ -39,7 +39,7 @@ import { confirmTag, type RpcErr } from "./tags.ts";
 import { retailOwnerRoute, retailRoute } from "./retail.ts";
 import { orderOwnerRoute, orderRoute } from "./ordering.ts";
 import { recentLinesRoute } from "./recent.ts";
-import { pilotRoute } from "./pilots.ts";
+import { CLAIMS_BUCKET, pilotRoute, type ClaimStore } from "./pilots.ts";
 import { NOTES_BUCKET, noteRoute, type NoteStore } from "./notes.ts";
 import { gardenRoute, type GardenStore } from "./garden.ts";
 
@@ -72,9 +72,11 @@ import { gardenRoute, type GardenStore } from "./garden.ts";
 //   20261209_shift_notes_use_soon_optional_text first (before it, an empty-text Use soon is refused by the database).
 // v33 (5 Dec 2026): Access-Control-Max-Age on every reply, so the iPad stops repeating the CORS preflight before each
 //   request. index.ts only; no migration needed.
-export const BUILD = "delivery-app v33 2026-12-05 preflight-cache";
+// v34 (5 Dec 2026): supplier claims take one optional photo (pilots.ts), stored in the private bucket claim-photos.
+//   Needs migration 20261212_claim_photos first (the old Edge keeps working after that migration; this one needs it).
+export const BUILD = "delivery-app v34 2026-12-05 claim-photos";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts and garden.ts.
-export const SOURCE_SHA = { index: "acd489a689767a950a36d4913811129d957770de5d4a978842d12950d70ad451", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "9d19c9a324c16c5fa57d7155f26869878dc48095942fd17dc4c744fffe43e273", notes: "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3" };
+export const SOURCE_SHA = { index: "a9413b276e6a10f2811ba0887aa95cd0569c8c7a24e69bb03650209bc3260d2c", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca", notes: "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -153,6 +155,19 @@ const NOTE_STORE: NoteStore = {
   },
   sign: async (paths) => {
     const { data, error } = await SB.storage.from(NOTES_BUCKET).createSignedUrls(paths, 3600);
+    if (error || !data) return {};
+    return Object.fromEntries(data.filter((x) => x.signedUrl && !x.error && x.path).map((x) => [x.path as string, x.signedUrl]));
+  },
+};
+const CLAIM_STORE: ClaimStore = {   // private bucket claim-photos (v34): same upload/sign rules as notes
+  upload: async (path, bytes) => {
+    const r = await SB.storage.from(CLAIMS_BUCKET).upload(path, bytes, { contentType: "image/jpeg", upsert: false });
+    if (!r.error) return { error: null };
+    const e = r.error as { message: string; statusCode?: string | number };
+    return { error: { message: e.message }, exists: String(e.statusCode ?? "") === "409" || /already exists|duplicate/i.test(e.message) };
+  },
+  sign: async (paths) => {
+    const { data, error } = await SB.storage.from(CLAIMS_BUCKET).createSignedUrls(paths, 3600);
     if (error || !data) return {};
     return Object.fromEntries(data.filter((x) => x.signedUrl && !x.error && x.path).map((x) => [x.path as string, x.signedUrl]));
   },
@@ -337,7 +352,7 @@ Deno.serve(async (req) => {
       const staff = async () => (await cfg("delivery_staff_names")).split(",").map((n) => n.trim()).filter(Boolean);
       // deno-lint-ignore no-explicit-any
       const out = await pilotRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>,
-        req.method, path, () => req.json(), staff, w.owner);
+        req.method, path, () => req.json(), staff, w.owner, CLAIM_STORE);
       if (out) return json(out.body, out.status);
     }
     // ---- Garden lookup (v30): read-only to Square; photos in the private bucket garden-lookup

@@ -2392,7 +2392,7 @@ async function loadClaims() {
 function claimForm(sid, lineNo) {
   const l = (INV && INV.source_id === sid ? INV.lines : []).find(x => x.line_no === lineNo);
   if (!l) return invoiceScreen(sid);
-  CLAIMF = { sid, line: l, supplier: INV.supplier, kind: null, by: OWNER ? "Josh" : null, msg: "", typedAffected: false };
+  CLAIMF = { sid, line: l, supplier: INV.supplier, kind: null, by: OWNER ? "Josh" : null, msg: "", typedAffected: false, photo: null };
   drawClaimForm();
   const v = VIEW;
   loadClaims().then(() => { if (v === VIEW && SCREEN === "claim-form") drawClaimForm(true); });
@@ -2409,7 +2409,10 @@ function drawClaimForm(keep) {
     <p class="q">What happened?</p><div class="row seg">${["short", "damaged"].map(k => `<button class="${f.kind === k ? "primary" : "secondary"} small" onclick="claimKind('${k}')">${k === "short" ? "Short — fewer arrived" : "Damaged"}</button>`).join("")}</div>
     <label>How many arrived? <input id="cf-rec" inputmode="decimal" value="${esc(vals.rec)}" oninput="claimAuto()"></label>
     <label>${f.kind === "damaged" ? "How many are damaged?" : "How many are missing?"} <input id="cf-aff" inputmode="decimal" value="${esc(vals.aff)}" oninput="CLAIMF.typedAffected=true"></label>
-    <label>Evidence note (optional) <input id="cf-note" maxlength="300" placeholder="e.g. photo taken, driver told" value="${esc(vals.note)}"></label>
+    <p class="q" style="margin:14px 0 4px">${f.kind === "damaged" ? "Photo of the damage" : "Photo"} <span class="muted">(optional${f.kind === "damaged" ? ", helps Josh claim it" : ", e.g. the docket"})</span></p>
+    <div class="row" id="cf-photo" style="margin-bottom:10px">${f.photo ? `<img src="${f.photo}" alt="Photo" class="nthumb" style="float:none;margin:0"><button class="secondary small" onclick="claimPhotoSet(null)">Remove photo</button>`
+      : `<label class="secondary" style="display:inline-flex;align-items:center">Add photo<input type="file" accept="image/*" capture="environment" class="hidden" onchange="claimPhotoSet(this.files)"></label>`}</div>
+    <label>Evidence note (optional) <input id="cf-note" maxlength="300" placeholder="e.g. driver told, box crushed" value="${esc(vals.note)}"></label>
     <p class="q">Who's reporting?</p><div class="row">${names.map(n => `<button class="${f.by === n ? "primary" : "secondary"} small" onclick="claimBy(${ja(n)})">${esc(n)}</button>`).join("") || `<span class="muted">Loading names…</span>`}</div>
     <div id="cf-msg">${f.msg}</div>
     <div class="row"><button class="primary" onclick="claimSave()">Save claim</button><button class="secondary" onclick="invoiceScreen(${ja(f.sid)})">Back</button></div>
@@ -2420,6 +2423,14 @@ function drawClaimForm(keep) {
 function claimKeep(fn) { const keep = { rec: claimVal("cf-rec"), aff: claimVal("cf-aff"), note: claimVal("cf-note") }; fn(); drawClaimForm(); for (const [k, id] of [["rec", "cf-rec"], ["aff", "cf-aff"], ["note", "cf-note"]]) { const el = document.getElementById(id); if (el) el.value = keep[k]; } }
 function claimKind(k) { claimKeep(() => { if (CLAIMF.kind !== k) CLAIMF.typedAffected = false; CLAIMF.kind = k; }); }
 function claimBy(n) { claimKeep(() => { CLAIMF.by = n; }); }
+// one optional photo per report (5 Dec 2026), shrunk on the iPad to a JPEG like note photos; kept private on the server
+async function claimPhotoSet(files) {
+  const f = CLAIMF; if (!f) return;
+  if (!files) return claimKeep(() => { f.photo = null; });
+  const file = files[0]; if (!file) return;
+  try { const p = await shrink(file, 1280, 0.8); if (CLAIMF === f) claimKeep(() => { f.photo = p; }); }
+  catch (e) { if (CLAIMF === f) claimMsg(`<div class="note err">That photo couldn't be read. Try again.</div>`); }
+}
 function claimAuto() {
   const f = CLAIMF; if (!f || f.kind !== "short" || f.typedAffected) return;
   const rec = Number(claimVal("cf-rec")), el = document.getElementById("cf-aff");
@@ -2437,15 +2448,17 @@ function claimSave() {
   if (affS === "" || !Number.isFinite(aff) || aff <= 0 || aff > max) return err(f.kind === "short" ? `Missing can be 1 to ${num(max)}.` : `Damaged can be 1 to ${num(max)} (no more than arrived).`);
   if (!f.by) return err("Tap your name first.");
   const body = { source_id: f.sid, line_no: f.line.line_no, kind: f.kind, qty_received: rec, qty_affected: aff, note: claimVal("cf-note").trim(), by: f.by };
-  const key = JSON.stringify(body);
+  const photo = f.photo || null;
+  const key = JSON.stringify({ ...body, photo: photo ? photo.length + ":" + photo.slice(-40) : null });   // a new photo is a new report
   const op = CLAIM_OPS[key] || (CLAIM_OPS[key] = newOp());
   return once("claim:" + key, async () => {
     claimMsg(`<span class="muted">Saving…</span>`);
-    const r = await api("/claims", { method: "POST", body: JSON.stringify({ ...body, op_id: op }), inline: true });
+    const r = await api("/claims", { method: "POST", body: JSON.stringify({ ...body, op_id: op, ...(photo ? { photo } : {}) }), inline: true });
     if (SCREEN !== "claim-form" || CLAIMF !== f) return;   // left the form
     const b = r.body || {};
-    if (r.ok && b.ok === true && b.claim) { delete CLAIM_OPS[key]; CLAIM_PICK = false; return claimsScreen(`Saved. ${f.kind === "short" ? "Short" : "Damaged"} ${num(aff)} × ${f.line.description || ""} is reported for Josh.`); }
+    if (r.ok && b.ok === true && b.claim) { delete CLAIM_OPS[key]; CLAIM_PICK = false; return claimsScreen(`Saved. ${f.kind === "short" ? "Short" : "Damaged"} ${num(aff)} × ${f.line.description || ""} is reported for Josh.${photo ? " Photo attached." : ""}`); }
     if (r.status === 409 && b.code === "already_reported") { delete CLAIM_OPS[key]; CLAIM_PICK = false; return claimsScreen(b.error || "Already reported."); }
+    if (r.status === 503 && b.code === "photo_failed") return err(b.error || "The photo didn't upload. Tap Save claim again, or remove the photo.");
     if (r.status === 0 || r.status === 503 || r.status >= 500) return err("The app couldn't confirm whether this was saved. Your answers are still here — tap Save claim again; it won't be saved twice.");
     delete CLAIM_OPS[key];
     err(b.error || "Couldn't save. Check the numbers and try again.");
@@ -2464,15 +2477,21 @@ function claimCard(c) {
   const notes = (c.events || []).filter(e => e.note).map(e => `<li>${esc(e.note)} <span class="muted">— ${esc(e.by || "")}, ${esc(mday(e.at))}</span></li>`).join("");
   const owner = CLAIMS.owner && OWNER;
   const open = c.status !== "closed";
-  return `<div class="card" id="cl-${c.id}"><div class="muted">${esc(c.supplier || "")}${c.invoice_number ? " · #" + esc(c.invoice_number) : ""}${c.invoice_date ? " · " + esc(dday(c.invoice_date)) : ""}</div>
+  return `<div class="card" id="cl-${c.id}">${c.photo_url ? `<img class="nthumb" src="${esc(c.photo_url)}" alt="Photo" onclick="claimPhoto(${Number(c.id)})">` : ""}<div class="muted">${esc(c.supplier || "")}${c.invoice_number ? " · #" + esc(c.invoice_number) : ""}${c.invoice_date ? " · " + esc(dday(c.invoice_date)) : ""}</div>
     <b>${esc(c.description || "")}</b><div>${what}</div>
-    <div class="muted">Reported by ${esc(c.reported_by || "")} · <b>${esc(CLAIM_STATUS[c.status] || c.status)}</b>${c.closed_evidence ? ` · evidence: ${esc(c.closed_evidence)}` : ""}</div>
+    <div class="muted">Reported by ${esc(c.reported_by || "")} · <b>${esc(CLAIM_STATUS[c.status] || c.status)}</b>${c.closed_evidence ? ` · evidence: ${esc(c.closed_evidence)}` : ""}${c.has_photo && !c.photo_url ? " · photo not loaded" : ""}</div>
     ${owner && c.affected_value_ex_gst != null ? `<div class="muted">Invoice value of the affected qty: ${money(c.affected_value_ex_gst)} ex GST (only you see this; nothing is posted)</div>` : ""}
     ${notes ? `<ul>${notes}</ul>` : ""}
-    ${open ? `<div class="row"><input id="cn-${c.id}" maxlength="300" placeholder="${owner ? "Note or evidence (credit note number, replacement invoice/date)" : "Add a note (e.g. photo taken)"}" style="flex:1">
+    ${open ? `<div class="row"><input id="cn-${c.id}" maxlength="300" placeholder="${owner ? "Note or evidence (credit note number, replacement invoice/date)" : "Add a note (e.g. driver told)"}" style="flex:1">
       <button class="secondary small" onclick="claimAct(${c.id}, 'note')">Add note</button></div>
       ${owner ? `<div class="row">${c.status === "reported" ? `<button class="secondary small" onclick="claimAct(${c.id}, 'replacement_due')">Replacement due</button>` : ""}${c.status !== "credit_received" ? `<button class="secondary small" onclick="claimAct(${c.id}, 'credit_received')">Credit received</button>` : ""}<button class="secondary small" onclick="claimAct(${c.id}, 'closed')">Close (uses the note as evidence)</button></div>` : ""}
       <div id="cm-${c.id}"></div>` : ""}</div>`;
+}
+function claimPhoto(id) {
+  const c = CLAIMS.claims.find(x => x.id === id); if (!c || !c.photo_url) return;
+  $(`<h2>${c.kind === "damaged" ? "Damaged" : "Short"}: ${esc(c.description || "")}</h2><p class="q">${esc(c.supplier || "")} · reported by ${esc(c.reported_by || "")}</p><img src="${esc(c.photo_url)}" alt="Photo" style="max-width:100%;border-radius:var(--r);border:1px solid var(--line)">
+    <div class="row"><button class="secondary" onclick="drawClaims()">Back to claims</button></div>`);
+  SCREEN = "claim-photo";
 }
 function drawClaims(msg = "") {
   const p = CLAIMS.pilot, open = CLAIMS.claims.filter(c => c.status !== "closed"), closed = CLAIMS.claims.filter(c => c.status === "closed");
