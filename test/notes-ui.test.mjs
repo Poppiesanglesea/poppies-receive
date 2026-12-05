@@ -141,7 +141,10 @@ test('add: checks type, text and use-by before sending', async () => {
   assert.match(a.el('nf-msg').innerHTML, /from today up to 60 days away/);
   a.el('nf-useby').value = '2027-02-04'; a.run('noteSave(0)');
   assert.match(a.el('nf-msg').innerHTML, /from today up to 60 days away/);
-  a.el('nf-useby').value = '2026-12-06'; a.el('nf-qty').value = '0'; a.run('noteSave(0)');
+  a.el('nf-useby').value = '2026-12-06'; a.run('noteSave(0)');
+  assert.match(a.el('nf-msg').innerHTML, /Pick the item: search and tap it, or type it and tap <b>Not listed\?/);   // v31
+  a.el('nf-q').value = 'Ricotta'; a.run('noteItem(-1)');
+  a.el('nf-qty').value = '0'; a.run('noteSave(0)');
   assert.match(a.el('nf-msg').innerHTML, /Quantity can be more than 0/);
   assert.equal(a.posts().length, 0);
 });

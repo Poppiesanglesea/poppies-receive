@@ -228,7 +228,7 @@ function tabsShow(show, home = !show) {
   if (h) h.className = home ? "" : "hidden";
   drawTabs();
 }
-function goTab(t) { TAB = TABS.includes(t) ? t : "today"; homeScreen(); }
+function goTab(t) { CLAIM_PICK = false; TAB = TABS.includes(t) ? t : "today"; homeScreen(); }
 // 15 minutes idle: back to Today (never during the line check)
 let idleT; function idle(){ clearTimeout(idleT); idleT = setTimeout(() => { if (!S.receipt) { TAB = "today"; homeScreen(); } }, 15*60*1000); }
 async function homeScreen() {
@@ -262,14 +262,17 @@ function todayTab() {
 }
 // Deliveries: New delivery (department picker), Recent deliveries (department buttons), supplier claims.
 async function deliveriesTab() {
-  $(`<h2>New delivery</h2><p class="q">Which department is it for?</p>
+  const pick = CLAIM_PICK && claimPilotOpen();
+  $(`${pick ? `<div class="note" id="claim-pick" style="margin:0 0 14px"><b>Report a short or damaged delivery.</b> In <b>Recent deliveries</b> below, tap the delivery it came on, then tap <b>Short/damaged</b> on that line. Josh then tracks the credit or replacement with the supplier.
+  <div class="row" style="margin-top:8px"><button class="secondary small" onclick="claimPickOff()">Cancel</button></div></div>` : ""}<h2>New delivery</h2><p class="q">Which department is it for?</p>
   <div class="grid">${DEPTS.map(d=>`<button class="big dept" data-d="${d}" onclick="S.dept='${d}';supplierScreen()">${d}</button>`).join("")}</div>
-  <h2>Recent deliveries</h2><p class="muted" style="margin:-6px 0 10px">Deliveries from the last 14 days — retail and café. Tap one to see what came in; tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
+  <h2 id="rd-head">Recent deliveries</h2><p class="muted" style="margin:-6px 0 10px">Deliveries from the last 14 days — retail and café. Tap one to see what came in; tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
   <div class="row seg">${RD_TABS.map(d => `<button id="rd-${d.replace(" ","")}" class="secondary small" onclick="RD.dept='${d}';drawRecent()">${esc(deptLabel(d))}</button>`).join("")}</div>
   <div class="list" id="recent"><span class="muted">Loading…</span></div><div id="months"></div>
   <div class="row" style="margin-top:28px"><button class="secondary" onclick="claimsScreen()">Supplier claims</button></div>`);
   RETAIL = { cards: [], staff: [] };
   retailForm = null;
+  if (pick) { const h = document.getElementById("rd-head"); if (h && h.scrollIntoView) h.scrollIntoView({ block: "start" }); }
   loadRetail();   // for the "Review waiting lines" buttons in the list
   RETRY = homeScreen;
   const v = VIEW;
@@ -773,6 +776,7 @@ async function invoiceScreen(id) {
   const waiting = b.lines.some(l => l.status === "waiting") && RETAIL.cards.some(c => c.source_id === id && c.open > 0);
   $(`<h2>${esc(b.supplier || "Delivery")}${b.invoice_number ? " · #" + esc(b.invoice_number) : ""}</h2>
     <p class="q">${esc(dday(b.invoice_date))} · ${b.lines.length} line${b.lines.length === 1 ? "" : "s"}${b.open_jobs ? ` · <b style="color:var(--warn)">${b.open_jobs} job${b.open_jobs === 1 ? "" : "s"} open</b>` : ""}</p>
+    ${CLAIM_PICK && claimPilotOpen() ? (b.lines.some(claimable) ? `<div class="note">Tap <b>Short/damaged</b> on the line that was short or damaged.</div>` : `<div class="note">This delivery has no lines to report against. Go back and pick another delivery.</div>`) : ""}
     <div class="card" style="padding:8px 12px"><table><thead><tr><th>Product (as invoiced)</th><th>Qty</th><th>Status</th>${cost ? "<th style=\"text-align:right\">Cost ex GST</th>" : ""}</tr></thead><tbody>
     ${b.lines.map(l => `<tr style="border-top:1px solid var(--line)"><td>${esc(l.description || "")}${l.department ? `<div class="muted">${esc(deptLabel(l.department))}</div>` : ""}</td><td style="white-space:nowrap">${qty(l)}</td><td>${st(l)}${claimable(l) ? `<div><button class="secondary small" onclick="claimForm(${ja(id)}, ${l.line_no})">Short/damaged</button></div>` : ""}</td>${cost ? `<td style="text-align:right;white-space:nowrap">${l.line_total_ex_gst != null ? money(l.line_total_ex_gst) : "—"}</td>` : ""}</tr>`).join("")}
     ${cost && b.total_ex != null ? `<tr style="border-top:2px solid var(--line)"><td colspan="3"><b>Lines total</b></td><td style="text-align:right"><b>${money(b.total_ex)}</b></td></tr>` : ""}
@@ -2042,6 +2046,9 @@ const NOTE_DEPTS = ["Cafe", "Grocer", "Gift Store", "Garden"];
 const NOTE_PRIVACY = "All staff can read these notes across the shop’s iPads. Leave out anything personal.";
 // var, not let: homeScreen() runs at start-up, before this part of the script is reached
 var NOTES = { open: [], done_today: [], staff: [], owner: false, today: null }, NOTEF = null, NOTE_FLASH = "", noteT, NOTE_SEQ = 0;
+// v31: blank = only spaces (incl. no-break) or zero-width characters. A Use soon note needs a picked item or typed words.
+const NOTE_INVISIBLE = /[\s\u180e\u200b-\u200d\u2060\ufeff]/g;
+const noteBlank = (v) => typeof v !== "string" || v.replace(NOTE_INVISIBLE, "") === "";
 // "Fern, Sat 2:40pm" (Melbourne)
 function noteWhen(iso) {
   try {
@@ -2140,7 +2147,7 @@ function drawNoteForm(msg = "") {
   const item = f.item ? `<div class="row" style="margin-top:0"><span class="pill staff">${esc(f.item.name)}</span><button class="secondary small" onclick="noteItem(null)">Change</button></div>`
     : f.itemText ? `<div class="row" style="margin-top:0"><span class="pill staff">${esc(f.itemText)}</span><span class="muted">as typed</span><button class="secondary small" onclick="noteItem(null)">Change</button></div>`
     : `<div class="row" style="margin-top:0"><input id="nf-q" type="search" placeholder="Product name or barcode" autocomplete="off" value="${esc(f.q)}" style="flex:1;min-width:220px"
-        oninput="clearTimeout(noteT);noteT=setTimeout(noteSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('nf-q');if(i){i.value=v;noteSearch();}})">Scan barcode</button></div><div id="nf-res" style="margin-top:10px"></div>`;
+        oninput="noteQ(this.value)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('nf-q');if(i){i.value=v;noteSearch();}})">Scan barcode</button></div><div id="nf-res" style="margin-top:10px"></div>`;
   $(`<h2>Add a note for the next shift</h2>
     <p class="q" style="margin-bottom:6px">Type</p><div class="row days" style="margin-top:0">${Object.keys(NOTE_KIND).map(k => chip(f.kind === k, NOTE_KIND[k], `noteKind('${k}')`)).join("")}</div>
     <p class="q" style="margin:14px 0 6px">Department (optional)</p><div class="row days" style="margin-top:0">${NOTE_DEPTS.map(d => chip(f.dept === d, deptLabel(d), `noteDept('${d}')`)).join("")}</div>
@@ -2149,7 +2156,7 @@ function drawNoteForm(msg = "") {
     <div class="muted" id="nf-count" style="text-align:right">${[...f.body].length}/280</div>
     ${f.kind === "use_soon" ? `<div class="card" style="margin-top:6px"><h3>Use by</h3><div class="row days" style="margin-top:0">${chip(f.useBy === today, "Today", `noteUseBy('${today}')`)}${chip(f.useBy === melDate(1), "Tomorrow", `noteUseBy('${melDate(1)}')`)}
         <input id="nf-useby" type="date" min="${today}" max="${max}" value="${esc(f.useBy)}" style="width:auto" onchange="noteUseBy(this.value)"></div>
-      <h3 style="margin-top:16px">Item (optional)</h3>${item}
+      <h3 style="margin-top:16px">Item</h3>${f.item || f.itemText ? "" : `<p class="muted" style="margin:-4px 0 8px">Search and tap the item. Not in the list? Type it and tap <b>Not listed?</b></p>`}${item}
       <label style="display:block;margin-top:12px;max-width:240px">Quantity (optional)<input id="nf-qty" inputmode="decimal" maxlength="8" value="${esc(f.qty)}" placeholder="e.g. 2"></label></div>` : ""}
     <div class="row">${f.photo ? `<img src="${f.photo}" alt="Photo" class="nthumb" style="float:none"><button class="secondary small" onclick="notePhotoSet(null)">Remove photo</button>`
       : `<label class="secondary" style="display:inline-flex;align-items:center">Add photo (optional)<input type="file" accept="image/*" capture="environment" class="hidden" onchange="notePhotoSet(this.files)"></label>`}</div>
@@ -2162,11 +2169,22 @@ function drawNoteForm(msg = "") {
 function noteKind(k) { noteKeep(); NOTEF.kind = k; drawNoteForm(); }
 function noteDept(d) { noteKeep(); NOTEF.dept = NOTEF.dept === d ? null : d; drawNoteForm(); }
 function noteUseBy(d) { noteKeep(); NOTEF.useBy = d || ""; drawNoteForm(); }
+// typing in the item search: keep f.q current at once (the "Not listed?" label too), search after a pause
+function noteQ(v) {
+  const f = NOTEF; if (!f) return;
+  f.q = String(v || "");
+  const nl = document.getElementById("nf-nl"); if (nl) nl.textContent = f.q.trim();
+  clearTimeout(noteT); noteT = setTimeout(noteSearch, 250);
+}
 function noteItem(i) {
   noteKeep();
   const f = NOTEF;
   if (i === null) { f.item = null; f.itemText = ""; }
-  else if (i < 0) { f.item = null; f.itemText = f.q.trim().slice(0, 120); }
+  else if (i < 0) {   // "Not listed?": the words in the search box now, never blank
+    const words = String(f.q || "").trim();
+    if (noteBlank(words)) return drawNoteForm(`<span class="note err" style="display:block">Type the item in the search box first, then tap <b>Not listed?</b></span>`);
+    f.item = null; f.itemText = words.slice(0, 120);
+  }
   else { const x = (f.results || [])[i]; if (x) { f.item = { stock_item_id: x.stock_item_id, name: x.name }; f.itemText = ""; } }
   f.results = null;
   drawNoteForm();
@@ -2187,14 +2205,16 @@ async function noteSearch() {
   if (box) box.innerHTML = `<span class="muted">Searching…</span>`;
   const r = await api("/order-items/search?q=" + encodeURIComponent(q));
   if (seq !== NOTE_SEQ || v !== VIEW || NOTEF !== f) return;
-  if (!r.ok || !Array.isArray(r.body)) { const b = document.getElementById("nf-res"); if (b) b.innerHTML = `<div class="note err">Search isn't working right now. You can still type the item in the note.</div>`; return; }
-  f.results = r.body;
+  if (!r.ok || !Array.isArray(r.body)) { f.results = []; f.searchErr = true; return drawNoteResults(); }
+  f.results = r.body; f.searchErr = false;
   drawNoteResults();
 }
 function drawNoteResults() {
   const f = NOTEF, box = document.getElementById("nf-res"); if (!f || !box) return;
-  box.innerHTML = `<div class="grid">${(f.results || []).slice(0, 8).map((x, i) => `<button class="big" style="text-align:left;min-height:0;padding:12px 14px" onclick="noteItem(${i})"><b>${esc(x.name)}</b><br><span class="muted">${esc(deptLabel(x.department || ""))}</span></button>`).join("")}
-    <button class="big" style="text-align:left;min-height:0;padding:12px 14px" onclick="noteItem(-1)"><b>Not listed?</b><br><span class="muted">Use “${esc(f.q.trim())}” as typed</span></button></div>`;
+  const err = f.searchErr ? `<div class="note err">Search isn't working right now. Type the item and tap <b>Not listed?</b> to use your words.</div>` : "";
+  const notListed = noteBlank(f.q) ? "" : `<button class="big" style="text-align:left;min-height:0;padding:12px 14px" onclick="noteItem(-1)"><b>Not listed?</b><br><span class="muted">Use “<span id="nf-nl">${esc(f.q.trim())}</span>” as typed</span></button>`;
+  box.innerHTML = `${err}<div class="grid">${(f.results || []).slice(0, 8).map((x, i) => `<button class="big" style="text-align:left;min-height:0;padding:12px 14px" onclick="noteItem(${i})"><b>${esc(x.name)}</b><br><span class="muted">${esc(deptLabel(x.department || ""))}</span></button>`).join("")}
+    ${notListed}</div>`;
 }
 async function noteSave(k) {
   const f = NOTEF; if (!f || f.pending) return;
@@ -2203,14 +2223,17 @@ async function noteSave(k) {
   const say = (t) => { if (msg) msg.innerHTML = `<span class="note err" style="display:block">${t}</span>`; };
   const text = f.body.trim();
   if (!f.kind) return say("Pick the type first: Use soon, Unfinished job or Heads-up.");
-  if (!text) return say("Type the note first.");
+  if (noteBlank(text)) return say("Type the note first.");
   if ([...text].length > 280) return say("Keep the note to 280 characters.");
   const body = { op_id: f.op, by, kind: f.kind, department: f.dept, body: text };
   if (f.kind === "use_soon") {
     if (!f.useBy) return say("Pick the use-by date.");
     if (f.useBy < melDate(0) || f.useBy > melDate(60)) return say("Pick a use-by date from today up to 60 days away.");
     body.use_by = f.useBy;
-    if (f.item) body.stock_item_id = f.item.stock_item_id; else if (f.itemText) body.item_text = f.itemText;
+    if (f.item) body.stock_item_id = f.item.stock_item_id;
+    else if (!noteBlank(f.itemText)) body.item_text = f.itemText.trim();
+    else return say(noteBlank(f.q) ? "Pick the item: search and tap it, or type it and tap <b>Not listed?</b>"
+      : `Tap the item in the list, or tap <b>Not listed?</b> to use “${esc(f.q.trim())}”.`);
     if (String(f.qty).trim()) {
       const q = Number(String(f.qty).trim());
       if (!(q > 0 && q <= 1000)) return say("Quantity can be more than 0 and up to 1000, or leave it blank.");
@@ -2226,6 +2249,10 @@ async function noteSave(k) {
     const r = await api("/notes", { method: "POST", body: JSON.stringify(body), inline: true });
     if (NOTEF !== f) return;
     if (r.ok && r.body.ok) { NOTEF = null; NOTE_FLASH = "Note added. Everyone sees it on Today."; TAB = "today"; return homeScreen(); }
+    if (r.body && r.body.code === "item_stale" && f.item) {   // picked item archived/removed since the search: search again
+      const was = f.item.name; f.item = null; f.results = null; f.q = was || "";
+      return drawNoteForm(`<span class="note err" style="display:block">${esc(r.body.error || "That item is no longer in the list. Search again.")}</span>`);
+    }
     const uncertain = r.status === 0 || r.status >= 500;
     say(uncertain ? `${r.status === 0 ? "No connection — this wasn't confirmed." : esc(r.body.error || "The app couldn't confirm whether this was saved.")} Tap <b>${esc(by)}</b> again — it won't be added twice.`
       : esc(r.body.error || "Couldn't save. Try again."));
@@ -2284,9 +2311,9 @@ function drawShift() {
     ${todo ? "" : `<div class="note ok">Nothing waiting from deliveries or Running low.</div>`}
     ${sec("Counts to do", counts)}${sec("Shelf tags to change", tags)}${sec("Labels to print", labels)}
     ${sec("Running low — not ordered yet", lowOpen)}${sec("Running low — on order", lowOn)}
-    ${claims.length ? sec("Supplier claims open", claims) + `<div class="row"><button class="secondary small" onclick="claimsScreen()">See claims</button></div>` : ""}
+    ${claims.length ? sec("Supplier claims — Josh is following up", claims) + `<p class="muted" style="margin:4px 0 0">Short or damaged lines reported against an invoice. Josh tracks the credit or replacement; add a note on the claim if you know more.</p><div class="row"><button class="secondary small" onclick="claimsScreen()">See claims</button></div>` : ""}
     <h3>Done today</h3>${done.length || arrived.length || tagsDone ? `<ul>${done.join("")}${tagsDone ? `<li>${plural(tagsDone, "shelf tag")} changed</li>` : ""}${arrived.join("")}</ul>` : `<p class="muted">Nothing saved yet today.</p>`}
-    <div class="row"><button class="secondary" onclick="shiftScreen()">Refresh</button><button class="secondary" onclick="claimsScreen()">Supplier claims</button><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+    <div class="row"><button class="secondary" onclick="shiftScreen()">Refresh</button>${claimPilotOpen() ? `<button class="secondary" onclick="claimReport()">Report short or damaged delivery</button>` : ""}<button class="secondary" onclick="claimsScreen()">Supplier claims</button><button class="secondary" onclick="homeScreen()">Back</button></div>`);
   SCREEN = "shift";
 }
 async function shiftOpen(sid) { await fetchDeliveries(); deliveryScreen(sid); }
@@ -2299,6 +2326,12 @@ const PILOT = { from: "2026-12-05", to: "2026-12-18" };
 const melbToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const claimPilotOpen = () => { const d = melbToday(); return d >= PILOT.from && d <= PILOT.to; };
 let CLAIMS = { claims: [], staff: [], owner: false, pilot: null }, CLAIMF = null;
+// "Report short or damaged delivery" (5 Dec 2026): from the claims list or This shift, opens Deliveries with a banner
+// that says how (tap the delivery in Recent deliveries, then Short/damaged on the line). Department buttons and the
+// reporting cutoff are unchanged: the line buttons still show only while the pilot is open. Ends on save, Cancel or a tab.
+var CLAIM_PICK = false;
+function claimReport() { CLAIM_PICK = true; TAB = "deliveries"; homeScreen(); }
+function claimPickOff() { CLAIM_PICK = false; TAB = "deliveries"; homeScreen(); }
 const CLAIM_OPS = {};
 async function loadClaims() {
   const r = await api("/claims");
@@ -2360,8 +2393,8 @@ function claimSave() {
     const r = await api("/claims", { method: "POST", body: JSON.stringify({ ...body, op_id: op }), inline: true });
     if (SCREEN !== "claim-form" || CLAIMF !== f) return;   // left the form
     const b = r.body || {};
-    if (r.ok && b.ok === true && b.claim) { delete CLAIM_OPS[key]; return claimsScreen(`Saved. ${f.kind === "short" ? "Short" : "Damaged"} ${num(aff)} × ${f.line.description || ""} is reported for Josh.`); }
-    if (r.status === 409 && b.code === "already_reported") { delete CLAIM_OPS[key]; return claimsScreen(b.error || "Already reported."); }
+    if (r.ok && b.ok === true && b.claim) { delete CLAIM_OPS[key]; CLAIM_PICK = false; return claimsScreen(`Saved. ${f.kind === "short" ? "Short" : "Damaged"} ${num(aff)} × ${f.line.description || ""} is reported for Josh.`); }
+    if (r.status === 409 && b.code === "already_reported") { delete CLAIM_OPS[key]; CLAIM_PICK = false; return claimsScreen(b.error || "Already reported."); }
     if (r.status === 0 || r.status === 503 || r.status >= 500) return err("The app couldn't confirm whether this was saved. Your answers are still here — tap Save claim again; it won't be saved twice.");
     delete CLAIM_OPS[key];
     err(b.error || "Couldn't save. Check the numbers and try again.");
@@ -2392,8 +2425,12 @@ function claimCard(c) {
 }
 function drawClaims(msg = "") {
   const p = CLAIMS.pilot, open = CLAIMS.claims.filter(c => c.status !== "closed"), closed = CLAIMS.claims.filter(c => c.status === "closed");
+  const reporting = claimPilotOpen() && !(p && p.open === false);   // the server's pilot flag and the page's dates must agree
+  CLAIM_PICK = false;
   $(`<h2>Supplier claims</h2>${msg ? `<div class="note ok">${esc(msg)}</div>` : ""}
-    <p class="muted" style="margin:-6px 0 10px">${p && p.open ? "Trial 5–18 December: to report one, open the delivery in Recent deliveries and tap the line." : "Reporting was open 5–18 December. Open claims stay here until Josh closes them."}</p>
+    <p style="margin:-6px 0 8px">Staff report a short or damaged delivery against the invoice line it came on. Josh then follows it up with the supplier and tracks the credit or replacement here. Nothing changes stock, the invoice or Square.</p>
+    ${reporting ? `<div class="row" style="margin-top:0"><button class="primary" onclick="claimReport()">Report short or damaged delivery</button></div><p class="muted" style="margin:6px 0 10px">Trial 5–18 December. Opens Recent deliveries: tap the delivery, then <b>Short/damaged</b> on the line.</p>`
+      : `<p class="muted" style="margin:0 0 10px">Reporting was open 5–18 December. Open claims stay here until Josh closes them.</p>`}
     ${open.length ? open.map(claimCard).join("") : `<p>No open claims.</p>`}
     ${closed.length ? `<details><summary>Closed in the last 14 days (${closed.length})</summary>${closed.map(claimCard).join("")}</details>` : ""}
     <div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
