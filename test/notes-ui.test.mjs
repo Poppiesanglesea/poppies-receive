@@ -253,7 +253,7 @@ test('owner: Josh can save as Josh; Josh tab has the notes history; staff never 
   o.run('noteForm()');
   assert.match(o.app(), /noteSave\(0\)">Josh[\s\S]*noteSave\(1\)">Fern/);
   await o.run('goTab("josh")'); await flush();
-  assert.match(o.el('own-needs').innerHTML, /onclick="notesHistory\(\)">shift notes history/);
+  assert.match(o.el('own-more').innerHTML, /onclick="notesHistory\(\)">Shift notes history/);
   await o.run('notesHistory()'); await flush();
   const h = o.app();
   assert.match(h, /Notes ticked off or cleared in the last 30 days\. Only you see this\. Nothing is deleted\./);

@@ -218,8 +218,8 @@ test("Josh tab: Can't find it button with open count; review list newest first w
     '/garden/unmatched': async () => [200, { ok: true, reports }],
     '/garden/unmatched/2/done': async () => { reports = reports.map(r => r.id === 2 ? { ...r, done_at: 'x', done_by: 'Josh' } : r); return [200, { ok: true }]; } } });
   await a.run('goTab("josh")'); await tick();
-  assert.match(a.el('own-needs').innerHTML, /id="g-review-btn"/);
-  assert.equal(a.el('g-review-btn').textContent, "garden: can't find it (1)");
+  assert.match(a.el('own-more').innerHTML, /id="g-review-btn"/);
+  assert.equal(a.el('g-review-btn').textContent, "Garden: can't find it (1)");
   await a.run('gardenReview()'); await tick();
   const h = a.app();
   assert.ok(h.indexOf('Rach') < h.indexOf('Fern'), 'newest first');

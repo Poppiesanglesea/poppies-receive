@@ -79,7 +79,13 @@ test('an empty amount is refused before any call', async () => {
 
 test('the café button sits only in the owner-only row', () => {
   // 5 Dec tab bar: the row moved to the Josh tab, filled only after the server confirms the owner key
-  const i = html.indexOf('id="cafe-btn"'), row = html.lastIndexOf('if (DLV.owner !== true) { TAB = "today"; return homeScreen(); }', i);
-  assert.ok(i > 0 && row > 0 && i - row < 600, 'button is rendered only after the owner check');
+  // 5 Dec review: drawn by drawJoshButtons(), which joshTab calls only when the owner key is already confirmed
+  // (OWNER_OK) or after /deliveries confirms it
+  const i = html.indexOf('id="cafe-btn"'), fn = html.lastIndexOf('function drawJoshButtons()', i);
+  assert.ok(i > 0 && fn > 0 && i - fn < 600, 'button is rendered by drawJoshButtons');
   assert.equal(html.split('id="cafe-btn"').length, 2, 'rendered in one place only');
+  const calls = html.split('drawJoshButtons()').length - 1;
+  assert.equal(calls, 3, 'defined once, called twice');
+  assert.match(html, /if \(ready\) \{ drawJoshButtons\(\); joshCounts\(v\); \}/);
+  assert.match(html, /if \(DLV\.owner !== true\) \{ TAB = "today"; return homeScreen\(\); \}\n  JOSH_N\.price = [^\n]*\n  drawJoshButtons\(\);/);
 });

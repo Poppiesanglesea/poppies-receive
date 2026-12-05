@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v32 2026-12-05 use-soon-optional-text",
+  "build": "delivery-app v33 2026-12-05 preflight-cache",
   "source_sha": {
-    "index": "85898145d634ba5c5768f82b01fc39248cdc54b60c00dff2403bf6010ad934aa",
+    "index": "acd489a689767a950a36d4913811129d957770de5d4a978842d12950d70ad451",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -13,7 +13,7 @@
     "garden": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3"
   },
   "file_sha256": {
-    "index.ts": "a87b43c56ba61927de6cc03c006e7dfcedaa88aa55fb0dea05990476d6cbbe86",
+    "index.ts": "0332835e390bc768be9cc44ab1fcea0ed2659d0e311e6dd8807fb3d39871bdd6",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
