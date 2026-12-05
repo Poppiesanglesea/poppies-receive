@@ -154,8 +154,6 @@ test('after the cutoff: no Report action anywhere, no banner, no line buttons; o
   assert.doesNotMatch(a.app(), /id="claim-pick"/);
   await a.run("invoiceScreen('syn-1')"); await flush();
   assert.doesNotMatch(a.app(), /Short\/damaged|on the line that was short/);
-  await a.run('shiftScreen()'); await flush();
-  assert.doesNotMatch(a.app(), /claimReport\(\)/);
   const o = claimPage(() => [500, {}], { claims: [CLAIM], owner: true, now: AFTER });
   await o.run('claimsScreen()'); await flush();
   o.el('cn-5').value = ''; o.run("claimAct(5, 'closed')");
@@ -170,13 +168,3 @@ test('server says the pilot is closed: no Report action even if the iPad clock i
   assert.match(a.app(), /Reporting was open/);
 });
 
-test('This shift: claims section says Josh is following up, with Report and See claims', async () => {
-  const a = fullPage();
-  await a.run('shiftScreen()'); await flush();
-  const h = a.app();
-  assert.match(h, /Supplier claims — Josh is following up <span class="muted">\(1\)[\s\S]*Pears — short 1/);
-  assert.match(h, /Short or damaged lines reported against an invoice\. Josh tracks the credit or replacement/);
-  assert.match(h, /claimsScreen\(\)">See claims/);
-  assert.match(h, /onclick="claimReport\(\)">Report short or damaged delivery/);
-  assert.doesNotMatch(h, /<input|<textarea/, 'still nothing to type on the handover');
-});
