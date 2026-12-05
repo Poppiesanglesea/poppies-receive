@@ -5,7 +5,15 @@
 // (db/migrations/20261205_shift_claims_bread.sql) are the authority on every check and return {http, body}. A failed
 // or lost write is reported as "uncertain" (503): the client re-sends the same op_id and the database replays the
 // stored answer instead of acting twice. Replies are rebuilt from allowlists: a staff reply never carries a cost.
+// v34 (5 Dec 2026): a report can carry one optional photo (JPEG data URL, up to 2 MB), for short or damaged. It is
+// uploaded first to claims/<op_id>.jpg in the PRIVATE bucket claim-photos (so a retry finds it already there), then
+// claim_report gets the path (db/migrations/20261212_claim_photos.sql checks it belongs to the op). Replies carry a
+// short-lived signed link (photo_url), never the storage path; a missing link only hides the photo.
 // Nothing here orders, emails a supplier, posts to a ledger or changes Square, stock or prices.
+import { photoBytes, type NoteStore } from "./notes.ts";
+export type ClaimStore = NoteStore;
+export const CLAIMS_BUCKET = "claim-photos";
+const PHOTO_PATH = /^claims\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
 export type RpcErr = { code?: string; message?: string } | null;
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: any; error: RpcErr }>;
 type Out = { status: number; body: unknown };
@@ -34,7 +42,8 @@ export function parseQty(v: unknown): number | null {
 }
 
 // ---- claims: allowlisted shape; costs only for the owner
-export function shapeClaim(c: any, owner: boolean) {
+export function shapeClaim(c: any, owner: boolean, links: Record<string, string> = {}) {
+  const path = typeof c?.photo_path === "string" && PHOTO_PATH.test(c.photo_path) ? c.photo_path : "";
   const out: Record<string, unknown> = {
     id: num(c?.id), source_id: str(c?.source_id, 120), line_no: num(c?.line_no), supplier: str(c?.supplier, 200),
     invoice_number: str(c?.invoice_number, 60), invoice_date: str(c?.invoice_date, 10), department: str(c?.department, 40),
@@ -43,20 +52,26 @@ export function shapeClaim(c: any, owner: boolean) {
     report_note: str(c?.report_note, 300), reported_by: str(c?.reported_by, 40), reported_at: str(c?.reported_at, 40),
     status: CLAIM_STATUSES.includes(c?.status) ? c.status : "reported", closed_evidence: str(c?.closed_evidence, 300),
     closed_by: str(c?.closed_by, 40), closed_at: str(c?.closed_at, 40),
+    has_photo: !!path, photo_url: path && links[path] ? links[path] : null,
     events: arr(c?.events).map((e: any) => ({ action: str(e?.action, 40), to_status: str(e?.to_status, 40), note: str(e?.note, 300),
       by: str(e?.by, 40), at: str(e?.at, 40) })),
   };
   if (owner) { out.unit_price_ex_gst = num(c?.unit_price_ex_gst); out.affected_value_ex_gst = num(c?.affected_value_ex_gst); }
   return out;
 }
-function shapeClaimReply(data: any, owner: boolean): Out {
+async function claimLinks(store: ClaimStore | undefined, claims: unknown[]): Promise<Record<string, string>> {
+  const paths = [...new Set(claims.map((c: any) => c?.photo_path).filter((p): p is string => typeof p === "string" && PHOTO_PATH.test(p)))];
+  if (!store || !paths.length) return {};
+  try { return await store.sign(paths); } catch { return {}; }
+}
+async function shapeClaimReply(data: any, owner: boolean, store?: ClaimStore): Promise<Out> {
   const status = Number(data?.http);
   const http = [200, 400, 403, 404, 409].includes(status) ? status : 500;
   const b = isObj(data?.body) ? data.body : { error: "unexpected reply" };
   const body: Record<string, unknown> = { ok: b.ok === true };
   for (const k of ["code", "error"]) if (typeof b[k] === "string") body[k] = (b[k] as string).slice(0, 300);
   for (const k of ["replayed", "unchanged"]) if (b[k] === true) body[k] = true;
-  if (isObj(b.claim)) body.claim = shapeClaim(b.claim, owner);
+  if (isObj(b.claim)) body.claim = shapeClaim(b.claim, owner, await claimLinks(store, [b.claim]));
   return { status: http, body };
 }
 
@@ -84,7 +99,7 @@ export function shapeShift(d: any) {
 }
 
 export async function pilotRoute(rpc: Rpc, method: string, path: string, readBody: () => Promise<unknown>,
-                                 staff: () => Promise<string[]>, owner: boolean): Promise<Out | null> {
+                                 staff: () => Promise<string[]>, owner: boolean, store?: ClaimStore): Promise<Out | null> {
   const m = path.match(PILOT_ROUTE);
   if (!m) return null;
   if (m[1] === "shift") {
@@ -97,14 +112,16 @@ export async function pilotRoute(rpc: Rpc, method: string, path: string, readBod
     const { data, error } = await call(rpc, "claim_list", { p_owner: owner === true });
     if (error || !isObj(data)) return { status: 500, body: { error: "Couldn't load the claims." } };
     const p = isObj(data.pilot) ? data.pilot : {};
+    const claims = arr(data.claims), links = await claimLinks(store, claims);
     return { status: 200, body: { owner, staff: await staff(),
       pilot: { from: str(p.from, 10), to: str(p.to, 10), open: p.open === true },
-      claims: arr(data.claims).map((c: any) => shapeClaim(c, owner === true)) } };
+      claims: claims.map((c: any) => shapeClaim(c, owner === true, links)) } };
   }
   if (method !== "POST") return { status: 405, body: { error: "GET or POST only" } };
   const b = await readBody().catch(() => null);
   if (!isObj(b)) return invalid("Bad request.");
-  if (JSON.stringify(b).length > 4000) return invalid("Too much text.");
+  const { photo, ...rest } = b;   // the photo has its own size limit; everything else stays small
+  if (JSON.stringify(rest).length > 4000) return invalid("Too much text.");
   const op = opOf(b);
   if (!op) return invalid("Missing op_id.");
   let by = typeof b.by === "string" ? b.by.trim().slice(0, 40) : "";
@@ -120,10 +137,23 @@ export async function pilotRoute(rpc: Rpc, method: string, path: string, readBod
     const received = parseQty(b.qty_received), affected = parseQty(b.qty_affected);
     if (received === null) return invalid("Enter how many arrived.");
     if (affected === null || affected <= 0) return invalid(b.kind === "short" ? "Enter how many are missing." : "Enter how many are damaged.");
-    const { data, error } = await call(rpc, "claim_report", { p_op_id: op, p_source_id: source, p_line_no: line, p_kind: b.kind,
-      p_qty_received: received, p_qty_affected: affected, p_note: note || null, p_by: by, p_owner: owner === true });
+    let photoPath: string | null = null;
+    if (photo != null && photo !== "") {
+      const bytes = photoBytes(photo);
+      if (!bytes) return invalid("The photo couldn't be read. Take it again (JPEG, up to 2 MB).");
+      if (!store) return { status: 503, body: { ok: false, code: "photo_failed", retry: true, error: "Photos can't be saved right now. Remove the photo, or try again." } };
+      photoPath = `claims/${op}.jpg`;
+      let up: { error: RpcErr; exists?: boolean };
+      try { up = await store.upload(photoPath, bytes); } catch (e) { up = { error: { message: String(e) } }; }
+      if (up.error && !up.exists) return { status: 503, body: { ok: false, code: "photo_failed", retry: true,
+        error: "The photo didn't upload. Tap Save claim again, or remove the photo." } };
+    }
+    const args: Record<string, unknown> = { p_op_id: op, p_source_id: source, p_line_no: line, p_kind: b.kind,
+      p_qty_received: received, p_qty_affected: affected, p_note: note || null, p_by: by, p_owner: owner === true };
+    if (photoPath) args.p_photo_path = photoPath;
+    const { data, error } = await call(rpc, "claim_report", args);
     if (error) return { status: 503, body: PILOT_UNCERTAIN };
-    return shapeClaimReply(data, owner === true);
+    return shapeClaimReply(data, owner === true, store);
   }
   // POST /claims/:id
   if (typeof b.action !== "string" || !ACTIONS.includes(b.action)) return invalid("Unknown action.");
@@ -134,5 +164,5 @@ export async function pilotRoute(rpc: Rpc, method: string, path: string, readBod
   const { data, error } = await call(rpc, "claim_update", { p_op_id: op, p_id: Number(m[2]), p_action: b.action, p_note: note || null,
     p_by: by, p_owner: owner === true });
   if (error) return { status: 503, body: PILOT_UNCERTAIN };
-  return shapeClaimReply(data, owner === true);
+  return shapeClaimReply(data, owner === true, store);
 }

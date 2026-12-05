@@ -199,3 +199,44 @@ test('claims list after the pilot: reporting closed message, open claims still t
   assert.match(a.app(), /Reporting was open 5–18 December\. Open claims stay here until Josh closes them/);
   assert.match(a.app(), /Apples 10kg/);
 });
+
+// ---------- claim photos (5 Dec 2026)
+test('claim photo: optional photo on the form, sent with the report; a new photo is a new op; Remove photo clears it', async () => {
+  const a = claimPage((p, b, state) => { state.claims = [{ ...CLAIM, kind: 'damaged', has_photo: true, photo_url: 'https://signed.example/claims/a.jpg?t=1' }];
+    return [200, { ok: true, claim: CLAIM }]; });
+  await openForm(a);
+  a.run("claimKind('damaged')");
+  assert.match(a.app(), /Photo of the damage <span class="muted">\(optional, helps Josh claim it\)/);
+  assert.match(a.app(), /Add photo<input type="file" accept="image\/\*" capture="environment"/);
+  a.run("CLAIMF.photo = 'data:image/jpeg;base64,/9j/AAAA'; drawClaimForm(true)");
+  assert.match(a.app(), /Remove photo/);
+  a.run("claimBy('Fern')"); fill(a, '4', '1', 'cracked');
+  await a.run('claimSave()'); await flush();
+  const p = a.posts()[0].body;
+  assert.equal(p.photo, 'data:image/jpeg;base64,/9j/AAAA');
+  assert.equal(p.kind, 'damaged');
+  assert.match(a.app(), /Saved\. Damaged 1 × Apples 10kg is reported for Josh\. Photo attached\./);
+  assert.match(a.app(), /<img class="nthumb" src="https:\/\/signed\.example\/claims\/a\.jpg\?t=1"/);
+  a.run('claimPhoto(5)');
+  assert.match(a.app(), /<h2>Damaged: Apples 10kg<\/h2>[\s\S]*<img src="https:\/\/signed\.example\/claims\/a\.jpg\?t=1"/);
+  assert.match(a.app(), /Back to claims/);
+});
+test('claim photo: no photo sends no photo field; photo_failed shows its own message', async () => {
+  const a = claimPage(() => [503, { ok: false, code: 'photo_failed', retry: true, error: "The photo didn't upload. Tap Save claim again, or remove the photo." }]);
+  await openForm(a);
+  a.run("claimKind('short')");
+  assert.match(a.app(), /Photo <span class="muted">\(optional, e\.g\. the docket\)/);
+  a.run("claimBy('Fern')"); fill(a, '3', '1');
+  await a.run('claimSave()'); await flush();
+  assert.ok(!('photo' in a.posts()[0].body));
+  a.run("CLAIMF.photo = 'data:image/jpeg;base64,/9j/BBBB'");
+  await a.run('claimSave()'); await flush();
+  assert.notEqual(a.posts()[0].body.op_id, a.posts()[1].body.op_id, 'adding a photo makes it a new report');
+  assert.match(a.el('cf-msg').innerHTML, /The photo didn&#39;t upload/);
+});
+test('claim photo: a photo that could not be signed says "photo not loaded"', async () => {
+  const a = claimPage(() => [500, {}], { claims: [{ ...CLAIM, has_photo: true, photo_url: null }] });
+  await a.run('claimsScreen()'); await flush();
+  assert.match(a.app(), /photo not loaded/);
+  assert.doesNotMatch(a.app(), /nthumb/);
+});
