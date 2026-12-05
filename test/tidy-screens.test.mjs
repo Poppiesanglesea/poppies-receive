@@ -298,3 +298,15 @@ test('Deliveries: Supplier claims sits under New delivery, above Recent deliveri
   assert.ok(c > h.indexOf('New delivery') && c < h.indexOf('id="rd-head"'), 'between New delivery and Recent deliveries');
   assert.equal(h.split('onclick="claimsScreen()"').length, 2, 'only one claims button on the tab');
 });
+
+test('Retail deliveries to finish: open lines offer Match and Set up only, no Ask Josh; With Josh lines still say so', async () => {
+  const a = tabsPage(); await tick();
+  a.run(`RETAIL = { staff: ['Fern'], cards: [{ source_id: 'r9', supplier: 'Gift Co', department: 'Gift Store', invoice_number: 'G9', invoice_date: '2026-12-03', open: 1,
+    lines: [{ unmatched_id: 5, description: 'Candle', qty: 2, unit: 'each', status: 'open' }, { unmatched_id: 6, description: 'Vase', qty: 1, unit: 'each', status: 'with_josh' }] }] }`);
+  a.run('retailScreen("r9")');
+  const h = a.app();
+  assert.match(h, /Match existing product/);
+  assert.match(h, /Set up new product/);
+  assert.doesNotMatch(h, /Ask Josh|'josh'\)/);
+  assert.match(h, /With Josh/);
+});

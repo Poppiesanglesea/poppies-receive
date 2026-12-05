@@ -649,6 +649,8 @@ async function loadRetail() {
     `<button class="big" onclick="retailScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br>${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}<br>${c.open ? esc(c.open) + " waiting" : "View progress"}</button>`).join("")}</div>` : "";
   drawRecent();
 }
+// 5 Dec 2026: the "Ask Josh" button was removed from these lines (Josh's call; never used). Lines already sent to Josh
+// still show "With Josh"; the server route and form stay for them.
 const retailStatus = l => l.status_note || ({ done: "Booked to stock", setting_up: "Product setup pending", with_josh: "With Josh" }[l.status] || l.status);
 function retailScreen(sid, message = "") {
   retailForm = null;
@@ -658,7 +660,7 @@ function retailScreen(sid, message = "") {
   $(`<h2>${esc(c.supplier)} · ${esc(c.invoice_number)}</h2><p>${esc(c.department)} · ${esc(dday(c.invoice_date))}</p>
     ${message ? `<p class="note">${esc(message)}</p>` : ""}
     ${c.lines.map(l => `<div class="card"><b>${esc(l.description)}</b><p class="muted">${l.department ? esc(l.department) + " · " : ""}Invoiced quantity ${esc(l.qty)} ${esc(l.unit)}${l.invoice_unit_cost_ex != null ? " · " + money(l.invoice_unit_cost_ex) + " ex GST per invoice unit" : ""}</p>
-      ${l.status === "open" ? `<div class="row">${[["existing","Match existing product"],["new","Set up new product"],["josh","Ask Josh"]].map(([action,label]) => `<button class="secondary" onclick="openRetail(${Number(l.unmatched_id)},'${action}')">${label}</button>`).join("")}</div>` : esc(retailStatus(l))}</div>`).join("")}
+      ${l.status === "open" ? `<div class="row">${[["existing","Match existing product"],["new","Set up new product"]].map(([action,label]) => `<button class="secondary" onclick="openRetail(${Number(l.unmatched_id)},'${action}')">${label}</button>`).join("")}</div>` : esc(retailStatus(l))}</div>`).join("")}
     <button class="secondary" onclick="homeScreen()">Back to deliveries</button>`);
 }
 // A product already linked is picked by stock_item_id; a Square product with no link yet ("sq:<variation id>") is
