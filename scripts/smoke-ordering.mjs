@@ -30,6 +30,7 @@ function api(method, path, body) {
   if (path === '/recent') return [200, { owner: true, items: [] }];
   if (path.startsWith('/recent-deliveries')) return [200, { recent: [], months: [] }];
   if (path === '/deliveries' || path === '/retail-lines') return [200, { owner: true, staff: ['Fern', 'Rach'], cards: [] }];
+  if (path === '/notes') return [200, { owner: true, staff: ['Fern', 'Rach'], today: '2026-12-05', open: [], done_today: [] }];   // Notes for next shift (v29) on Today
   if (path === '/order-requests' && method === 'GET') return [200, { owner: true, staff: ['Fern', 'Rach'], requests: state.requests.filter(r => r.status === 'open') }];
   if (path.startsWith('/order-items/search')) return [200, [{ stock_item_id: 1, name: 'Oat milk 1L', department: 'Cafe', supplier: 'Supplier A', open_request: null },
     { stock_item_id: 4, name: 'Granola', department: 'Grocer', supplier: 'Supplier A', open_request: state.requests[0] }]];
