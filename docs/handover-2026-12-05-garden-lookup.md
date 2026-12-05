@@ -9,7 +9,7 @@ Josh's brief (5 Dec, 12:32 pm Melbourne) is the spec. Read-only to Square throug
 |---|---|
 | SQL `20261207_garden_lookup.sql` | **Applied 5 Dec** on Josh's yes (migration `20261205125807 garden_lookup`) |
 | SQL `20261207_garden_lookup_02_colour_words.sql` | **Applied 5 Dec** on Josh's yes (migration `20261205125848 garden_lookup_02_colour_words`) |
-| Photo load (`scripts/garden-photo-load.mjs`) | Not yet run. Runs on Josh's Mac (this container can't reach supabase.co). Expected after: 77 product rows, about 50 colour rows in `garden_lookup_media` |
+| Photo load (`scripts/garden-photo-load.mjs`) | Not yet run. Runs on Josh's Mac (this container can't reach supabase.co). Expected after: 77 product rows (77 tiles: 41 JPEG, 36 PNG by their bytes) and 50 colour rows from 24 colour files in `garden_lookup_media` |
 | Edge `delivery-app` v30 (`garden.ts`) | In the repo, **not deployed**. Needs Josh's yes. Built on top of Notes for next shift (PR 36, v29, never deployed alone): v30 carries both, deployed once from this branch's head |
 | Page (`index.html`) | In the repo, not merged. Merge PR 36 then this PR back to back, only after v30 is live, or Today shows "Couldn't load the notes" and the Garden chip "Couldn't load the Garden list" |
 
@@ -45,7 +45,7 @@ export SUPABASE_SERVICE_ROLE_KEY=...   # from the Supabase CLI; never paste it i
 node scripts/garden-photo-load.mjs tiles.json ~/poppies/garden-lookup-photos --dry-run
 node scripts/garden-photo-load.mjs tiles.json ~/poppies/garden-lookup-photos
 ```
-`tiles.json` (Square tile image URLs, read-only from the catalogue API) is in project files at `garden-lookup/tiles-2026-12-05.json`. Re-runnable: same path replays. Skips `_work/` and `CL262010-ALL.jpg`. Photos never go into the repo.
+`tiles.json` (Square tile image URLs, read-only from the catalogue API) is in project files at `garden-lookup/tiles-2026-12-05.json`. Re-runnable: same path replays. Skips `_work/` and `CL262010-ALL.jpg`. Image type and object suffix come from the bytes, not the filename or Content-Type (`scripts/garden-photo-plan.mjs`, tested in `test/garden-photo-plan.test.mjs`): `PR2617-GY.png` is really a JPEG and is stored as `colour/PR2617-GY.jpg` for Relic Grey S/M/L; the summary lists it under `type_from_bytes`. Non-images are refused. Photos never go into the repo.
 
 ## Tests
 
