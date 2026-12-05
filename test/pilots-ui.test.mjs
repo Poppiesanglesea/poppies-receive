@@ -71,7 +71,7 @@ test('this shift: built from live data, nothing to type, writes nothing', async 
   assert.match(h, /Labels to print[\s\S]*In Square — print the label[\s\S]*itemsScreen\(&quot;r-1&quot;\)/);
   assert.match(h, /Running low — not ordered yet[\s\S]*Oats Test[\s\S]*asked by Rach/);
   assert.match(h, /Running low — on order[\s\S]*Milk Test[\s\S]*from Dairy Test — no need to add it again/);
-  assert.match(h, /Supplier claims open[\s\S]*Pears — short 1/);
+  assert.match(h, /Supplier claims — Josh is following up[\s\S]*Pears — short 1[\s\S]*Josh tracks the credit or replacement/);   // renamed 5 Dec (claims entry)
   assert.match(h, /Leeks: 12 counted by Fern/);
   assert.match(h, /New thing: 3 counted by Rach at [^<]* — new product, being set up automatically/);
   assert.match(h, /2 shelf tags changed/);

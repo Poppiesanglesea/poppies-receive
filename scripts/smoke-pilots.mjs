@@ -126,6 +126,20 @@ await step('claim: staff note asks for a name; no status buttons for staff', asy
   expect(st.posts.at(-1).by === 'Rach' && st.posts.at(-1).action === 'note', JSON.stringify(st.posts.at(-1)));
 });
 
+await step('claims list (5 Dec): explains who reports and who tracks; Report short or damaged delivery leads to the line button', async () => {
+  await p.getByText(/Staff report a short or damaged delivery against the invoice line it came on/).waitFor();
+  await p.getByRole('button', { name: 'Report short or damaged delivery' }).tap();
+  await p.getByText(/In Recent deliveries below, tap the delivery it came on/).waitFor();
+  await p.locator('#recent').getByText(/Synthetic Produce/).first().waitFor();
+  if (shots) await p.screenshot({ path: shots + '/smoke-pilots-report-banner.png', fullPage: true });
+  await p.locator('#recent').getByText(/Synthetic Produce/).first().tap();
+  await p.getByText('Tap Short/damaged on the line that was short or damaged.').waitFor();
+  await p.getByRole('button', { name: 'Short/damaged' }).first().tap();
+  await p.getByText(/Apples Pink Lady 12kg — invoiced/).waitFor();
+  if (shots) await p.screenshot({ path: shots + '/smoke-pilots-report-line.png', fullPage: true });
+  await p.getByRole('button', { name: 'Today', exact: true }).tap();
+  await p.getByRole('button', { name: /This shift/ }).waitFor();
+});
 const o = await open(true);
 await step('owner: claim value shown to Josh only; close needs evidence then closes', async () => {
   await o.getByRole('button', { name: 'Josh', exact: true }).tap();

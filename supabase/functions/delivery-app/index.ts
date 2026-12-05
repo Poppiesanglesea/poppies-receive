@@ -65,9 +65,12 @@ import { gardenRoute, type GardenStore } from "./garden.ts";
 //   sizes and photos; cached ~10 min; photos as signed links from the private bucket garden-lookup), POST /garden/photo
 //   (staff shop photo of one colour; owner {remove}), POST /garden/unmatched ("Can't find it"), owner GET /garden/unmatched
 //   and POST /garden/unmatched/:id/done. Never calls Square. Needs migration 20261207_garden_lookup first.
-export const BUILD = "delivery-app v30 2026-12-05 shift-notes+garden-lookup";
+// v31 (5 Dec 2026): a Use soon note needs its item (picked stock item, or "Not listed?" words that are not blank);
+//   notes.ts only. Needs migration 20261208_shift_notes_use_soon_item first (deploying before it is harmless: the old
+//   database still saves Use soon notes with no item).
+export const BUILD = "delivery-app v31 2026-12-05 use-soon-item";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts and garden.ts.
-export const SOURCE_SHA = { index: "974fb36c4e5c667a0c267d29c4879a64adc974bc7c2d75905f0c82d12601bcd5", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "9d19c9a324c16c5fa57d7155f26869878dc48095942fd17dc4c744fffe43e273", notes: "390202faaa42d47d6e741e0a0ebd494c8474ebe5ae04ec7c7fd318d817b7ec15", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3" };
+export const SOURCE_SHA = { index: "0292e2e80ac686677316cc87ddeecb75536eb3e6b833c8030e41f51f40e3b5c0", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "9d19c9a324c16c5fa57d7155f26869878dc48095942fd17dc4c744fffe43e273", notes: "c2c9461279895b8ab938b38228663023ce1c13d9958db39ab9db116a4ccf6524", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);

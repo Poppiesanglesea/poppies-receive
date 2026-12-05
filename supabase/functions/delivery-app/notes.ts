@@ -7,7 +7,12 @@
 // the client re-sends the same op_id and the database replays the stored note instead of adding it twice. The photo is
 // stored at notes/<op_id>.jpg in the private bucket shift-note-photos, so a retry finds it already there; replies carry
 // short-lived signed links, never the storage path. Clearing (use-by, 2-day heads-ups) is worked out by the database
-// from Melbourne dates on every read. Nothing here orders, emails a supplier or changes Square, stock, prices or invoices.
+// from Melbourne dates on every read.
+// v31 (5 Dec 2026): a Use soon note needs its item: a picked stock item or "Not listed?" words that are not blank
+// (spaces, no-break and zero-width characters count as blank). The database (20261208_shift_notes_use_soon_item) is the
+// authority and answers item_required / item_stale. A Use soon add with no item skips the photo upload and still goes
+// to the database, so a retry of a note saved before this rule replays it; a new one is refused with nothing uploaded.
+// Nothing here orders, emails a supplier or changes Square, stock, prices or invoices.
 export type RpcErr = { code?: string; message?: string } | null;
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: any; error: RpcErr }>;
 export type NoteStore = {
@@ -26,6 +31,9 @@ export const NOTE_UNCERTAIN = { ok: false, code: "uncertain", retry: true,
   error: "The app couldn't confirm whether this note was saved. Tap your name again — it won't be saved twice." };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+// blank = nothing but whitespace (JS \s covers no-break and other Unicode spaces) or zero-width characters
+const INVISIBLE = /[\s\u180e\u200b-\u200d\u2060\ufeff]/g;
+export const isBlank = (v: unknown) => typeof v !== "string" || v.replace(INVISIBLE, "") === "";
 
 async function call(rpc: Rpc, fn: string, args: Record<string, unknown>): Promise<{ data: any; error: RpcErr }> {
   try { return await rpc(fn, args); } catch (e) { return { data: null, error: { message: String((e as Error)?.message ?? e) } }; }
@@ -124,7 +132,7 @@ export async function noteRoute(rpc: Rpc, store: NoteStore, method: string, path
   const dept = b.department == null || b.department === "" ? null : b.department;
   if (dept !== null && !NOTE_DEPTS.includes(dept as string)) return invalid("Unknown department.");
   const text = typeof b.body === "string" ? b.body.trim() : "";
-  if (!text) return invalid("Type the note first.");
+  if (isBlank(text)) return invalid("Type the note first.");
   if ([...text].length > NOTE_MAX) return invalid(`Keep the note to ${NOTE_MAX} characters.`);
   let useBy: string | null = null, item: number | null = null, itemText: string | null = null, qty: number | null = null;
   if (b.kind === "use_soon") {
@@ -134,8 +142,8 @@ export async function noteRoute(rpc: Rpc, store: NoteStore, method: string, path
       if (!(Number.isSafeInteger(b.stock_item_id) && (b.stock_item_id as number) > 0)) return invalid("Pick the item again.");
       item = b.stock_item_id as number;
     }
-    if (typeof b.item_text === "string" && b.item_text.trim()) {
-      itemText = b.item_text.trim();
+    if (!isBlank(b.item_text)) {
+      itemText = (b.item_text as string).trim();
       if (itemText.length > 120) return invalid("The item name is too long.");
     }
     if (item !== null && itemText !== null) return invalid("Pick one item.");
@@ -143,15 +151,19 @@ export async function noteRoute(rpc: Rpc, store: NoteStore, method: string, path
       qty = num(b.qty);
       if (qty === null || !(qty > 0 && qty <= 1000)) return invalid("Quantity can be more than 0 and up to 1000.");
     }
-  } else if ((b.use_by != null && b.use_by !== "") || b.stock_item_id != null || (typeof b.item_text === "string" && b.item_text.trim())
+  } else if ((b.use_by != null && b.use_by !== "") || b.stock_item_id != null || !isBlank(b.item_text)
              || (b.qty != null && b.qty !== "")) {
     return invalid("Use-by date, item and quantity are only for Use soon notes.");
   }
-  let photoPath: string | null = null;
+  // Use soon with no item: only a replay of a note saved before v31 can succeed, so nothing is uploaded first
+  const noItem = b.kind === "use_soon" && item === null && itemText === null;
+  let photoPath: string | null = null, bytes: Uint8Array | null = null;
   if (b.photo != null && b.photo !== "") {
-    const bytes = photoBytes(b.photo);
+    bytes = photoBytes(b.photo);
     if (!bytes) return invalid("The photo couldn't be read. Take it again (JPEG, up to 2 MB).");
     photoPath = `notes/${op}.jpg`;
+  }
+  if (photoPath && bytes && !noItem) {
     let up: { error: RpcErr; exists?: boolean };
     try { up = await store.upload(photoPath, bytes); } catch (e) { up = { error: { message: String(e) } }; }
     if (up.error && !up.exists) return { status: 503, body: { ok: false, code: "photo_failed", retry: true,

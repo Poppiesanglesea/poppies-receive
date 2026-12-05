@@ -88,3 +88,5 @@ exceptions view, rollback-only provenance tests; receipt dispatch reconciliation
 ## New-stock setup repair evidence
 
 See [the 30 November handover](../docs/handover-2026-11-30-new-stock-hardening.md) and `history/20261130_new_stock_hardening/` for the six applied records, capture hashes and rollback constraints. Historical records are not fresh-install migrations.
+| `migrations/20261208_shift_notes_use_soon_item.sql` | **Staged, not applied** (Codex applies, before Edge v31). A Use soon note needs a picked active stock item or non-blank typed words: new `shift_note_blank`, `shift_note_add` replaced after its replay check (`item_required` / `item_stale`), trigger `shift_notes_use_soon_item` on insert/item changes (old rows can still be ticked Done). Guard: refuses unless `shift_note_add` is the 20261207 body (md5 `7b535e81…`). Tests: `tests/run_use_soon_item_local.sh` (39/39 + privileges, rollback, re-run, race) |
+| `rollback/20261208_shift_notes_use_soon_item_rollback.sql` | Drops the trigger and helpers; restores the 20261207 `shift_note_add` byte for byte |

@@ -139,6 +139,29 @@ await step('staff add: Heads-up has no use-by, item or qty; checks before sendin
   const b = st.posts.at(-1).body;
   expect(!('use_by' in b) && !('qty' in b) && !('photo' in b) && b.kind === 'heads_up', JSON.stringify(b));
 });
+await step('staff add (v31): Use soon needs an item; typed words must be picked or sent with Not listed?', async () => {
+  const before = st.posts.length;
+  await p.getByRole('button', { name: 'Add a note' }).tap();
+  await p.getByRole('button', { name: 'Use soon', exact: true }).tap();
+  await p.getByText('Search and tap the item. Not in the list? Type it and tap Not listed?').waitFor();
+  await p.fill('#nf-body', 'Half jar left in the café fridge');
+  await p.getByRole('button', { name: 'Tomorrow', exact: true }).tap();
+  await p.getByRole('button', { name: 'Fern', exact: true }).tap();
+  await p.getByText('Pick the item: search and tap it, or type it and tap Not listed?').waitFor();
+  await p.fill('#nf-q', 'Lemon curd');
+  await p.getByRole('button', { name: /Not listed\?/ }).waitFor();
+  await p.getByRole('button', { name: 'Fern', exact: true }).tap();
+  await p.getByText('Tap the item in the list, or tap Not listed? to use “Lemon curd”.').waitFor();
+  expect(st.posts.length === before, 'sent without an item');
+  await shot(p, 'staff-7-use-soon-needs-item');
+  await p.getByRole('button', { name: /Not listed\?/ }).tap();
+  await p.getByText('as typed').waitFor();
+  await shot(p, 'staff-8-use-soon-not-listed');
+  await p.getByRole('button', { name: 'Fern', exact: true }).tap();
+  await p.getByText('Note added. Everyone sees it on Today.').waitFor();
+  const b = st.posts.at(-1).body;
+  expect(b.kind === 'use_soon' && b.item_text === 'Lemon curd' && !('stock_item_id' in b), JSON.stringify(b));
+});
 await step('staff Done: tap your name; note folds into Done today', async () => {
   await p.locator('#note3').getByRole('button', { name: 'Done' }).tap();
   await p.getByText('Tick off this note').waitFor();
