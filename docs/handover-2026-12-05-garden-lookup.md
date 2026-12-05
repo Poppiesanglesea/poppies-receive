@@ -38,14 +38,32 @@ Deploy order: SQL (done, both pieces) → photo load (any time) → Edge v30 →
 
 ## Photo load (Josh's Mac)
 
+Use the corrected loader (commit `4943145` or later on `claude/project-thread-5u6inq`, PR 37). It needs both
+`scripts/garden-photo-load.mjs` and `scripts/garden-photo-plan.mjs`; an older copy without the plan file names objects by
+filename and would store `PR2617-GY.png` (really a JPEG) with the wrong type.
+
 ```
 cd ~/poppies/poppies-receive
+git fetch origin claude/project-thread-5u6inq && git checkout claude/project-thread-5u6inq && git pull --ff-only
+ls scripts/garden-photo-plan.mjs                     # must exist
 export SUPABASE_URL=https://xcolpextsojdtbfscvse.supabase.co
 export SUPABASE_SERVICE_ROLE_KEY=...   # from the Supabase CLI; never paste it into chat
-node scripts/garden-photo-load.mjs tiles.json ~/poppies/garden-lookup-photos --dry-run
-node scripts/garden-photo-load.mjs tiles.json ~/poppies/garden-lookup-photos
+node scripts/garden-photo-load.mjs ~/poppies/tiles-2026-12-05.json ~/poppies/garden-lookup-photos --dry-run
+node scripts/garden-photo-load.mjs ~/poppies/tiles-2026-12-05.json ~/poppies/garden-lookup-photos
+unset SUPABASE_SERVICE_ROLE_KEY
 ```
-`tiles.json` (Square tile image URLs, read-only from the catalogue API) is in project files at `garden-lookup/tiles-2026-12-05.json`. Re-runnable: same path replays. Skips `_work/` and `CL262010-ALL.jpg`. Image type and object suffix come from the bytes, not the filename or Content-Type (`scripts/garden-photo-plan.mjs`, tested in `test/garden-photo-plan.test.mjs`): `PR2617-GY.png` is really a JPEG and is stored as `colour/PR2617-GY.jpg` for Relic Grey S/M/L; the summary lists it under `type_from_bytes`. Non-images are refused. Photos never go into the repo.
+The tiles file (Square tile image URLs, read-only from the catalogue API) is in project files at
+`garden-lookup/tiles-2026-12-05.json`; save it next to the photos folder first.
+
+The dry run reads the live catalogue, downloads and checks every tile and reads every colour file, but uploads and records
+nothing. Expected summary, dry run and real run alike: `tiles: 77`, `tiles_skipped: []`, `colour_files: 24`,
+`colour_rows: 50`, `type_from_bytes: ["PR2617-GY.png is image/jpeg: stored as colour/PR2617-GY.jpg"]`,
+`unmatched_stems: []`, `errors: []`. Anything else: stop before the real run. After the real run,
+`select kind, count(*) from garden_lookup_media where removed_at is null group by 1` should give product 77, colour 50.
+
+Re-runnable: same path replays. Skips `_work/` and `CL262010-ALL.jpg`. Image type and object suffix come from the bytes,
+not the filename or Content-Type (`scripts/garden-photo-plan.mjs`, tested in `test/garden-photo-plan.test.mjs`);
+non-images are refused. Local filenames are never changed. Photos never go into the repo.
 
 ## Tests
 

@@ -104,7 +104,7 @@ await step('staff Today: Notes for next shift under This shift, ordered, red use
 });
 await step('staff add: Use soon with item from the Running low search, qty, photo, department; privacy line; tap name saves', async () => {
   await p.getByRole('button', { name: 'Add a note' }).tap();
-  await p.getByText('Notes are visible to all staff on this iPad, so leave out anything personal.').waitFor();
+  await p.getByText('All staff can read these notes across the shop’s iPads. Leave out anything personal.').waitFor();
   await p.getByRole('button', { name: 'Use soon', exact: true }).tap();
   await p.getByRole('button', { name: 'Café', exact: true }).tap();
   await p.fill('#nf-body', 'Opened 2L milk in the café fridge, use first');

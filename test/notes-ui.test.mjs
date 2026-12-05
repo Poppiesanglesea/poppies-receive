@@ -110,7 +110,7 @@ test('add: form shows the types, departments, 280 cap, privacy line; Use soon fi
   let h = a.app();
   for (const t of ['Use soon', 'Unfinished job', 'Heads-up', 'Café', 'Grocer', 'Gift Store', 'Garden']) assert.match(h, new RegExp(`>${t}</button>`));
   assert.match(h, /<textarea id="nf-body" rows="3" maxlength="280"/);
-  assert.match(h, /Notes are visible to all staff on this iPad, so leave out anything personal\./);
+  assert.match(h, /All staff can read these notes across the shop’s iPads\. Leave out anything personal\./);
   assert.match(h, /Tap your name to save[\s\S]*noteSave\(0\)">Fern[\s\S]*noteSave\(1\)">Rach/);
   assert.match(h, /accept="image\/\*" capture="environment"/);
   assert.doesNotMatch(h, /nf-useby/);
