@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v31 2026-12-05 use-soon-item",
+  "build": "delivery-app v32 2026-12-05 use-soon-optional-text",
   "source_sha": {
-    "index": "0292e2e80ac686677316cc87ddeecb75536eb3e6b833c8030e41f51f40e3b5c0",
+    "index": "85898145d634ba5c5768f82b01fc39248cdc54b60c00dff2403bf6010ad934aa",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -9,11 +9,11 @@
     "ordering": "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445",
     "recent": "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a",
     "pilots": "9d19c9a324c16c5fa57d7155f26869878dc48095942fd17dc4c744fffe43e273",
-    "notes": "c2c9461279895b8ab938b38228663023ce1c13d9958db39ab9db116a4ccf6524",
+    "notes": "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa",
     "garden": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3"
   },
   "file_sha256": {
-    "index.ts": "68ead266d6802c4527d78550c0fcac9d8175063902ec17dc0b5a37402ebeebb6",
+    "index.ts": "a87b43c56ba61927de6cc03c006e7dfcedaa88aa55fb0dea05990476d6cbbe86",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -21,7 +21,7 @@
     "ordering.ts": "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445",
     "recent.ts": "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a",
     "pilots.ts": "9d19c9a324c16c5fa57d7155f26869878dc48095942fd17dc4c744fffe43e273",
-    "notes.ts": "c2c9461279895b8ab938b38228663023ce1c13d9958db39ab9db116a4ccf6524",
+    "notes.ts": "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa",
     "garden.ts": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3"
   }
 }

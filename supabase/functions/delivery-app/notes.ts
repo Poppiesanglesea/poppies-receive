@@ -12,6 +12,8 @@
 // (spaces, no-break and zero-width characters count as blank). The database (20261208_shift_notes_use_soon_item) is the
 // authority and answers item_required / item_stale. A Use soon add with no item skips the photo upload and still goes
 // to the database, so a retry of a note saved before this rule replays it; a new one is refused with nothing uploaded.
+// v32 (5 Dec 2026): a Use soon note's text is optional (its item and use-by date say enough); blank text is sent as ''.
+// Heads-ups and Unfinished jobs still need text. Database: 20261209_shift_notes_use_soon_optional_text.
 // Nothing here orders, emails a supplier or changes Square, stock, prices or invoices.
 export type RpcErr = { code?: string; message?: string } | null;
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: any; error: RpcErr }>;
@@ -131,8 +133,9 @@ export async function noteRoute(rpc: Rpc, store: NoteStore, method: string, path
   if (typeof b.kind !== "string" || !NOTE_KINDS.includes(b.kind)) return invalid("Pick Use soon, Unfinished job or Heads-up.");
   const dept = b.department == null || b.department === "" ? null : b.department;
   if (dept !== null && !NOTE_DEPTS.includes(dept as string)) return invalid("Unknown department.");
-  const text = typeof b.body === "string" ? b.body.trim() : "";
-  if (isBlank(text)) return invalid("Type the note first.");
+  const raw = typeof b.body === "string" ? b.body.trim() : "";
+  const text = isBlank(raw) ? "" : raw;
+  if (!text && b.kind !== "use_soon") return invalid("Type the note first.");
   if ([...text].length > NOTE_MAX) return invalid(`Keep the note to ${NOTE_MAX} characters.`);
   let useBy: string | null = null, item: number | null = null, itemText: string | null = null, qty: number | null = null;
   if (b.kind === "use_soon") {

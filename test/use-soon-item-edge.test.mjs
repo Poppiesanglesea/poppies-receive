@@ -74,9 +74,9 @@ test('picked item: sent as stock_item_id; a stale pick comes back as item_stale'
   assert.equal(r.body.code, 'item_stale');
 });
 
-test('note text of invisible characters refused before the database', async () => {
+test('note text of invisible characters refused before the database (Heads-up; Use soon text is optional since v32)', async () => {
   const s = stub(ok);
-  const r = await go(s, { ...USE, item_text: 'Milk', body: '​  ' });
+  const r = await go(s, { op_id: OP, by: 'Fern', kind: 'heads_up', body: '​  ' });
   assert.equal(r.status, 400);
   assert.equal(r.body.error, 'Type the note first.');
   assert.equal(s.calls.length, 0);

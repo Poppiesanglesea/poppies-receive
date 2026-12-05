@@ -2064,16 +2064,19 @@ function noteDay(d) {
   try { return new Date(d + "T00:00:00Z").toLocaleDateString("en-AU", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).replace(",", ""); } catch (e) { return d; }
 }
 const noteNames = () => { const s = (NOTES.staff && NOTES.staff.length ? NOTES.staff : DLV.staff) || []; return OWNER ? ["Josh", ...s.filter(n => n !== "Josh")] : s; };
+// The note's main line. A Use soon note may have no text (v32): its item is the main line instead.
+const noteTitle = (n) => n.body || (n.kind === "use_soon" && n.item ? n.item : "") || NOTE_KIND[n.kind] || "Note";
 function noteCard(n, done) {
   const urgent = n.urgent === true && !done;
+  const itemIsTitle = !n.body && n.kind === "use_soon" && !!n.item;
   const kindPill = `<span class="pill${n.kind === "use_soon" ? (urgent ? " bad" : " warn") : n.kind === "unfinished" ? "" : " staff"}">${NOTE_KIND[n.kind] || ""}</span>`;
-  const extra = n.kind === "use_soon" ? [n.item ? esc(n.item) : "", n.qty != null ? "qty " + num(n.qty) : "",
+  const extra = n.kind === "use_soon" ? [n.item && !itemIsTitle ? esc(n.item) : "", n.qty != null ? "qty " + num(n.qty) : "",
     n.use_by ? `<b${urgent ? ' class="red"' : ""}>use by ${esc(noteDay(n.use_by))}</b>` : ""].filter(Boolean).join(" · ") : "";
   const btns = done ? "" : `<div class="row" style="margin-top:10px"><button class="secondary small" onclick="noteAct(${Number(n.id)},'done')">Done</button>${n.kind === "heads_up"
     ? `<button class="secondary small" onclick="noteAct(${Number(n.id)},'${n.pinned ? "unpin" : "pin"}')">${n.pinned ? "Unpin" : "Pin"}</button>` : ""}</div>`;
   return `<div class="card nnote${urgent ? " urgent" : ""}${done ? " done" : ""}" id="note${Number(n.id)}">${n.photo_url ? `<img class="nthumb" src="${esc(n.photo_url)}" alt="Photo" onclick="notePhoto(${Number(n.id)})">` : ""}
     <div>${kindPill}${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}${n.pinned ? `<span class="pill">Pinned</span>` : ""}</div>
-    <div class="nbody">${esc(n.body)}</div>${extra ? `<div class="muted">${extra}</div>` : ""}
+    <div class="nbody">${esc(noteTitle(n))}</div>${extra ? `<div class="muted">${extra}</div>` : ""}
     <div class="muted">${esc(n.created_by)}, ${esc(noteWhen(n.created_at))}${done && n.done_by ? ` — done by ${esc(n.done_by)}, ${esc(noteWhen(n.done_at))}` : ""}${n.has_photo && !n.photo_url ? " · photo not loaded" : ""}</div>${btns}</div>`;
 }
 // One /notes read at a time: Today's load and the add form's name list share it.
@@ -2109,7 +2112,7 @@ function notePhoto(id) {
   const n = [...NOTES.open, ...(NOTES.done_today || [])].find(x => x.id === id) || (NOTEH.notes || []).find(x => x.id === id);
   if (!n || !n.photo_url) return;
   const back = SCREEN === "notes-history" ? "notesHistory()" : "homeScreen()";
-  $(`<h2>${esc(NOTE_KIND[n.kind] || "Note")}</h2><p class="q">${esc(n.body)}</p><img src="${esc(n.photo_url)}" alt="Photo" style="max-width:100%;border-radius:var(--r);border:1px solid var(--line)">
+  $(`<h2>${esc(NOTE_KIND[n.kind] || "Note")}</h2><p class="q">${esc(noteTitle(n))}</p><img src="${esc(n.photo_url)}" alt="Photo" style="max-width:100%;border-radius:var(--r);border:1px solid var(--line)">
     <div class="row"><button class="secondary" onclick="${back}">Back</button></div>`);
 }
 // Done / Pin / Unpin: tap your name. Both are safe to repeat (the server answers already done / unchanged).
@@ -2118,7 +2121,7 @@ function noteAct(id, act) {
   const n = NOTES.open.find(x => x.id === id); if (!n) return homeScreen();
   NOTEA = { id, act, pending: false };
   const head = act === "done" ? "Tick off this note" : act === "pin" ? "Pin this heads-up" : "Unpin this heads-up";
-  $(`<h2>${head}</h2><p class="q">${esc(n.body)}</p>${act === "pin" ? `<p class="muted" style="margin-top:-6px">A pinned heads-up stays on Today until someone ticks it Done or unpins it.</p>` : ""}
+  $(`<h2>${head}</h2><p class="q">${esc(noteTitle(n))}</p>${act === "pin" ? `<p class="muted" style="margin-top:-6px">A pinned heads-up stays on Today until someone ticks it Done or unpins it.</p>` : ""}
     <h3>Tap your name</h3><div class="grid">${noteNames().map((x, k) => `<button class="big" onclick="noteActSave(${k})">${esc(x)}</button>`).join("")}</div>
     <p id="nact-msg" role="status"></p><div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
   SCREEN = "note-act";
@@ -2165,7 +2168,7 @@ function drawNoteForm(msg = "") {
   $(`<h2>Add a note for the next shift</h2>
     <p class="q" style="margin-bottom:6px">Type</p><div class="row days" style="margin-top:0">${Object.keys(NOTE_KIND).map(k => chip(f.kind === k, NOTE_KIND[k], `noteKind('${k}')`)).join("")}</div>
     <p class="q" style="margin:14px 0 6px">Department (optional)</p><div class="row days" style="margin-top:0">${NOTE_DEPTS.map(d => chip(f.dept === d, deptLabel(d), `noteDept('${d}')`)).join("")}</div>
-    <label style="display:block;margin-top:14px">Note<textarea id="nf-body" rows="3" maxlength="280" placeholder="${f.kind === "use_soon" ? "e.g. open tub of ricotta in the café fridge" : f.kind === "unfinished" ? "e.g. half the garden pots are re-priced, back row still to do" : "e.g. courier coming Monday for the return"}"
+    <label style="display:block;margin-top:14px">${f.kind === "use_soon" ? "Note (optional)" : "Note"}<textarea id="nf-body" rows="3" maxlength="280" placeholder="${f.kind === "use_soon" ? "e.g. open tub of ricotta in the café fridge" : f.kind === "unfinished" ? "e.g. half the garden pots are re-priced, back row still to do" : "e.g. courier coming Monday for the return"}"
       oninput="document.getElementById('nf-count').textContent=[...this.value].length+'/280'">${esc(f.body)}</textarea></label>
     <div class="muted" id="nf-count" style="text-align:right">${[...f.body].length}/280</div>
     ${f.kind === "use_soon" ? `<div class="card" style="margin-top:6px"><h3>Use by</h3><div class="row days" style="margin-top:0">${chip(f.useBy === today, "Today", `noteUseBy('${today}')`)}${chip(f.useBy === melDate(1), "Tomorrow", `noteUseBy('${melDate(1)}')`)}
@@ -2256,9 +2259,9 @@ async function noteSave(k) {
   noteKeep();
   const by = noteNames()[k], msg = document.getElementById("nf-msg");
   const say = (t) => { if (msg) msg.innerHTML = `<span class="note err" style="display:block">${t}</span>`; };
-  const text = f.body.trim();
+  const text = noteBlank(f.body) ? "" : f.body.trim();
   if (!f.kind) return say("Pick the type first: Use soon, Unfinished job or Heads-up.");
-  if (noteBlank(text)) return say("Type the note first.");
+  if (!text && f.kind !== "use_soon") return say("Type the note first.");   // v32: optional for Use soon (item + use-by say enough)
   if ([...text].length > 280) return say("Keep the note to 280 characters.");
   const body = { op_id: f.op, by, kind: f.kind, department: f.dept, body: text };
   if (f.kind === "use_soon") {

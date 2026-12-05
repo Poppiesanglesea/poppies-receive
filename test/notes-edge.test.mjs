@@ -124,7 +124,7 @@ test('POST /notes: validation stops bad requests before the database or storage'
     [{ ...ADD, op_id: 'nope' }, 'Missing op_id.'],
     [{ ...ADD, kind: 'other' }, /^Pick Use soon/],
     [{ ...ADD, department: 'Kitchen' }, 'Unknown department.'],
-    [{ ...ADD, body: '   ' }, 'Type the note first.'],
+    [{ ...ADD, kind: 'heads_up', use_by: undefined, stock_item_id: undefined, qty: undefined, body: '   ' }, 'Type the note first.'],   // v32: Use soon text optional
     [{ ...ADD, body: 'a'.repeat(281) }, /280/],
     [{ ...ADD, use_by: '' }, 'Pick the use-by date.'],
     [{ ...ADD, use_by: '6/12/2026' }, 'Pick the use-by date.'],
