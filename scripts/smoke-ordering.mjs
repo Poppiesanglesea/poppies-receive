@@ -40,6 +40,7 @@ function api(method, path, body) {
     state.requests.push(r);
     return [200, { ok: true, request: r }];
   }
+  if (path === '/garden/unmatched' && method === 'GET') return [200, { ok: true, reports: [] }];   // Josh tab "garden: can't find it" count (Garden lookup, v30)
   if (path.startsWith('/owner/due-today')) return [200, due()];
   const m = path.match(/^\/owner\/order-requests\/(\d+)\/status$/);
   if (m) { state.posts.push(body); const r = state.requests.find(x => x.id === Number(m[1])); r.status = body.status; return [200, { ok: true, request: { ...r } }]; }

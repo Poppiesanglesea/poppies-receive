@@ -55,6 +55,7 @@ function deliveryApp(method, path, body, owner = false) {
   if (path.startsWith('/recent-deliveries/')) return [200, { supplier: 'Dairy Co', invoice_number: '1', invoice_date: '2026-12-03', open_jobs: 0, owner: false,
     lines: [{ line_no: 1, description: 'Milk', qty: 6, unit: 'L', department: 'Cafe', status: 'booked', stock_name: 'Milk' }] }];
   if (path.startsWith('/order-items/search')) return [200, []];
+  if (path === '/garden/catalogue') return [200, { ok: true, owner, staff: ['Fern', 'Rach'], products: [] }];   // Find > Garden (v30); empty synthetic list
   if (path === '/recent') return [200, { owner, items: [] }];
   return [200, { owner: false, staff: ['Fern', 'Rach'], cards: [], recent: [], months: [] }];
 }
@@ -185,11 +186,12 @@ await step('tab bar: Today, Deliveries, Find (Produce / Garden), Stock; no Josh 
   await p.getByRole('heading', { name: 'Shelf prices' }).waitFor();
   expect(!(await p.locator('#find-chips').innerText()).includes('Gift Store'), 'Gift Store chip shown');
   await p.locator('#fc-garden').tap();
-  await p.getByText('Coming soon.').waitFor();
+  await p.locator('#gg-Pots').waitFor();   // Garden lookup (v30) replaced the "Coming soon." placeholder
+  await p.locator('#gg-Ornaments').waitFor();
   await p.getByRole('button', { name: 'Stock', exact: true }).tap();
   await p.getByRole('heading', { name: 'Running low' }).waitFor();
   await p.getByRole('button', { name: 'Find', exact: true }).tap();
-  await p.getByText('Coming soon.').waitFor();   // remembers the last chip
+  await p.locator('#gg-Pots').waitFor();   // remembers the last chip
   await p.locator('#fc-produce').tap();
   await p.getByRole('button', { name: 'Today', exact: true }).tap();
   await p.getByRole('button', { name: 'This shift' }).waitFor();
