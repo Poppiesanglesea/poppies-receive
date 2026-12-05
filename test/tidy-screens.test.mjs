@@ -123,7 +123,9 @@ function tabsPage({ owner = false, store = {} } = {}) {
         : path === '/retail-lines' ? { cards: [{ source_id: 'r1', supplier: 'Gift Co', department: 'Gift Store', invoice_number: 'G1', invoice_date: '2026-12-03', open: 2, lines: [] }], staff: [] }
         : path === '/prices/all' ? { ok: true, rows: [{ d: 'Grocer', s: 'Fruit', i: 'Apples', p: 4.5, u: 'kg' }], checked_at: '2026-12-05T00:00:00Z' }
         : path === '/order-requests' ? { owner, staff: ['Fern'], requests: [] }
-        : path === '/owner/cafe-lines' ? { cards: [] } : {};
+        : path === '/owner/cafe-lines' ? { cards: [] }
+        : path.startsWith('/owner/due-today') ? { date: '2026-12-05', suppliers: [{ supplier: 'PFD', cutoff_at: new Date(Date.now() + 3600e3).toISOString(), lines: [] }, { supplier: 'Istra', cutoff_at: new Date(Date.now() - 3600e3).toISOString(), lines: [] }, { supplier: 'Bakery', cutoff_at: null, lines: [] }] }
+        : path === '/claims' ? { owner, staff: ['Fern'], claims: [{ id: 1, status: 'open' }, { id: 2, status: 'closed' }, { id: 3, status: 'waiting' }] } : {};
       return { ok: true, status: 200, json: async () => json };
     },
   });
@@ -258,4 +260,41 @@ test('tabs: the 15-minute idle return goes to Today, never during the line check
   a.run('S.receipt = "r1"; idle()');
   await a.timers.filter(x => x.ms === 15 * 60 * 1000).at(-1).f(); await tick();
   assert.equal(a.run('TAB'), 'find', 'line check open: idle does nothing');
+});
+
+// ---------- 5 Dec 2026 review: Josh tab counts and instant buttons; Supplier claims at the top of Deliveries
+test('Josh tab: buttons show at once on a confirmed owner device, with counts on orders due and claims, and a More row', async () => {
+  const a = tabsPage({ owner: true }); await tick();
+  a.run('goTab("josh")');   // no tick: the buttons must already be there before /deliveries answers
+  assert.match(a.el('own-josh').innerHTML, /onclick="joshScreen\(\)">price decisions/);
+  assert.match(a.el('own-needs').innerHTML, /id="due-btn" onclick="dueScreen\(\)">orders due today/);
+  assert.match(a.el('own-more').innerHTML, /More[\s\S]*notesHistory\(\)">Shift notes history[\s\S]*id="g-review-btn"/);
+  assert.doesNotMatch(a.el('own-needs').innerHTML, /notesHistory|gardenReview/, 'the two newer buttons sit in More, not the main four');
+  await tick();
+  assert.equal(a.el('due-btn').textContent, 'orders due today (2)', 'cut-off still open or no cut-off');
+  assert.equal(a.el('claims-btn').textContent, 'supplier claims (2)', 'claims not closed');
+});
+
+test('Josh tab: Price decisions reuses the Josh tab read of /deliveries instead of loading it again', async () => {
+  const a = tabsPage({ owner: true }); await tick();
+  await a.run('goTab("josh")'); await tick();
+  const before = a.calls.filter(c => c.path === '/deliveries').length;
+  await a.run('joshScreen()'); await tick();
+  assert.equal(a.calls.filter(c => c.path === '/deliveries').length, before);
+  assert.match(a.app(), /<h2>Price decisions<\/h2>/);
+});
+
+test('Josh tab: a staff device still calls no owner route and no claims count', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("josh")'); await tick();
+  assert.ok(!a.calls.some(c => c.path.startsWith('/owner')), 'no owner route');
+  assert.equal(a.el('own-more').innerHTML, '', 'no More row');
+});
+
+test('Deliveries: Supplier claims sits under New delivery, above Recent deliveries, once', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("deliveries")'); await tick();
+  const h = a.app(), c = h.indexOf('onclick="claimsScreen()">Supplier claims');
+  assert.ok(c > h.indexOf('New delivery') && c < h.indexOf('id="rd-head"'), 'between New delivery and Recent deliveries');
+  assert.equal(h.split('onclick="claimsScreen()"').length, 2, 'only one claims button on the tab');
 });

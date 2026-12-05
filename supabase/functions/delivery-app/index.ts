@@ -70,9 +70,11 @@ import { gardenRoute, type GardenStore } from "./garden.ts";
 //   database still saves Use soon notes with no item).
 // v32 (5 Dec 2026): a Use soon note's text is optional; notes.ts only. Needs migration
 //   20261209_shift_notes_use_soon_optional_text first (before it, an empty-text Use soon is refused by the database).
-export const BUILD = "delivery-app v32 2026-12-05 use-soon-optional-text";
+// v33 (5 Dec 2026): Access-Control-Max-Age on every reply, so the iPad stops repeating the CORS preflight before each
+//   request. index.ts only; no migration needed.
+export const BUILD = "delivery-app v33 2026-12-05 preflight-cache";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts and garden.ts.
-export const SOURCE_SHA = { index: "85898145d634ba5c5768f82b01fc39248cdc54b60c00dff2403bf6010ad934aa", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "9d19c9a324c16c5fa57d7155f26869878dc48095942fd17dc4c744fffe43e273", notes: "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3" };
+export const SOURCE_SHA = { index: "acd489a689767a950a36d4913811129d957770de5d4a978842d12950d70ad451", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "9d19c9a324c16c5fa57d7155f26869878dc48095942fd17dc4c744fffe43e273", notes: "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -83,6 +85,9 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "content-type, x-device-key, x-owner-key",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  // v33: browsers may reuse the permission check (preflight) instead of repeating it before every request
+  // (Chrome caps this at 2 h, Safari at 10 min).
+  "Access-Control-Max-Age": "7200",
 };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });
 
