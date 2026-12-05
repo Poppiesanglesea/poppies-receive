@@ -1,4 +1,4 @@
-// Staff pilots (v27): This shift, short/damaged claims (Dench bread helper removed in v28). Synthetic data; fake DOM, fetch and clock.
+// Staff pilots (v27): Today's Labels to print / Done today (was This shift), short/damaged claims (Dench bread helper removed in v28). Synthetic data; fake DOM, fetch and clock.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -46,10 +46,11 @@ const SHIFT = { today: '2026-12-06', now: '2026-12-06T00:00:00Z', owner: false,
   low_arrived_today: [{ id: 9, name: 'Rice Test', status: 'received' }],
   claims_open: [{ id: 5, supplier: 'Fresh Test', description: 'Pears', kind: 'short', qty_affected: 1, status: 'reported' }] };
 
-test('Today: "This shift" tile for staff; claims on Deliveries for staff and on the Josh tab for the owner; no bread order button for anyone', async () => {
+test('Today: no "This shift" button; claims on Deliveries for staff and on the Josh tab for the owner; no bread order button for anyone', async () => {
   const s = page(async p => p === '/recent' ? [200, { owner: false, items: [] }] : DEFAULT);
   await s.run('homeScreen()'); await flush();
-  assert.match(s.app(), /onclick="shiftScreen\(\)">This shift/);
+  assert.doesNotMatch(s.app(), /This shift|shiftScreen/);
+  assert.equal(s.run('typeof shiftScreen'), 'undefined');
   await s.run('goTab("deliveries")'); await flush();
   assert.match(s.app(), /onclick="claimsScreen\(\)">Supplier claims/);
   assert.doesNotMatch(s.app(), /bread/i);
@@ -60,33 +61,38 @@ test('Today: "This shift" tile for staff; claims on Deliveries for staff and on 
   assert.match(o.el('own-needs').innerHTML, /claimsScreen\(\)">supplier claims/);
 });
 
-test('this shift: built from live data, nothing to type, writes nothing', async () => {
+test('Today: Labels to print and Done today come from /shift after Today is drawn; nothing to type, writes nothing', async () => {
   const a = page(async p => p === '/shift' ? [200, SHIFT] : DEFAULT);
-  await a.run('shiftScreen()'); await flush();
-  const h = a.app();
-  assert.match(h, /nothing to type/);
-  assert.doesNotMatch(h, /<input|<textarea/, 'no typing on the handover');
-  assert.match(h, /Counts to do <span class="muted">\(1\)[\s\S]*Kale bunch[\s\S]*shiftOpen\(&quot;syn-1&quot;\)/);
-  assert.match(h, /Shelf tags to change[\s\S]*Change tag: Apples/);
-  assert.match(h, /Labels to print[\s\S]*In Square — print the label[\s\S]*itemsScreen\(&quot;r-1&quot;\)/);
-  assert.match(h, /Running low — not ordered yet[\s\S]*Oats Test[\s\S]*asked by Rach/);
-  assert.match(h, /Running low — on order[\s\S]*Milk Test[\s\S]*from Dairy Test — no need to add it again/);
-  assert.match(h, /Supplier claims — Josh is following up[\s\S]*Pears — short 1[\s\S]*Josh tracks the credit or replacement/);   // renamed 5 Dec (claims entry)
-  assert.match(h, /Leeks: 12 counted by Fern/);
-  assert.match(h, /New thing: 3 counted by Rach at [^<]* — new product, being set up automatically/);
-  assert.match(h, /2 shelf tags changed/);
-  assert.match(h, /Rice Test arrived/);
+  await a.run('homeScreen()');
+  assert.match(a.app(), /Notes for next shift/, 'Today is drawn before /shift answers');
+  await flush();
+  const l = a.el('labels').innerHTML, d = a.el('donetoday').innerHTML;
+  assert.match(l, /Labels to print <span class="muted">\(1\)[\s\S]*In Square — print the label[\s\S]*itemsScreen\(&quot;r-1&quot;\)/);
+  assert.match(d, /<details class="ndone" id="done-details"><summary>Done today: 2 counts, 2 shelf tags, 1 arrived from Running low<\/summary>/);
+  assert.doesNotMatch(d, /<details[^>]* open/, 'collapsed');
+  assert.match(d, /Leeks: 12 counted by Fern/);
+  assert.match(d, /New thing: 3 counted by Rach at [^<]* — new product, being set up automatically/);
+  assert.match(d, /2 shelf tags changed/);
+  assert.match(d, /Rice Test arrived/);
+  for (const h of [a.app(), l, d]) assert.doesNotMatch(h, /<input|<textarea|Kale bunch|Change tag|Oats Test|Milk Test|Pears/, 'counts, tags, Running low and claims stay where they already are');
   assert.equal(a.posts().length, 0);
 });
-test('this shift: empty day and a failed load', async () => {
+test('Today: empty day hides Labels to print; a failed /shift leaves the rest of Today', async () => {
   const empty = { ...SHIFT, counts_open: [], counts_done: [], tags_open: [], tags_done_today: 0, labels_ready: [], low_on_order: [], low_open: [], low_arrived_today: [], claims_open: [] };
   const a = page(async p => p === '/shift' ? [200, empty] : DEFAULT);
-  await a.run('shiftScreen()'); await flush();
-  assert.match(a.app(), /Nothing waiting from deliveries or Running low/);
-  assert.match(a.app(), /Nothing saved yet today/);
+  await a.run('homeScreen()'); await flush();
+  assert.equal(a.el('labels').innerHTML, '');
+  assert.match(a.el('donetoday').innerHTML, /Done today: nothing saved yet/);
   const b = page(async p => p === '/shift' ? [500, { error: 'x' }] : DEFAULT);
-  await b.run('shiftScreen()'); await flush();
-  assert.match(b.app(), /Couldn&#39;t load this shift[\s\S]*shiftScreen\(\)">Try again/);
+  await b.run('homeScreen()'); await flush();
+  assert.match(b.el('donetoday').innerHTML, /Couldn&#39;t load labels and Done today[\s\S]*loadShiftBits\(\)">Try again/);
+  assert.match(b.app(), /Notes for next shift/);
+});
+test('Today: /shift answering after leaving Today draws nothing', async () => {
+  let release; const gate = new Promise(r => { release = r; });
+  const a = page(async p => p === '/shift' ? (await gate, [200, SHIFT]) : DEFAULT);
+  await a.run('homeScreen()'); await a.run('goTab("stock")'); release(); await flush();
+  assert.equal(a.el('labels').innerHTML, '');
 });
 
 // ---------- claims

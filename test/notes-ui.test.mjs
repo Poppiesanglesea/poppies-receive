@@ -58,11 +58,11 @@ function notesPage(onPost = () => [500, {}], opt = {}) {
   }, opt);
 }
 
-test('Today: "Notes for next shift" sits with This shift, in server order, with type, department, item, use-by, photo and who/when', async () => {
+test('Today: "Notes for next shift" sits at the top of Today, in server order, with type, department, item, use-by, photo and who/when', async () => {
   const a = notesPage();
   await a.run('homeScreen()'); await flush();
   const h = a.app();
-  assert.match(h, /This shift[\s\S]*Notes for next shift<\/h2><button class="primary small" onclick="noteForm\(\)">Add a note/);
+  assert.match(h, /Notes for next shift<\/h2><button class="primary small" onclick="noteForm\(\)">Add a note/);
   assert.ok(h.indexOf('Notes for next shift') < h.indexOf('id="dlv"'), 'notes come before Deliveries to finish');
   const n = a.el('notes').innerHTML;
   const order = ['Open ricotta', 'Berries', 'Half the pots', 'Courier Monday', 'Till 2 sticky'].map(t => n.indexOf(t));
@@ -90,7 +90,7 @@ test('Today: no notes, and a failed load keeps the rest of Today', async () => {
   const b = page(async p => p === '/notes' ? [500, { error: 'x' }] : DEFAULT);
   await b.run('homeScreen()'); await flush();
   assert.match(b.el('notes').innerHTML, /Couldn&#39;t load the notes[\s\S]*loadNotes\(\)">Try again/);
-  assert.match(b.app(), /This shift/);
+  assert.match(b.app(), /Deliveries to finish|id="dlv"/);
 });
 
 test('Melbourne dates and times: "today" follows Melbourne midnight, not UTC', async () => {

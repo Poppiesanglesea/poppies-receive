@@ -117,6 +117,7 @@ main{padding-bottom:110px}
 /* Notes for next shift (v29) */
 .nhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:26px 0 12px}
 .nhead h2{margin:0}
+main>.nhead:first-child{margin-top:4px}
 .nnote{padding:14px 16px;overflow:hidden}
 .nnote.urgent{border-left:5px solid var(--bad)}
 .nnote .nbody{font-size:17px;margin:6px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -246,12 +247,12 @@ async function homeScreen() {
   TAB = "today";
   return todayTab();
 }
-// Today: This shift, Notes for next shift (v29), Deliveries to finish, retail cards waiting on staff, and the unsent-photos note.
+// Today: Notes for next shift (v29), Deliveries to finish, retail cards waiting on staff, Labels to print, Done today, and the
+// unsent-photos note. The "This shift" button was removed 5 Dec 2026: its two unique parts (labels, done today) are drawn here.
 function todayTab() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div class="actions"><button class="tile" onclick="shiftScreen()">This shift<small>What's done and what's next</small></button></div>
-  <div class="nhead"><h2>Notes for next shift</h2><button class="primary small" onclick="noteForm()">Add a note</button></div><div id="notes"><span class="muted">Loading…</span></div>
-  <div id="dlv"></div><div id="retail"></div>`);
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div class="nhead"><h2>Notes for next shift</h2><button class="primary small" onclick="noteForm()">Add a note</button></div><div id="notes"><span class="muted">Loading…</span></div>
+  <div id="dlv"></div><div id="retail"></div><div id="labels"></div><div id="donetoday"></div>`);
   RETAIL = { cards: [], staff: [] };
   retailForm = null;
   NOTEF = null; NOTEA = null;
@@ -259,6 +260,7 @@ function todayTab() {
   loadNotes();
   loadRetail();
   loadDeliveries();
+  loadShiftBits();
 }
 // Deliveries: New delivery (department picker), Supplier claims (moved up from under the list, 5 Dec review), Recent deliveries.
 async function deliveriesTab() {
@@ -2344,49 +2346,28 @@ async function notesHistory() {
   SCREEN = "notes-history";
 }
 
-// ---------- This shift (v27, 5 Dec 2026). Built from what is saved in the app: nothing to type, nothing written.
-let SHIFT = null;
+// ---------- Labels to print and Done today on Today (5 Dec 2026; replaced the "This shift" screen). Same GET /shift as
+// before, fetched after Today is drawn so it never holds Today up. Counts, shelf tags (Deliveries to finish), Running low
+// (Stock tab) and claims (Supplier claims) are shown elsewhere, so only these two parts are drawn. Nothing to type here.
 const backHome = `<div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`;
 const tm = (iso) => { try { return new Date(iso).toLocaleTimeString("en-AU", { timeZone: "Australia/Melbourne", hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } };
 const mday = (iso) => { try { return new Date(iso).toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short" }); } catch (e) { return ""; } };
 const plural = (n, w) => `${n} ${n === 1 ? w : /[^aeiou]y$/.test(w) ? w.slice(0, -1) + "ies" : w + "s"}`;
-async function shiftScreen() {
-  $(`<h2>This shift</h2><div class="spinner"></div>`);
-  RETRY = shiftScreen;
-  const v = VIEW, r = await api("/shift");
-  if (v !== VIEW) return;   // left while loading
-  if (!r.ok || !r.body || !Array.isArray(r.body.counts_open)) return $(`<h2>This shift</h2>${loadErr(r, "this shift", "shiftScreen()")}${backHome}`);
-  SHIFT = r.body;
-  drawShift();
-}
 const SETUP_DONE = { automatic: "being set up automatically", manual: "Josh will set it up" };
-function drawShift() {
-  const h = SHIFT, a = (x) => Array.isArray(x) ? x : [];
-  const sec = (title, rows, empty) => rows.length ? `<h3>${title} <span class="muted">(${rows.length})</span></h3><div class="list">${rows.join("")}</div>` : (empty ? `<p class="muted">${empty}</p>` : "");
-  const row = (main, sub, btn) => `<div><span>${main}${sub ? `<br><span class="muted">${sub}</span>` : ""}</span>${btn || ""}</div>`;
-  const open = (sid) => `<button class="secondary small" onclick="shiftOpen(${ja(sid)})">Open</button>`;
-  const counts = a(h.counts_open).map(t => row(esc(t.description || "Count"), `${esc(t.supplier || "")}${t.invoice_date ? " · " + esc(dday(t.invoice_date)) : ""}`, t.source_id ? open(t.source_id) : ""));
-  const tags = a(h.tags_open).map(t => row(`Change tag: ${esc(t.name || "")}`, esc(t.supplier || ""), t.source_id ? open(t.source_id) : ""));
-  const labels = a(h.labels_ready).map(x => row(esc(x.kind === "count" ? (x.description || "New product") : `${x.supplier || ""} · ${deptLabel(x.department || "")}`),
-    `In Square — print the label · set up ${esc(tm(x.at))}`, x.kind === "photo" ? `<button class="secondary small" onclick="itemsScreen(${ja(x.receipt_id)})">Labels</button>` : ""));
-  const lowOpen = a(h.low_open).map(x => row(esc(x.name || ""), `Not ordered yet · asked by ${esc(x.requested_by || "")}${x.supplier ? " · " + esc(x.supplier) : ""}`));
-  const lowOn = a(h.low_on_order).map(x => row(esc(x.name || ""), `On order${x.supplier ? " from " + esc(x.supplier) : ""} — no need to add it again`));
-  const claims = a(h.claims_open).map(c => row(`${esc(c.description || "")} — ${c.kind === "damaged" ? "damaged" : "short"} ${num(c.qty_affected)}`,
-    `${esc(c.supplier || "")} · ${esc(CLAIM_STATUS[c.status] || c.status || "")}`));
-  const done = a(h.counts_done).map(t => `<li>${esc(t.description || "")}: ${t.count != null ? num(t.count) : "—"} counted by ${esc(t.by || "")} at ${esc(tm(t.at))}${t.status === "escalated" ? ` — new product, ${esc(SETUP_DONE[t.setup] || "sent for checking")}` : ""}</li>`);
-  const arrived = a(h.low_arrived_today).map(x => `<li>${esc(x.name || "")} arrived (was on Running low)</li>`);
-  const tagsDone = Number(h.tags_done_today) || 0;
-  const todo = counts.length + tags.length + labels.length + lowOpen.length;
-  $(`<h2>This shift</h2><p class="muted" style="margin:-6px 0 10px">Made from what's saved in the app — nothing to type. Updated ${esc(tm(h.now))}.</p>
-    ${todo ? "" : `<div class="note ok">Nothing waiting from deliveries or Running low.</div>`}
-    ${sec("Counts to do", counts)}${sec("Shelf tags to change", tags)}${sec("Labels to print", labels)}
-    ${sec("Running low — not ordered yet", lowOpen)}${sec("Running low — on order", lowOn)}
-    ${claims.length ? sec("Supplier claims — Josh is following up", claims) + `<p class="muted" style="margin:4px 0 0">Short or damaged lines reported against an invoice. Josh tracks the credit or replacement; add a note on the claim if you know more.</p><div class="row"><button class="secondary small" onclick="claimsScreen()">See claims</button></div>` : ""}
-    <h3>Done today</h3>${done.length || arrived.length || tagsDone ? `<ul>${done.join("")}${tagsDone ? `<li>${plural(tagsDone, "shelf tag")} changed</li>` : ""}${arrived.join("")}</ul>` : `<p class="muted">Nothing saved yet today.</p>`}
-    <div class="row"><button class="secondary" onclick="shiftScreen()">Refresh</button>${claimPilotOpen() ? `<button class="secondary" onclick="claimReport()">Report short or damaged delivery</button>` : ""}<button class="secondary" onclick="claimsScreen()">Supplier claims</button><button class="secondary" onclick="homeScreen()">Back</button></div>`);
-  SCREEN = "shift";
+async function loadShiftBits() {
+  const v = VIEW, r = await api("/shift");
+  if (v !== VIEW) return;   // left Today while loading
+  const lb = document.getElementById("labels"), dn = document.getElementById("donetoday");
+  if (!lb || !dn) return;
+  if (!r.ok || !r.body || !Array.isArray(r.body.labels_ready)) { lb.innerHTML = ""; dn.innerHTML = loadErr(r, "labels and Done today", "loadShiftBits()"); return; }
+  const h = r.body, a = (x) => Array.isArray(x) ? x : [];
+  const labels = a(h.labels_ready).map(x => `<div><span>${esc(x.kind === "count" ? (x.description || "New product") : `${x.supplier || ""} · ${deptLabel(x.department || "")}`)}<br><span class="muted">In Square — print the label · set up ${esc(tm(x.at))}</span></span>${x.kind === "photo" ? `<button class="secondary small" onclick="itemsScreen(${ja(x.receipt_id)})">Labels</button>` : ""}</div>`);
+  lb.innerHTML = labels.length ? `<h2>Labels to print <span class="muted">(${labels.length})</span></h2><div class="list" style="margin-bottom:24px">${labels.join("")}</div>` : "";
+  const counts = a(h.counts_done), arrived = a(h.low_arrived_today), tags = Number(h.tags_done_today) || 0;
+  const sum = [counts.length ? plural(counts.length, "count") : "", tags ? plural(tags, "shelf tag") : "", arrived.length ? `${arrived.length} arrived from Running low` : ""].filter(Boolean).join(", ");
+  dn.innerHTML = sum ? `<details class="ndone" id="done-details"><summary>Done today: ${esc(sum)}</summary><ul style="margin:0 0 12px">${counts.map(t => `<li>${esc(t.description || "")}: ${t.count != null ? num(t.count) : "—"} counted by ${esc(t.by || "")} at ${esc(tm(t.at))}${t.status === "escalated" ? ` — new product, ${esc(SETUP_DONE[t.setup] || "sent for checking")}` : ""}</li>`).join("")}${tags ? `<li>${plural(tags, "shelf tag")} changed</li>` : ""}${arrived.map(x => `<li>${esc(x.name || "")} arrived (was on Running low)</li>`).join("")}</ul></details>`
+    : `<p class="muted" style="margin:8px 0 0">Done today: nothing saved yet.</p>`;
 }
-async function shiftOpen(sid) { await fetchDeliveries(); deliveryScreen(sid); }
 
 // ---------- Short / damaged supplier claims (pilot 5–18 Dec 2026, Melbourne). One claim per invoice line and kind.
 // Staff report and add notes; Josh marks replacement due / credit received and closes with evidence. Nothing is posted
@@ -2396,7 +2377,7 @@ const PILOT = { from: "2026-12-05", to: "2026-12-18" };
 const melbToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const claimPilotOpen = () => { const d = melbToday(); return d >= PILOT.from && d <= PILOT.to; };
 let CLAIMS = { claims: [], staff: [], owner: false, pilot: null }, CLAIMF = null;
-// "Report short or damaged delivery" (5 Dec 2026): from the claims list or This shift, opens Deliveries with a banner
+// "Report short or damaged delivery" (5 Dec 2026): from the claims list, opens Deliveries with a banner
 // that says how (tap the delivery in Recent deliveries, then Short/damaged on the line). Department buttons and the
 // reporting cutoff are unchanged: the line buttons still show only while the pilot is open. Ends on save, Cancel or a tab.
 var CLAIM_PICK = false;

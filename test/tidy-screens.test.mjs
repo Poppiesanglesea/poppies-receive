@@ -135,11 +135,12 @@ function tabsPage({ owner = false, store = {} } = {}) {
 }
 const tick = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
 
-test('tabs: the app opens on Today with This shift, Deliveries to finish and retail cards waiting', async () => {
+test('tabs: the app opens on Today with notes, Deliveries to finish and retail cards waiting', async () => {
   const a = tabsPage(); await tick();
   assert.equal(a.run('TAB'), 'today');
   assert.equal(a.el('tab-today').className, 'on');
-  assert.match(a.app(), /onclick="shiftScreen\(\)">This shift/);
+  assert.doesNotMatch(a.app(), /This shift/);
+  assert.match(a.app(), /id="labels"[\s\S]*id="donetoday"/);
   assert.match(a.el('dlv').innerHTML, /Deliveries to finish/);
   assert.match(a.el('retail').innerHTML, /Retail deliveries to finish[\s\S]*Gift Co/);
   assert.doesNotMatch(a.app(), /New delivery|Recent deliveries|Shelf prices|Running low/);
@@ -224,7 +225,7 @@ test('tabs: Back from a screen returns to the tab it was opened from', async () 
   await a.run('goTab("today")'); await tick();
   await a.run('deliveryScreen("s1")');
   await a.run('homeScreen()'); await tick();          // "Done for now"
-  assert.match(a.app(), /This shift/);
+  assert.match(a.app(), /Notes for next shift/);
 });
 
 test('tabs: photo capture and the line check hide the tab bar and bring back the header Home button', async () => {
@@ -255,7 +256,7 @@ test('tabs: the 15-minute idle return goes to Today, never during the line check
   assert.ok(t, '15-minute timer set');
   await t.f(); await tick();
   assert.equal(a.run('TAB'), 'today');
-  assert.match(a.app(), /This shift/);
+  assert.match(a.app(), /Notes for next shift/);
   await a.run('goTab("find")'); await tick();
   a.run('S.receipt = "r1"; idle()');
   await a.timers.filter(x => x.ms === 15 * 60 * 1000).at(-1).f(); await tick();
