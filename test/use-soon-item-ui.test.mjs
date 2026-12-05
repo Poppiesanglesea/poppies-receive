@@ -150,8 +150,9 @@ test('server item_required is shown and the form kept; Heads-up and Unfinished s
   }
 });
 
-test('note text of invisible characters is blank', async () => {
+test('note text of invisible characters is blank (Heads-up; Use soon text is optional since v32)', async () => {
   const a = await fresh();
+  a.run("noteKind('heads_up')");
   a.el('nf-body').value = '​ '; a.run('noteSave(0)');
   assert.match(a.el('nf-msg').innerHTML, /Type the note first/);
   assert.equal(a.posts().length, 0);

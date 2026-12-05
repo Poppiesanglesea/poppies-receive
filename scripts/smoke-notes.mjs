@@ -183,6 +183,21 @@ await step('staff Pin: a heads-up can be pinned', async () => {
   expect(st.posts.at(-1).path === '/notes/5/pin' && st.posts.at(-1).body.pinned === true, JSON.stringify(st.posts.at(-1)));
 });
 
+await step('staff add (v32): Use soon with an item and use-by saves with no note text', async () => {
+  await p.getByRole('button', { name: 'Add a note' }).tap();
+  await p.getByRole('button', { name: 'Use soon', exact: true }).tap();
+  await p.getByText('Note (optional)').waitFor();
+  await p.getByRole('button', { name: 'Tomorrow', exact: true }).tap();
+  await p.fill('#nf-q', 'milk');
+  await p.getByRole('button', { name: /Milk 2L \(synthetic\)/ }).tap();
+  await shot(p, 'staff-10-use-soon-no-text');
+  await p.getByRole('button', { name: 'Rach', exact: true }).tap();
+  await p.getByText('Note added. Everyone sees it on Today.').waitFor();
+  const b = st.posts.at(-1).body;
+  expect(b.kind === 'use_soon' && b.body === '' && b.stock_item_id === 77 && b.use_by === '2026-12-06', JSON.stringify(b));
+  expect(await p.locator('#notes .nbody', { hasText: 'Milk 2L (synthetic)' }).count() >= 1, 'item not shown as the main line');
+  await shot(p, 'staff-11-today-no-text-note');
+});
 await step('race (5 Dec): Add a note before Today loads shows Loading names, then the names; what was typed is kept', async () => {
   st.holdMs = 2500;
   const q = await open(false);

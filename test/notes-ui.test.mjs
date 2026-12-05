@@ -130,9 +130,10 @@ test('add: checks type, text and use-by before sending', async () => {
   a.run('noteForm()');
   a.run('noteSave(0)');
   assert.match(a.el('nf-msg').innerHTML, /Pick the type first/);
-  a.run("noteKind('use_soon')");
+  a.run("noteKind('heads_up')");
   a.el('nf-body').value = '   '; a.run('noteSave(0)');
-  assert.match(a.el('nf-msg').innerHTML, /Type the note first/);
+  assert.match(a.el('nf-msg').innerHTML, /Type the note first/);   // v32: text is optional for Use soon only
+  a.run("noteKind('use_soon')");
   a.el('nf-body').value = 'x'.repeat(281); a.run('noteSave(0)');
   assert.match(a.el('nf-msg').innerHTML, /280 characters/);
   a.el('nf-body').value = 'Milk'; a.el('nf-useby').value = ''; a.run('noteSave(0)');
