@@ -88,7 +88,7 @@ test('calendar: day panel actions follow the day and state', async () => {
   assert.match(side, /Done by Rach/);
   assert.doesNotMatch(side, /calAct\(5,'2026-12-08','(done|skip)'/);
   assert.match(side, /calAct\(9,'2026-12-08','ubdone','cal'\)/);
-  assert.match(side, /Harvey's, PFD, Riverina|PFD, Riverina, Harvey/);
+  assert.doesNotMatch(p.app(), /Usually delivers|Riverina/);
 });
 
 test('add form: weekly note request; a lost reply is re-sent exactly whoever taps; changed details warn once, then use a new op_id', async () => {

@@ -2411,18 +2411,16 @@ function calRepeatText(n) {
 }
 // one day's things from a /calendar reply
 function calDay(c, d) {
+  // (the server also sends each weekday's usual suppliers; Josh took them off the calendar on 6 Dec as too noisy)
   const ub = (c.use_by || []).filter(n => n.use_by === d), notes = (c.notes || []).filter(n => n.day === d);
-  const sup = (c.deliveries || {})[CAL_DOW[calDow(d) - 1]] || [];
-  return { ub, notes, sup };
+  return { ub, notes };
 }
 const calUbLabel = (n) => `${n.item || n.body || "Use soon"}${n.qty != null ? " ×" + num(n.qty) : ""}`;
 const calUbOpen = (n) => n.state === "open";
 function calChips(c, d, max) {   // short coloured labels for a day cell / strip card
-  const { ub, notes, sup } = calDay(c, d), today = c.today || melDate(0), out = [];
+  const { ub, notes } = calDay(c, d), today = c.today || melDate(0), out = [];
   for (const n of ub) out.push(`<span class="ct ${calUbOpen(n) ? (n.use_by <= today ? "red" : "ub") : "ub off"}">${esc(calUbLabel(n))}</span>`);
   for (const n of notes) out.push(`<span class="ct ${n.kind === "delivery" ? "dl" : "rm"}${n.state === "done" || n.state === "skipped" ? " off" : ""}">${esc(n.body || "")}</span>`);
-  // usual suppliers only in the week view (max 0); the month grid and Coming up strip keep to real notes (Josh, 6 Dec)
-  if (sup.length && !max) out.push(`<span class="ct sup">${esc(sup.join(", "))}</span>`);
   if (max && out.length > max) return out.slice(0, max - 1).join("") + `<span class="ct more">+${out.length - max + 1} more</span>`;
   return out.join("");
 }
@@ -2527,13 +2525,13 @@ function calendarDraw(r, keepFlash) {
     ${flash ? `<div class="note ok">${esc(flash)}</div>` : ""}
     ${r && !ok ? loadErr(r, "the calendar", "calendarScreen()") : ""}
     <div class="cwrap"><div class="cmain"><div class="cgrid${v.view === "week" ? " week" : ""}">${CAL_DOW.map(d => `<div class="dow">${d}</div>`).join("")}${cells}</div>
-      <div class="clegend muted"><span class="ct ub">Use by</span><span class="ct red">Use by today or past</span><span class="ct dl">Delivery or order note</span><span class="ct rm">Reminder</span>${v.view === "week" ? `<span class="ct sup">Supplier usually delivers</span>` : ""}</div></div>
+      <div class="clegend muted"><span class="ct ub">Use by</span><span class="ct red">Use by today or past</span><span class="ct dl">Delivery or order note</span><span class="ct rm">Reminder</span></div></div>
     <div class="cside card" id="cal-day">${ok ? calDayPanel(v.sel) : ""}</div></div>
     <div class="row"><button class="secondary" onclick="homeScreen()">Back to Today</button></div></div>`);
   SCREEN = "calendar";
 }
 function calDayPanel(d) {
-  const today = melDate(0), { ub, notes, sup } = calDay(CALN, d), count = ub.length + notes.length;
+  const today = melDate(0), { ub, notes } = calDay(CALN, d), count = ub.length + notes.length;
   const ubRow = (n) => `<div class="citem"><span class="pill ${calUbOpen(n) && n.use_by <= today ? "bad" : "warn"}">Use by</span>${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}
       <div class="nb">${esc(calUbLabel(n))}</div>${n.body && n.item ? `<div class="muted">${esc(n.body)}</div>` : ""}
       <div class="muted">Added by ${esc(n.created_by)}, ${esc(noteWhen(n.created_at))}${n.done_by ? ` — done by ${esc(n.done_by)}` : n.state === "expired" ? " — cleared after its use-by date" : ""}</div>
@@ -2550,7 +2548,6 @@ function calDayPanel(d) {
   };
   return `<h3 style="margin:0">${esc(calLong(d))}</h3><div class="muted">${count ? plural(count, "thing") : "Nothing on this day"}</div>
     ${ub.map(ubRow).join("")}${notes.map(noteRow).join("")}
-    ${sup.length ? `<div class="citem"><span class="pill" style="background:var(--line-2);color:var(--quiet)">Usually delivers</span><div class="nb">${esc(sup.join(", "))}</div><div class="muted">From the ordering schedules</div></div>` : ""}
     ${d >= melDate(0) && d <= calMax() ? `<div class="row" style="margin-top:10px"><button class="secondary small" onclick="calForm('${d}')">+ Add to this day</button></div>` : ""}`;
 }
 
