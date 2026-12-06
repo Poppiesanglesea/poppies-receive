@@ -214,6 +214,19 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 async function api(path, opts = {}, base = API) {
   let r;
   const { inline, ...fetchOpts } = opts;
+  const get = !fetchOpts.method || fetchOpts.method === "GET";
+  // Today in one request (v36): a read Today asked for comes from the /today reply (or the copy saved on this device)
+  // when there is one; otherwise, or if it failed, the usual request goes out.
+  if (get && base === API && TODAY_B && TODAY_B.view === VIEW && TODAY_B.want.has(path)) {
+    TODAY_B.want.delete(path);
+    const parts = await TODAY_B.p, x = parts && parts[path];
+    if (x && x.body && typeof x.body === "object" && x.status) {
+      if (x.status === 401) { noKey(); throw new Error("no key"); }
+      if (x.status === 503 && !inline) busyBanner(x.body.error);
+      return { ok: x.status >= 200 && x.status < 300, status: x.status, body: x.body };
+    }
+  }
+  if (!get) { try { localStorage.removeItem("pd_today"); } catch (e) {} }   // a change: the saved Today is out of date
   try { r = await fetch(base + path, { ...fetchOpts, headers: { "content-type": "application/json", "x-device-key": KEY || "", ...(OWNER ? {"x-owner-key": OWNER} : {}) } }); }
   catch (e) { return { ok: false, status: 0, body: { error: "No connection. Check the wifi and try again." } }; }
   let b = await r.json().catch(() => null);
@@ -281,17 +294,47 @@ async function homeScreen() {
 // unsent-photos note. The "This shift" button was removed 5 Dec 2026: its two unique parts (labels, done today) are drawn here.
 function todayTab() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="calstrip"></div><div class="nhead"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div><div id="calstrip"></div><div class="nhead"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
   <div id="dlv"></div><div id="retail"></div><div id="labels"></div><div id="donetoday"></div>`);
   RETAIL = { cards: [], staff: [] };
   retailForm = null;
   NOTEF = null; NOTEA = null;
   RETRY = homeScreen;
-  loadNotes();
-  loadRetail();
-  loadDeliveries();
-  loadShiftBits();
-  loadCalStrip();
+  todayLoad();
+}
+// ---- Today in one request (v36, 6 Dec 2026). /today returns the five reads below in one reply. If this device saved
+// a Today in the last 12 hours, that is drawn at once with "Updating…", then redrawn from the fresh reply. Any change
+// (a POST) drops the saved copy. If /today is missing (older server) or fails, each part loads on its own as before.
+let TODAY_B = null;
+const TODAY_KEEP = 12 * 3600 * 1000;
+function todayRange() { const from = calAdd(melDate(0), -14); return { from, to: calAdd(from, 41) }; }   // = loadCalStrip's range
+function todayWant(r) { return new Set(["/notes", "/deliveries", "/retail-lines", "/shift", `/calendar?from=${r.from}&to=${r.to}`]); }
+function todayLoaders() { loadNotes(); loadRetail(); loadDeliveries(); loadShiftBits(); loadCalStrip(); }
+async function todayFetch(r) {
+  const res = await api(`/today?from=${r.from}&to=${r.to}`, { inline: true });
+  if (!res.ok || !res.body || !res.body.parts || typeof res.body.parts !== "object") return null;
+  try { localStorage.setItem("pd_today", JSON.stringify({ at: Date.now(), who: (OWNER ? "o" : "d") + String(KEY || "").slice(0, 6), range: r, parts: res.body.parts })); } catch (e) {}
+  return res.body.parts;
+}
+function todaySaved(r) {
+  let s = null; try { s = JSON.parse(localStorage.getItem("pd_today") || "null"); } catch (e) { s = null; }
+  if (!s || !s.parts || !(Date.now() - s.at < TODAY_KEEP) || s.who !== (OWNER ? "o" : "d") + String(KEY || "").slice(0, 6)
+      || !s.range || s.range.from !== r.from) return null;
+  // signed photo links last an hour: leave them out of an older copy rather than show broken pictures
+  if (Date.now() - s.at > 50 * 60 * 1000) { const n = s.parts["/notes"]; if (n && n.body) for (const k of ["open", "done_today"]) for (const x of (n.body[k] || [])) delete x.photo_url; }
+  return s.parts;
+}
+async function todayLoad() {
+  const v = VIEW, r = todayRange(), saved = todaySaved(r);
+  if (!saved) { TODAY_B = { view: v, want: todayWant(r), p: todayFetch(r) }; todayLoaders(); return; }
+  TODAY_B = { view: v, want: todayWant(r), p: Promise.resolve(saved) };
+  todayLoaders();
+  const u = document.getElementById("today-upd"); if (u) u.innerHTML = `<p class="muted" style="margin:0 0 10px">Updating…</p>`;
+  const fresh = await todayFetch(r);
+  if (v !== VIEW) return;   // left Today meanwhile
+  const u2 = document.getElementById("today-upd"); if (u2) u2.innerHTML = "";
+  TODAY_B = { view: v, want: todayWant(r), p: Promise.resolve(fresh) };   // fresh null: each part loads on its own
+  todayLoaders();
 }
 // Deliveries: New delivery (department picker), Supplier claims (moved up from under the list, 5 Dec review), Recent deliveries.
 async function deliveriesTab() {

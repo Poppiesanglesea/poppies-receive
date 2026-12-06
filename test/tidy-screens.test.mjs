@@ -100,7 +100,7 @@ test('Keep all stops at the first refusal and says how many were kept', async ()
 });
 
 // ---------- 5 Dec 2026 tab bar (Part 1): Today, Deliveries, Find, Stock, Josh. Only where screens open from changed.
-function tabsPage({ owner = false, store = {} } = {}) {
+function tabsPage({ owner = false, store = {}, today = false } = {}) {
   const elements = new Map(), calls = [], timers = [];
   const el = id => {
     if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '', textContent: '', checked: false, className: id === 'tab-josh' || id === 'home-btn' ? 'hidden' : '', disabled: false, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } });
@@ -109,7 +109,7 @@ function tabsPage({ owner = false, store = {} } = {}) {
   const ls = { pd_key: 'd'.repeat(48), ...(owner ? { pd_owner: 'e'.repeat(48) } : {}), ...store };
   const ctx = vm.createContext({
     location: { hash: '', pathname: '/' }, history: { replaceState() {} },
-    localStorage: { getItem: k => (k in ls ? ls[k] : null), setItem: (k, v) => { ls[k] = String(v); } },
+    localStorage: { getItem: k => (k in ls ? ls[k] : null), setItem: (k, v) => { ls[k] = String(v); }, removeItem: k => { delete ls[k]; } },
     window: { scrollTo() {} }, navigator: {},
     document: { getElementById: el, querySelector: () => null, addEventListener() {}, createElement: () => ({ style: {} }), head: { appendChild() {} }, body: { appendChild() {} } },
     setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, Intl, Date, Math, JSON, Promise,
@@ -117,7 +117,17 @@ function tabsPage({ owner = false, store = {} } = {}) {
     fetch: async (url, opts = {}) => {
       const path = url.replace(/^https:\/\/[^/]+\/functions\/v1\/[^/]+/, '');
       calls.push({ path, method: opts.method || 'GET' });
-      const json = path === '/deliveries' ? { owner, staff: ['Fern'], cards: [{ source_id: 's1', supplier: 'Veg Co', invoice_date: '2026-12-04', tasks: [{ id: 1, kind: 'count', status: 'open', info: {} }] }] }
+      if (path.startsWith('/today')) {
+        if (!today) return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
+        const q = new URL('https://x' + path).searchParams, subs = ['/notes', '/deliveries', '/retail-lines', '/shift', `/calendar?from=${q.get('from')}&to=${q.get('to')}`];
+        const parts = Object.fromEntries(subs.map(p => [p, { status: 200, body: answer(p) }]));
+        return { ok: true, status: 200, json: async () => ({ ok: true, parts }) };
+      }
+      return { ok: true, status: 200, json: async () => answer(path) };
+    },
+  });
+  function answer(path) {
+      return path === '/deliveries' ? { owner, staff: ['Fern'], cards: [{ source_id: 's1', supplier: 'Veg Co', invoice_date: '2026-12-04', tasks: [{ id: 1, kind: 'count', status: 'open', info: {} }] }] }
         : path === '/recent' ? { owner, items: [] }
         : path === '/recent-deliveries' ? { recent: [{ kind: 'invoice', id: 's1', supplier: 'Veg Co', depts: ['Grocer'], date: '2026-12-04', lines: 2, booked: 1 }], months: [] }
         : path === '/retail-lines' ? { cards: [{ source_id: 'r1', supplier: 'Gift Co', department: 'Gift Store', invoice_number: 'G1', invoice_date: '2026-12-03', open: 2, lines: [] }], staff: [] }
@@ -125,10 +135,9 @@ function tabsPage({ owner = false, store = {} } = {}) {
         : path === '/order-requests' ? { owner, staff: ['Fern'], requests: [] }
         : path === '/owner/cafe-lines' ? { cards: [] }
         : path.startsWith('/owner/due-today') ? { date: '2026-12-05', suppliers: [{ supplier: 'PFD', cutoff_at: new Date(Date.now() + 3600e3).toISOString(), lines: [] }, { supplier: 'Istra', cutoff_at: new Date(Date.now() - 3600e3).toISOString(), lines: [] }, { supplier: 'Bakery', cutoff_at: null, lines: [] }] }
-        : path === '/claims' ? { owner, staff: ['Fern'], claims: [{ id: 1, status: 'open' }, { id: 2, status: 'closed' }, { id: 3, status: 'waiting' }] } : {};
-      return { ok: true, status: 200, json: async () => json };
-    },
-  });
+        : path === '/claims' ? { owner, staff: ['Fern'], claims: [{ id: 1, status: 'open' }, { id: 2, status: 'closed' }, { id: 3, status: 'waiting' }] }
+        : path === '/notes' ? { owner, staff: ['Fern'], today: '2026-12-06', open: [{ id: 7, kind: 'heads_up', body: 'Till 2 sticky', department: 'Grocer', created_by: 'Fern', created_at: '2026-12-06T00:00:00Z' }], done_today: [] } : {};
+  }
   const run = s => vm.runInContext(s, ctx);
   run(script);
   return { run, el, calls, ls, timers, app: () => el('app').innerHTML };
@@ -310,4 +319,46 @@ test('Retail deliveries to finish: open lines offer Match and Set up only, no As
   assert.match(h, /Set up new product/);
   assert.doesNotMatch(h, /Ask Josh|'josh'\)/);
   assert.match(h, /With Josh/);
+});
+
+// ---------- 6 Dec 2026: Today in one request (/today, Edge v36), saved copy drawn at once
+test('Today: one /today request instead of five when the server has it', async () => {
+  const a = tabsPage({ today: true }); await tick(10);
+  const gets = a.calls.filter(c => c.method === 'GET').map(c => c.path.replace(/\?.*/, ''));
+  assert.deepEqual(gets, ['/today']);
+  assert.match(a.el('dlv').innerHTML, /Veg Co/);
+  assert.match(a.el('retail').innerHTML, /Gift Co/);
+  assert.match(a.el('notes').innerHTML, /Till 2 sticky/);
+  assert.ok(a.ls.pd_today, 'saved on the device');
+});
+
+test('Today: an older server without /today falls back to the separate requests', async () => {
+  const a = tabsPage(); await tick(10);
+  const gets = a.calls.map(c => c.path.replace(/\?.*/, ''));
+  for (const p of ['/today', '/notes', '/deliveries', '/retail-lines', '/shift', '/calendar']) assert.ok(gets.includes(p), p);
+  assert.match(a.el('dlv').innerHTML, /Veg Co/);
+});
+
+test('Today: a saved copy from this device is drawn at once with Updating…, then refreshed; a change drops it', async () => {
+  const a = tabsPage({ today: true }); await tick(10);
+  const saved = a.ls.pd_today;
+  const b = tabsPage({ today: true, store: { pd_today: saved } });
+  // before any reply: drawn from the saved copy
+  await tick(2);
+  assert.match(b.el('dlv').innerHTML, /Veg Co/);
+  await tick(10);
+  assert.equal(b.el('today-upd').innerHTML, '', 'Updating… cleared after the fresh reply');
+  assert.equal(b.calls.filter(c => c.path.startsWith('/today')).length, 1);
+  await b.run('api("/notes", { method: "POST", body: "{}" })');
+  assert.equal(b.ls.pd_today, undefined, 'POST drops the saved Today');
+});
+
+test('Today: a saved copy older than 12 hours, or from another key, is not used', async () => {
+  const a = tabsPage({ today: true }); await tick(10);
+  const s = JSON.parse(a.ls.pd_today);
+  const old = JSON.stringify({ ...s, at: Date.now() - 13 * 3600e3 }), other = JSON.stringify({ ...s, who: 'oXXXXXX' });
+  for (const pd_today of [old, other]) {
+    const b = tabsPage({ store: { pd_today } }); await tick(1);
+    assert.doesNotMatch(b.el('today-upd').innerHTML, /Updating/);
+  }
 });
