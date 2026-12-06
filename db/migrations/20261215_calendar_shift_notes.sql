@@ -1,5 +1,5 @@
 -- calendar_shift_notes — Heads-up and Unfinished job notes on the calendar, on the day they were added. 6 Dec 2026.
--- STATUS: STAGED, NOT APPLIED. Apply only with Josh's yes. Order: this SQL, then Edge delivery-app v36, then merge.
+-- STATUS: APPLIED live 6 Dec 2026 on Josh's "release". Order: this SQL, then Edge delivery-app v37, then merge.
 -- Josh, 6 Dec: note types must be consistent across all menus and pages and appear on the calendar consistently; he
 -- chose "Yes, on the day they were added" for Heads-up and Unfinished job.
 -- What changes: calendar_range (same signature) also returns 'shift': Heads-up and Unfinished job notes whose created_at
