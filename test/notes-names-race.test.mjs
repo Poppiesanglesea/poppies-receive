@@ -111,7 +111,7 @@ test('race: a names reply after the form was cancelled does not draw the form ag
   a.run('noteForm()'); await flush();
   a.run('homeScreen()');   // Cancel: Today asks /notes again and shares the same pending read
   g.open([200, LIST]); await flush();
-  assert.doesNotMatch(a.app(), /Add a note for the next shift/);
+  assert.doesNotMatch(a.app(), /<h2>Add a note<\/h2>/);
   assert.match(a.el('notes').innerHTML, /Courier Monday/);
 });
 

@@ -76,7 +76,7 @@ test('Today: Coming up strip and today\'s open calendar note with Done / Skip to
   assert.match(strip, /class="today" data-day="2026-12-08"/); assert.match(strip, /Tue, 24 Nov|Tue 24 Nov/);
   assert.match(strip, /calStripScroll\(-1\)/); assert.match(strip, /calStripScroll\(1\)/);
   const t = p.el('caltoday').innerHTML;
-  assert.match(t, /Today's delivery note/); assert.match(t, /Skip today/); assert.match(t, /✓ Done: Wedding rolls — Rach/);
+  assert.match(t, /Delivery or order/); assert.match(t, /Skip today/); assert.match(t, /✓ Done: Wedding rolls — Rach/);
   assert.doesNotMatch(t, /calAct\(5/);
 });
 
@@ -213,4 +213,24 @@ test('use-by dates for a delivery: an unconfirmed line is re-sent exactly and ke
   assert.equal(p.run('UBF.saved[1]'), '2026-12-08');
   await p.run('ubSave(1)'); await flush();
   assert.equal(sent.length, 2, 'nothing left to send');
+});
+
+test('one list of 5 types on both Add screens; switching keeps the day, department and note', async () => {
+  const p = calPage();
+  await flush();
+  const types = (h) => [...h.matchAll(/onclick="pickType\('(\w+)'\)">([^<]+)</g)].map(m => m[2]);
+  const ALL = ['Use-by date', 'Delivery or order', 'Reminder', 'Heads-up', 'Unfinished job'];
+  p.run("calForm('2026-12-20')"); p.el('cf-start').value = '2026-12-20'; p.el('cf-body').value = '';   // fake DOM keeps inputs
+  assert.deepEqual(types(p.app()), ALL);
+  p.run("calSet('dept','Garden'); pickType('use_soon')");
+  assert.match(p.app(), /<h2>Add a note<\/h2>/); assert.deepEqual(types(p.app()), ALL);
+  assert.equal(p.run('NOTEF.kind'), 'use_soon'); assert.equal(p.run('NOTEF.useBy'), '2026-12-20'); assert.equal(p.run('NOTEF.dept'), 'Garden');
+  p.el('nf-body').value = 'Order more pots';
+  p.run("pickType('reminder')");
+  assert.equal(p.run('CALNF.kind'), 'reminder'); assert.equal(p.run('CALNF.start'), '2026-12-20'); assert.equal(p.run('CALNF.body'), 'Order more pots');
+  assert.equal(p.run('CALNF.back'), 'cal');
+  p.run('noteForm()');   // Today's Add a note: same five
+  assert.deepEqual(types(p.app()), ALL);
+  p.run("pickType('delivery')");
+  assert.equal(p.run('CALNF.back'), 'today'); assert.match(p.app(), /CALNF=null;homeScreen\(\)">Cancel/);
 });

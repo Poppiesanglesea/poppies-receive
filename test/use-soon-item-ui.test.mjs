@@ -138,7 +138,7 @@ test('server item_required is shown and the form kept; Heads-up and Unfinished s
   a.run("NOTEF.itemText = 'Jam'"); a.run('drawNoteForm()');
   await a.run('noteSave(0)'); await flush();
   assert.match(a.el('nf-msg').innerHTML, /Pick the item: search and tap it/);
-  assert.match(a.app(), /Add a note for the next shift/);
+  assert.match(a.app(), /Add a note/);
   for (const kind of ['heads_up', 'unfinished']) {
     const b = notesPage(() => [200, { ok: true, note: OPEN[4] }]);
     await b.run('homeScreen()'); await flush();

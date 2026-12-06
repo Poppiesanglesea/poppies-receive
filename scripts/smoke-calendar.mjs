@@ -142,7 +142,7 @@ await step('Today: Coming up strip (scrolls, opens on today), today\'s delivery 
   expect(strip.includes('Today · Tue 8') && strip.includes('Ricotta') && strip.includes('PFD'), strip);
   await p.locator('#caltoday .nnote').first().waitFor();
   const today = await p.locator('#caltoday').innerText();
-  expect(today.includes('Wedding order: 40 sourdough rolls') && today.includes('Check the PFD order') && today.includes("Today's delivery note"), today);
+  expect(today.includes('Wedding order: 40 sourdough rolls') && today.includes('Check the PFD order') && today.includes("Delivery or order"), today);
   await p.locator('#notes .nnote').first().waitFor();
   const notes = await p.locator('#notes').innerText();
   expect(notes.includes('Ricotta') && notes.includes('Milk Bio') && notes.includes('Yoghurt'), 'use-by within 3 days missing: ' + notes);
@@ -187,7 +187,7 @@ await step('Calendar: tap a day, then week view', async () => {
 });
 await step('Add to calendar: a standing weekly order note with supplier, start and end; saved to the database', async () => {
   await p.getByRole('button', { name: '+ Add to calendar' }).tap();
-  await p.getByRole('button', { name: 'Delivery or order note' }).tap();
+  await p.getByRole('button', { name: 'Delivery or order', exact: true }).tap();
   await p.getByRole('button', { name: 'Café', exact: true }).tap();
   await p.locator('#cf-sup-q').fill('riv');
   await p.locator('#cf-sup-res button', { hasText: 'Riverina' }).waitFor();
@@ -212,18 +212,21 @@ await step('Add to calendar: a standing weekly order note with supplier, start a
   expect(side.includes('Riverina: add 2 extra trays') && side.includes('Every Thursday until 28 Jan'), side);
   expect(psql(`select repeat || ' ' || weekdays::text || ' ' || start_on || ' ' || end_on || ' ' || supplier || ' ' || created_by from calendar_notes where body like 'Riverina:%'`) === 'weekly {4} 2026-12-10 2027-01-28 Riverina Hen', 'db row');
 });
-await step('Add to calendar: a one-off note; the "Use-by date" choice opens the Use soon form on that date', async () => {
+await step('Add to calendar: a one-off note; "Use-by date" keeps the same 5 types and the date', async () => {
   await p.locator('.cgrid button.cd', { hasText: /^22/ }).first().tap();
   await p.getByRole('button', { name: '+ Add to this day' }).tap();
   await p.getByRole('button', { name: 'Use-by date' }).tap();
-  await p.getByText('Add a note for the next shift').waitFor();
+  await p.locator('#nf-useby').waitFor();
+  const types = await p.locator('#app .row.days').first().locator('button').allInnerTexts();
+  expect(types.join('|') === 'Use-by date|Delivery or order|Reminder|Heads-up|Unfinished job', 'same 5 types: ' + types.join('|'));
+  await shot(p, 'cal-4b-add-use-by');
   expect(await p.locator('#nf-useby').inputValue() === '2026-12-22', 'use-by preset');
   await p.locator('#nf-q').fill('Not a real item');
   await p.getByRole('button', { name: /Not listed/ }).tap().catch(() => {});
   await p.getByRole('button', { name: 'Cancel' }).tap();
   await p.locator('.cgrid').waitFor();
   await p.getByRole('button', { name: '+ Add to calendar' }).tap();
-  await p.getByRole('button', { name: 'Other reminder' }).tap();
+  await p.getByRole('button', { name: 'Reminder', exact: true }).tap();
   await p.locator('#cf-body').fill('Stocktake the cool room before the break');
   await p.locator('#cf-start').fill('2026-12-23'); await p.locator('#cf-start').dispatchEvent('change');
   await nameBtn(p, 'Deb').tap();
@@ -254,7 +257,7 @@ await step('Delivery: Add use-by dates (pick dates on two lines, tap name) makes
 await step('Use soon from Add a note with a far date: flash says when it reaches Today', async () => {
   await p.evaluate(() => { TAB = 'today'; homeScreen(); });
   await p.getByRole('button', { name: 'Add a note' }).tap();
-  await p.getByRole('button', { name: 'Use soon', exact: true }).tap();
+  await p.getByRole('button', { name: 'Use-by date', exact: true }).tap();
   await p.locator('#nf-useby').fill('2026-12-19'); await p.locator('#nf-useby').dispatchEvent('change');
   await p.locator('#nf-q').fill('Sourdough');
   await p.getByRole('button', { name: /Not listed/ }).tap();
