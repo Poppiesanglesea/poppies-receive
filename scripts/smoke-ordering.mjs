@@ -41,6 +41,7 @@ function api(method, path, body) {
     return [200, { ok: true, request: r }];
   }
   if (path === '/garden/unmatched' && method === 'GET') return [200, { ok: true, reports: [] }];   // Josh tab "garden: can't find it" count (Garden lookup, v30)
+  if (path.startsWith('/today')) return [200, { ok: true, parts: {} }];   // Today in one request (v36): empty, so each part loads on its own
   if (path === '/claims' && method === 'GET') return [200, { owner: true, staff: ['Fern', 'Rach'], claims: [] }];   // Josh tab "supplier claims" count (5 Dec review)
   if (path.startsWith('/owner/due-today')) return [200, due()];
   const m = path.match(/^\/owner\/order-requests\/(\d+)\/status$/);

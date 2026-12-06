@@ -78,9 +78,11 @@ import { calendarRoute } from "./calendar.ts";
 // v35 (6 Dec 2026): Calendar (calendar.ts). GET /calendar?from=&to= (use-by dates, delivery/order notes and reminders,
 //   suppliers' usual delivery days), POST /calendar (add), POST /calendar/:id/done|skip|stop. Needs migration
 //   20261213_calendar_notes first (before it, /calendar answers "Couldn't load the calendar." and Today still works).
-export const BUILD = "delivery-app v35 2026-12-06 calendar";
+// v36 (6 Dec 2026): GET /today?from=&to= returns Today's five reads (/notes, /deliveries, /retail-lines, /shift,
+//   /calendar) in one reply, so the iPad makes one request instead of five. index.ts only; no migration needed.
+export const BUILD = "delivery-app v36 2026-12-06 today-bundle";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts and calendar.ts.
-export const SOURCE_SHA = { index: "bb5596ffec12891840cce91a9e3a8fb08cb03b555a9d392b73e972769f7bf788", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca", notes: "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "efb0218c35c9c105df4fe9bd6e31ad896e99f2d5063bec8ca16fc3dbf3486c97" };
+export const SOURCE_SHA = { index: "431c5429c3a69d7d420e906a1458daab01bc566ec4df72a62125b04cf122851a", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca", notes: "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "efb0218c35c9c105df4fe9bd6e31ad896e99f2d5063bec8ca16fc3dbf3486c97" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -250,7 +252,7 @@ export function validateLines(raw: unknown): [Record<string, unknown>[], string 
   return [out, null];
 }
 
-Deno.serve(async (req) => {
+const handle = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const path = new URL(req.url).pathname.replace(/^.*\/delivery-app/, "") || "/";
   try {
@@ -259,6 +261,25 @@ Deno.serve(async (req) => {
     }
     const w = await who(req);
     if (!w.device) return json({ error: "This device isn't set up. Ask Josh for the setup link." }, 401);
+
+    // v36: Today in one request. Runs the five reads Today needs side by side through this same handler (same key
+    // check, same answers, nothing new), and returns each one's status and body. Read-only; the page falls back to
+    // the separate requests if this route is missing or fails.
+    if (req.method === "GET" && path === "/today") {
+      const u = new URL(req.url), from = u.searchParams.get("from") ?? "", to = u.searchParams.get("to") ?? "";
+      const base = req.url.replace(/\/today(\?.*)?$/, "");
+      const subs = ["/notes", "/deliveries", "/retail-lines", "/shift"];
+      if (from && to) subs.push(`/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+      const parts = await Promise.all(subs.map(async (p) => {
+        try {
+          const r = await handle(new Request(base + p, { method: "GET", headers: req.headers }));
+          return [p, { status: r.status, body: await r.json().catch(() => null) }];
+        } catch (_e) {
+          return [p, { status: 500, body: { error: "Couldn't load this part." } }];
+        }
+      }));
+      return json({ ok: true, parts: Object.fromEntries(parts) });
+    }
 
     if (path.startsWith("/owner")) {
       if (!w.owner) return json({ error: "owner only" }, 403);
@@ -569,4 +590,5 @@ Deno.serve(async (req) => {
     if (e instanceof ConfigUnavailable) return unavailable();
     return json({ error: String((e as Error).message ?? e).slice(0, 300) }, 500);
   }
-});
+};
+Deno.serve(handle);

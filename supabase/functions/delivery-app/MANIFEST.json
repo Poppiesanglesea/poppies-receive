@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v35 2026-12-06 calendar",
+  "build": "delivery-app v36 2026-12-06 today-bundle",
   "source_sha": {
-    "index": "bb5596ffec12891840cce91a9e3a8fb08cb03b555a9d392b73e972769f7bf788",
+    "index": "431c5429c3a69d7d420e906a1458daab01bc566ec4df72a62125b04cf122851a",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -14,7 +14,7 @@
     "calendar": "efb0218c35c9c105df4fe9bd6e31ad896e99f2d5063bec8ca16fc3dbf3486c97"
   },
   "file_sha256": {
-    "index.ts": "f605424f9c44d06ba9bf8c5d47f916cd3aad9796e30287128a4e445e20417649",
+    "index.ts": "fc0a1d12f6c7905c7d08a4016124e1abeed544aa408fe933e292d5efa7fa255e",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
