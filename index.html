@@ -2421,7 +2421,8 @@ function calChips(c, d, max) {   // short coloured labels for a day cell / strip
   const { ub, notes, sup } = calDay(c, d), today = c.today || melDate(0), out = [];
   for (const n of ub) out.push(`<span class="ct ${calUbOpen(n) ? (n.use_by <= today ? "red" : "ub") : "ub off"}">${esc(calUbLabel(n))}</span>`);
   for (const n of notes) out.push(`<span class="ct ${n.kind === "delivery" ? "dl" : "rm"}${n.state === "done" || n.state === "skipped" ? " off" : ""}">${esc(n.body || "")}</span>`);
-  if (sup.length) out.push(`<span class="ct sup">${esc((max ? sup.slice(0, 2) : sup).join(", "))}${max && sup.length > 2 ? ` +${sup.length - 2}` : ""}</span>`);
+  // usual suppliers only in the week view (max 0); the month grid and Coming up strip keep to real notes (Josh, 6 Dec)
+  if (sup.length && !max) out.push(`<span class="ct sup">${esc(sup.join(", "))}</span>`);
   if (max && out.length > max) return out.slice(0, max - 1).join("") + `<span class="ct more">+${out.length - max + 1} more</span>`;
   return out.join("");
 }
@@ -2526,7 +2527,7 @@ function calendarDraw(r, keepFlash) {
     ${flash ? `<div class="note ok">${esc(flash)}</div>` : ""}
     ${r && !ok ? loadErr(r, "the calendar", "calendarScreen()") : ""}
     <div class="cwrap"><div class="cmain"><div class="cgrid${v.view === "week" ? " week" : ""}">${CAL_DOW.map(d => `<div class="dow">${d}</div>`).join("")}${cells}</div>
-      <div class="clegend muted"><span class="ct ub">Use by</span><span class="ct red">Use by today or past</span><span class="ct dl">Delivery or order note</span><span class="ct rm">Reminder</span><span class="ct sup">Supplier usually delivers</span></div></div>
+      <div class="clegend muted"><span class="ct ub">Use by</span><span class="ct red">Use by today or past</span><span class="ct dl">Delivery or order note</span><span class="ct rm">Reminder</span>${v.view === "week" ? `<span class="ct sup">Supplier usually delivers</span>` : ""}</div></div>
     <div class="cside card" id="cal-day">${ok ? calDayPanel(v.sel) : ""}</div></div>
     <div class="row"><button class="secondary" onclick="homeScreen()">Back to Today</button></div></div>`);
   SCREEN = "calendar";

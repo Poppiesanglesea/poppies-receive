@@ -70,7 +70,7 @@ test('Today: Coming up strip and today\'s open calendar note with Done / Skip to
   const asks = p.calls.filter(c => c.path.startsWith('/calendar?'));
   assert.equal(asks.length, 1); assert.equal(asks[0].path, '/calendar?from=2026-12-08&to=2026-12-14');
   const strip = p.el('calstrip').innerHTML;
-  assert.match(strip, /Today · Tue 8/); assert.match(strip, /Ricotta 1kg ×2/); assert.match(strip, /PFD, Riverina \+1/);
+  assert.match(strip, /Today · Tue 8/); assert.match(strip, /Ricotta 1kg ×2/); assert.doesNotMatch(strip, /Riverina/);
   assert.equal((strip.match(/<button class="(today)?" onclick="calendarScreen/g) || []).length, 7);
   const t = p.el('caltoday').innerHTML;
   assert.match(t, /Today's delivery note/); assert.match(t, /Skip today/); assert.match(t, /✓ Done: Wedding rolls — Rach/);
