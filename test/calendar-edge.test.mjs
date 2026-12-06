@@ -129,3 +129,18 @@ test('POST /calendar/:id/done|skip|stop', async () => {
   r = await go(s, 'DELETE', '/calendar');
   assert.equal(r.status, 405);
 });
+
+test('GET /calendar (v37): Heads-up / Unfinished job notes allowlisted; use_soon and photos dropped; missing key is []', async () => {
+  const HU = { id: 11, kind: 'heads_up', day: '2026-12-06', department: 'Cafe', body: 'Coffee machine dripping', use_by: null,
+    photo_path: 'notes/hu.jpg', created_by: 'Fern', created_at: '2026-12-05T23:00:00Z', done_by: null, done_at: null, pinned: true, state: 'open' };
+  const UF = { ...HU, id: 12, kind: 'unfinished', body: 'Half the cool room', pinned: false, done_by: 'Rach', done_at: '2026-12-06T03:00:00Z', state: 'done_today' };
+  const body = { ...RANGE.data.body, shift: [HU, UF, { ...UB, day: '2026-12-06' }, 'junk', { ...HU, id: 13, kind: 'weird' }] };
+  const r = await go(stub({ data: { http: 200, body }, error: null }), 'GET', '/calendar', null, false, 'from=2026-11-30&to=2027-01-10');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.shift.map((n) => [n.id, n.kind, n.day, n.state]), [[11, 'heads_up', '2026-12-06', 'open'], [12, 'unfinished', '2026-12-06', 'done_today']]);
+  assert.equal(r.body.shift[0].pinned, true);
+  assert.equal(r.body.shift[1].done_by, 'Rach');
+  assert.equal(JSON.stringify(r.body.shift).includes('photo'), false);
+  const old = await go(stub(RANGE), 'GET', '/calendar', null, false, 'from=2026-11-30&to=2027-01-10');
+  assert.deepEqual(old.body.shift, []);
+});

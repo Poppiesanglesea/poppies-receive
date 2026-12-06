@@ -25,7 +25,7 @@ execFileSync('dropdb', ['--if-exists', DB]); execFileSync('createdb', [DB]);
 psqlFile('tests/local/ordering_base.sql', false);
 for (const f of ['migrations/20261130_ordering_v1_01.sql']) psqlFile(f);
 psql(`create schema storage; create table storage.buckets (id text primary key, name text not null, public boolean default false, file_size_limit bigint, allowed_mime_types text[])`);
-for (const f of ['20261207_shift_notes', '20261208_shift_notes_use_soon_item', '20261209_shift_notes_use_soon_optional_text', '20261213_calendar_notes']) psqlFile(`migrations/${f}.sql`);
+for (const f of ['20261207_shift_notes', '20261208_shift_notes_use_soon_item', '20261209_shift_notes_use_soon_optional_text', '20261213_calendar_notes', '20261215_calendar_shift_notes']) psqlFile(`migrations/${f}.sql`);
 
 // literal for a named argument
 const lit = (k, v) => v === null || v === undefined ? 'null' : Array.isArray(v) ? `array[${v.map(Number).join(',')}]::smallint[]`
@@ -65,6 +65,7 @@ await addNote({ p_use_by: '2026-12-10', p_stock_item_id: item('Yoghurt'), p_qty:
 await addNote({ p_use_by: '2026-12-14', p_stock_item_id: item('Pesto'), p_qty: 4 });
 await addNote({ p_use_by: '2026-12-17', p_stock_item_id: item('Brie'), p_qty: 2, p_department: 'Grocer', p_by: 'Talia' });
 await addNote({ p_kind: 'heads_up', p_department: 'Cafe', p_body: 'Coffee machine group 2 dripping, tech booked for Tuesday', p_by: 'Rach' });
+await addNote({ p_kind: 'unfinished', p_department: 'Grocer', p_body: 'Half the spice shelf re-priced, bottom two rows to do', p_by: 'Hen' });
 await addCal({ p_department: 'Cafe', p_supplier: 'PFD', p_body: 'Check the PFD order against the sheet before signing', p_repeat: 'weekly', p_weekdays: [2], p_start: '2026-12-06' });
 await addCal({ p_department: 'Cafe', p_supplier: 'Dench', p_body: 'Wedding order: 40 sourdough rolls, collect at 2pm', p_start: '2026-12-08', p_by: 'Josh', p_owner: true });
 await addCal({ p_department: 'Cafe', p_supplier: 'Noisette', p_body: 'Count the croissants, they were short last Sunday', p_repeat: 'weekly', p_weekdays: [7], p_start: '2026-12-06', p_by: 'Josh', p_owner: true });
@@ -142,7 +143,7 @@ await step('Today: Coming up strip (scrolls, opens on today), today\'s delivery 
   expect(strip.includes('Today · Tue 8') && strip.includes('Ricotta') && strip.includes('PFD'), strip);
   await p.locator('#caltoday .nnote').first().waitFor();
   const today = await p.locator('#caltoday').innerText();
-  expect(today.includes('Wedding order: 40 sourdough rolls') && today.includes('Check the PFD order') && today.includes("Today's delivery note"), today);
+  expect(today.includes('Wedding order: 40 sourdough rolls') && today.includes('Check the PFD order') && today.includes("Delivery or order"), today);
   await p.locator('#notes .nnote').first().waitFor();
   const notes = await p.locator('#notes').innerText();
   expect(notes.includes('Ricotta') && notes.includes('Milk Bio') && notes.includes('Yoghurt'), 'use-by within 3 days missing: ' + notes);
@@ -174,6 +175,16 @@ await step('Calendar: month grid with use-by, delivery notes, reminders (no usua
   expect(cell17.includes('Brie'), cell17);
   await shot(p, 'cal-2-month');
 });
+await step('Calendar: Heads-up and Unfinished job notes show on the day they were added (Sun 6), with the legend', async () => {
+  const cell6 = await p.locator('.cgrid button.cd', { hasText: /^6/ }).first().innerText();
+  expect(cell6.includes('Coffee machine group 2') && cell6.includes('Half the spice shelf'), cell6);
+  const legend = await p.locator('.clegend').innerText();
+  expect(legend.includes('Heads-up') && legend.includes('Unfinished job'), legend);
+  await p.locator('.cgrid button.cd', { hasText: /^6/ }).first().tap();
+  const side = await p.locator('#cal-day').innerText();
+  expect(side.includes('Sunday 6 December') && side.includes('Heads-up') && side.includes('Unfinished job') && side.includes('Added by Hen'), side);
+  await shot(p, 'cal-2b-shift-notes');
+});
 await step('Calendar: tap a day, then week view', async () => {
   await p.locator('.cgrid button.cd', { hasText: /^11/ }).first().tap();
   const side = await p.locator('#cal-day').innerText();
@@ -187,7 +198,7 @@ await step('Calendar: tap a day, then week view', async () => {
 });
 await step('Add to calendar: a standing weekly order note with supplier, start and end; saved to the database', async () => {
   await p.getByRole('button', { name: '+ Add to calendar' }).tap();
-  await p.getByRole('button', { name: 'Delivery or order note' }).tap();
+  await p.getByRole('button', { name: 'Delivery or order', exact: true }).tap();
   await p.getByRole('button', { name: 'Café', exact: true }).tap();
   await p.locator('#cf-sup-q').fill('riv');
   await p.locator('#cf-sup-res button', { hasText: 'Riverina' }).waitFor();
@@ -212,18 +223,21 @@ await step('Add to calendar: a standing weekly order note with supplier, start a
   expect(side.includes('Riverina: add 2 extra trays') && side.includes('Every Thursday until 28 Jan'), side);
   expect(psql(`select repeat || ' ' || weekdays::text || ' ' || start_on || ' ' || end_on || ' ' || supplier || ' ' || created_by from calendar_notes where body like 'Riverina:%'`) === 'weekly {4} 2026-12-10 2027-01-28 Riverina Hen', 'db row');
 });
-await step('Add to calendar: a one-off note; the "Use-by date" choice opens the Use soon form on that date', async () => {
+await step('Add to calendar: a one-off note; "Use-by date" keeps the same 5 types and the date', async () => {
   await p.locator('.cgrid button.cd', { hasText: /^22/ }).first().tap();
   await p.getByRole('button', { name: '+ Add to this day' }).tap();
   await p.getByRole('button', { name: 'Use-by date' }).tap();
-  await p.getByText('Add a note for the next shift').waitFor();
+  await p.locator('#nf-useby').waitFor();
+  const types = await p.locator('#app .row.days').first().locator('button').allInnerTexts();
+  expect(types.join('|') === 'Use-by date|Delivery or order|Reminder|Heads-up|Unfinished job', 'same 5 types: ' + types.join('|'));
+  await shot(p, 'cal-4b-add-use-by');
   expect(await p.locator('#nf-useby').inputValue() === '2026-12-22', 'use-by preset');
   await p.locator('#nf-q').fill('Not a real item');
   await p.getByRole('button', { name: /Not listed/ }).tap().catch(() => {});
   await p.getByRole('button', { name: 'Cancel' }).tap();
   await p.locator('.cgrid').waitFor();
   await p.getByRole('button', { name: '+ Add to calendar' }).tap();
-  await p.getByRole('button', { name: 'Other reminder' }).tap();
+  await p.getByRole('button', { name: 'Reminder', exact: true }).tap();
   await p.locator('#cf-body').fill('Stocktake the cool room before the break');
   await p.locator('#cf-start').fill('2026-12-23'); await p.locator('#cf-start').dispatchEvent('change');
   await nameBtn(p, 'Deb').tap();
@@ -254,7 +268,7 @@ await step('Delivery: Add use-by dates (pick dates on two lines, tap name) makes
 await step('Use soon from Add a note with a far date: flash says when it reaches Today', async () => {
   await p.evaluate(() => { TAB = 'today'; homeScreen(); });
   await p.getByRole('button', { name: 'Add a note' }).tap();
-  await p.getByRole('button', { name: 'Use soon', exact: true }).tap();
+  await p.getByRole('button', { name: 'Use-by date', exact: true }).tap();
   await p.locator('#nf-useby').fill('2026-12-19'); await p.locator('#nf-useby').dispatchEvent('change');
   await p.locator('#nf-q').fill('Sourdough');
   await p.getByRole('button', { name: /Not listed/ }).tap();

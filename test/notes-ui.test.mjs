@@ -68,10 +68,10 @@ test('Today: "Notes for next shift" sits at the top of Today, in server order, w
   const order = ['Open ricotta', 'Berries', 'Half the pots', 'Courier Monday', 'Till 2 sticky'].map(t => n.indexOf(t));
   assert.deepEqual([...order].sort((x, y) => x - y), order, 'kept in the server order');
   assert.match(n, /class="card nnote urgent" id="note1">/);
-  assert.match(n, /<span class="pill bad">Use soon<\/span><span class="pill">Café<\/span>/);
+  assert.match(n, /<span class="pill bad">Use-by date<\/span><span class="pill">Café<\/span>/);
   assert.match(n, /Open ricotta &lt;tub&gt;/, 'text escaped');
   assert.match(n, /Ricotta 1kg · qty 1 · <b class="red">use by today<\/b>/);
-  assert.match(n, /<span class="pill warn">Use soon<\/span>[\s\S]*Berries[\s\S]*use by tomorrow/);
+  assert.match(n, /<span class="pill warn">Use-by date<\/span>[\s\S]*Berries[\s\S]*use by tomorrow/);
   assert.match(n, /<img class="nthumb" src="https:\/\/signed\.example\/notes\/a\.jpg\?token=t"/);
   assert.match(n, /Fern, Sat 2:40pm/);
   assert.match(n, /Unfinished job<\/span><span class="pill">Garden<\/span>[\s\S]*Rach, Sat 2:40pm/);
@@ -108,7 +108,7 @@ test('add: form shows the types, departments, 280 cap, privacy line; Use soon fi
   await a.run('homeScreen()'); await flush();
   a.run('noteForm()');
   let h = a.app();
-  for (const t of ['Use soon', 'Unfinished job', 'Heads-up', 'Café', 'Grocer', 'Gift Store', 'Garden']) assert.match(h, new RegExp(`>${t}</button>`));
+  for (const t of ['Use-by date', 'Delivery or order', 'Reminder', 'Unfinished job', 'Heads-up', 'Café', 'Grocer', 'Gift Store', 'Garden']) assert.match(h, new RegExp(`>${t}</button>`));
   assert.match(h, /<textarea id="nf-body" rows="3" maxlength="280"/);
   assert.match(h, /All staff can read these notes across the shop’s iPads\. Leave out anything personal\./);
   assert.match(h, /Tap your name to save[\s\S]*noteSave\(0\)">Fern[\s\S]*noteSave\(1\)">Rach/);
@@ -214,7 +214,7 @@ test('add: a refusal shows the server message and keeps the form', async () => {
   a.run('noteForm()'); a.run("noteKind('heads_up')"); a.el('nf-body').value = 'x';
   await a.run('noteSave(0)'); await flush();
   assert.match(a.el('nf-msg').innerHTML, /up to 60 days away/);
-  assert.match(a.app(), /Add a note for the next shift/);
+  assert.match(a.app(), /Add a note/);
 });
 
 test('Done: tap your name; already done says who; Pin and Unpin send the value', async () => {

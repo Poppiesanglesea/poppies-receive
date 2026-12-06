@@ -62,6 +62,15 @@ export function shapeUseBy(n: any) {
     state: ["open", "done_today", "done", "expired"].includes(n?.state) ? n.state : "open",
   };
 }
+// allowlisted Heads-up / Unfinished job note for the calendar, on the Melbourne day it was added (no photo, no storage path)
+export function shapeShift(n: any) {
+  return {
+    id: num(n?.id), kind: n?.kind === "unfinished" ? "unfinished" : "heads_up", day: date(n?.day),
+    department: CAL_DEPTS.includes(n?.department) ? n.department : null, body: str(n?.body, CAL_MAX),
+    created_by: str(n?.created_by, 40), created_at: str(n?.created_at, 40), done_by: str(n?.done_by, 40), done_at: str(n?.done_at, 40),
+    pinned: n?.pinned === true, state: ["open", "done_today", "done", "expired"].includes(n?.state) ? n.state : "open",
+  };
+}
 function shapeReply(data: any): Out {
   const status = Number(data?.http);
   const http = [200, 400, 403, 404, 409].includes(status) ? status : 500;
@@ -86,7 +95,8 @@ export async function calendarRoute(rpc: Rpc, method: string, path: string, quer
     const b = data.body, deliveries: Record<string, string[]> = {};
     if (isObj(b.deliveries)) for (const d of WEEKDAYS) if (Array.isArray(b.deliveries[d])) deliveries[d] = names(b.deliveries[d]);
     return { status: 200, body: { ok: true, owner, staff: await staff(), today: date(b.today), from: date(b.from), to: date(b.to),
-      use_by: arr(b.use_by).map(shapeUseBy), notes: arr(b.notes).map(shapeCalNote), deliveries, suppliers: names(b.suppliers) } };
+      use_by: arr(b.use_by).map(shapeUseBy), notes: arr(b.notes).map(shapeCalNote),
+      shift: arr(b.shift).filter((n) => isObj(n) && (n.kind === "heads_up" || n.kind === "unfinished")).map(shapeShift), deliveries, suppliers: names(b.suppliers) } };
   }
   if (method !== "POST") return { status: 405, body: { error: m[1] ? "POST only" : "GET or POST only" } };
   const b = await readBody().catch(() => null);
