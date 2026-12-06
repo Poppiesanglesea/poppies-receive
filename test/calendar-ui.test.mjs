@@ -91,7 +91,7 @@ test('calendar: day panel actions follow the day and state', async () => {
   assert.match(side, /Harvey's, PFD, Riverina|PFD, Riverina, Harvey/);
 });
 
-test('add form: weekly note request; changing details after a lost reply uses a new op_id', async () => {
+test('add form: weekly note request; a lost reply is re-sent exactly whoever taps; changed details warn once, then use a new op_id', async () => {
   let n = 0;
   const p = calPage((path, b) => { n++; return n <= 2 ? [503, { ok: false, code: 'uncertain', error: 'Not confirmed.' }] : [200, { ok: true, note: CN({ id: 7, day: '2026-12-10' }) }]; });
   await flush();
@@ -102,11 +102,44 @@ test('add form: weekly note request; changing details after a lost reply uses a 
   assert.equal(first.path, '/calendar');
   assert.deepEqual({ ...first.body, op_id: 'x' }, { op_id: 'x', by: 'Fern', kind: 'delivery', department: null, supplier: 'Riverina', body: 'Extra eggs',
     repeat: 'weekly', start: '2026-12-10', weekdays: [4] });
-  await p.run('calendarSave(0)'); await flush();
-  assert.equal(p.posts()[1].body.op_id, first.body.op_id, 'same op_id on retry');
+  await p.run('calendarSave(1)'); await flush();   // a different name taps: same request, same name
+  assert.deepEqual(p.posts()[1].body, first.body, 'exact same request on retry');
   p.el('cf-body').value = 'Extra eggs and milk';
   await p.run('calendarSave(0)'); await flush();
+  assert.equal(p.posts().length, 2, 'changed after an unconfirmed save: warned, nothing sent');
+  assert.match(p.el('cf-msg').innerHTML, /may already be on the calendar/);
+  await p.run('calendarSave(0)'); await flush();
   assert.notEqual(p.posts()[2].body.op_id, first.body.op_id);
+  assert.equal(p.posts()[2].body.body, 'Extra eggs and milk');
+});
+
+test('repeating note summary names the first day (fortnightly counts from the Monday of the start week)', async () => {
+  const p = calPage(() => [200, { ok: true }]);
+  await flush();
+  assert.equal(p.run("calFirst({ repeat: 'weekly', days: [2], start: '2026-12-06', end: '' })"), '2026-12-08');
+  assert.equal(p.run("calFirst({ repeat: 'fortnightly', days: [1, 5], start: '2026-12-09', end: '' })"), '2026-12-11');
+  assert.equal(p.run("calFirst({ repeat: 'fortnightly', days: [1], start: '2026-12-09', end: '' })"), '2026-12-21');
+  assert.equal(p.run("calFirst({ repeat: 'weekly', days: [1], start: '2026-12-09', end: '2026-12-12' })"), null);
+  assert.match(p.run("calSummary({ repeat: 'fortnightly', days: [1], start: '2026-12-09', end: '' })"), /First one Mon 21 Dec/);
+});
+
+test('calendar: a late reply for another screen does not replace the data; a failed load reloads on pick', async () => {
+  let gets = 0;
+  const p = page(async (path, b) => {
+    if (path.startsWith('/calendar?')) { gets++; return gets === 1 ? [200, { ...CALR }] : gets === 2 ? [200, { ...CALR, notes: [] }] : [503, { ok: false }]; }
+    if (path === '/notes' && !b) return [200, { owner: false, staff: ['Fern', 'Rach'], today: '2026-12-08', open: [], done_today: [] }];
+    return [200, { owner: false, items: [], cards: [], recent: [], months: [], staff: ['Fern', 'Rach'] }];
+  });
+  await flush();
+  const before = p.run('CALN.notes.length');
+  assert.ok(before > 0);
+  p.run('loadCalStrip(); VIEW++');   // left Today while the reply was on its way
+  await flush();
+  assert.equal(gets, 2); assert.equal(p.run('CALN.notes.length'), before, 'late reply ignored');
+  await p.run('calendarScreen()'); await flush();   // this load fails
+  assert.equal(p.run('CALV.loaded'), false);
+  const k = gets; await p.run("calPick('2026-12-09')"); await flush();
+  assert.ok(gets > k, 'picking a day after a failed load fetches again');
 });
 
 test('add form: one-day note sends no weekdays or end; Use-by date opens the Use soon form on that date', async () => {
@@ -148,4 +181,33 @@ test('supplier box: matches as you type (starts-with first), picks from the list
   assert.equal(p.run('CALNF.sup'), 'Riverina');
   await p.run('calendarSave(0)'); await flush();
   assert.equal(p.posts()[0].body.supplier, 'Riverina');
+});
+
+test('use-by dates for a delivery: an unconfirmed line is re-sent exactly and kept after Back; Today chip; no duplicates', async () => {
+  const sent = [];
+  let reply = [503, { ok: false, code: 'uncertain', error: 'Not confirmed.' }];
+  const p = page(async (path, b) => {
+    if (path.startsWith('/calendar?')) return [200, { ...CALR }];
+    if (path === '/notes' && !b) return [200, { owner: false, staff: ['Fern', 'Rach'], today: '2026-12-08', open: [], done_today: [] }];
+    if (path.startsWith('/recent-deliveries/')) return [200, { supplier: 'PFD', invoice_date: '2026-12-08', lines: [
+      { line_no: 1, status: 'booked', stock_name: 'Ricotta 1kg', stock_item_id: 11, description: 'RICOTTA', department: 'Cafe' },
+      { line_no: 2, status: 'unbooked', description: 'Cream 2L', department: 'Cafe' }] }];
+    if (path === '/notes' && b) { sent.push(b); return reply; }
+    return [200, { owner: false, items: [], cards: [], recent: [], months: [], staff: ['Fern', 'Rach'] }];
+  });
+  await flush();
+  await p.run("ubScreen('s1', 'delivery')"); await flush();
+  p.run("ubPick(1, '2026-12-08')");
+  assert.ok(p.app().includes(`class="secondary small on" onclick="ubPick(1,'2026-12-08')">Today<`));
+  await p.run('ubSave(0)'); await flush();
+  assert.equal(sent.length, 1); assert.equal(sent[0].use_by, '2026-12-08'); assert.equal(sent[0].stock_item_id, 11); assert.equal(sent[0].by, 'Fern');
+  p.run("ubPick(1, '2026-12-10')");   // date is locked while unconfirmed
+  assert.equal(p.run('UBF.picks[1]'), '2026-12-08');
+  await p.run("ubScreen('s1', 'delivery')"); await flush();   // Back and in again
+  reply = [200, { ok: true, note: { id: 40 } }];
+  await p.run('ubSave(1)'); await flush();   // Rach taps: same request as Fern's
+  assert.equal(sent.length, 2); assert.deepEqual(sent[1], sent[0]);
+  assert.equal(p.run('UBF.saved[1]'), '2026-12-08');
+  await p.run('ubSave(1)'); await flush();
+  assert.equal(sent.length, 2, 'nothing left to send');
 });

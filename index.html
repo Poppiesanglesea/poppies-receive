@@ -2392,6 +2392,7 @@ async function notesHistory() {
 // var, not let: homeScreen() runs at start-up, before this part of the script is reached
 var CALN = { staff: [], owner: false, suppliers: [], deliveries: {}, use_by: [], notes: [], from: null, to: null, today: null };
 var CALV = { month: null, sel: null, view: "month" }, CALNF = null, CALA = null, UBF = null, CALSTRIP = null;
+var UBKEEP = {};   // per delivery: what's been saved or sent unconfirmed, so going Back and in again can't add twice
 const CAL_KIND = { delivery: "Delivery or order note", reminder: "Other reminder" };
 const CAL_DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const CAL_DOW_LONG = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -2424,13 +2425,18 @@ function calChips(c, d, max) {   // short coloured labels for a day cell / strip
   if (max && out.length > max) return out.slice(0, max - 1).join("") + `<span class="ct more">+${out.length - max + 1} more</span>`;
   return out.join("");
 }
+// Fetches a range. The caller keeps the answer (calKeepData) only after checking the screen hasn't changed,
+// so a slow reply can't overwrite what another screen is showing.
 async function calFetch(from, to) {
   const r = await api(`/calendar?from=${from}&to=${to}`);
-  if (r.ok && r.body && Array.isArray(r.body.notes) && Array.isArray(r.body.use_by)) {
-    CALN = { ...r.body, staff: r.body.staff || [], deliveries: r.body.deliveries || {}, suppliers: r.body.suppliers || [] };
-    if (CALN.owner === true) ownerSeen(true);
-  }
+  r.calOk = !!(r.ok && r.body && Array.isArray(r.body.notes) && Array.isArray(r.body.use_by));
   return r;
+}
+function calKeepData(r) {
+  if (!r.calOk) return false;
+  CALN = { ...r.body, staff: r.body.staff || [], deliveries: r.body.deliveries || {}, suppliers: r.body.suppliers || [] };
+  if (CALN.owner === true) ownerSeen(true);
+  return true;
 }
 
 // Cancel on the Use soon form: back to the calendar when it was opened from there
@@ -2442,7 +2448,7 @@ async function loadCalStrip() {
   if (v !== VIEW) return;
   const box = document.getElementById("calstrip"), tb = document.getElementById("caltoday");
   if (!box || !tb) return;
-  if (!r.ok || !Array.isArray(r.body.notes)) { box.innerHTML = `<div class="nhead"><h2>Coming up</h2><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div>${loadErr(r, "the calendar", "loadCalStrip()")}`; return; }
+  if (!calKeepData(r)) { box.innerHTML = `<div class="nhead"><h2>Coming up</h2><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div>${loadErr(r, "the calendar", "loadCalStrip()")}`; return; }
   CALSTRIP = CALN;
   const days = [...Array(7)].map((_, i) => calAdd(from, i));
   box.innerHTML = `<div class="nhead"><h2>Coming up</h2><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div>
@@ -2471,10 +2477,12 @@ async function calendarScreen(opts) {
   const o = opts && typeof opts === "object" ? opts : {};
   const today = melDate(0);
   if (o.sel) CALV.sel = o.sel;
-  if (!CALV.sel || CALV.sel < calMin() || CALV.sel > calMax()) CALV.sel = today;
+  if (!CALV.sel) CALV.sel = today;
+  if (CALV.sel < calMin() || CALV.sel > calMax()) { if (o.keepMonth) CALV.sel = CALV.sel < calMin() ? calMin() : calMax(); else CALV.sel = today; }
   if (o.sel || !CALV.month) CALV.month = CALV.sel.slice(0, 7);
   CALV.flash = o.flash || "";
-  CALNF = null; CALA = null; UBF = null;
+  CALNF = null; CALA = null;
+  CALV.loaded = false;
   const { from, to } = calRange();
   $(`<div id="cal"><h2>Calendar</h2><div class="spinner"></div></div>`);
   SCREEN = "calendar"; RETRY = () => calendarScreen();
@@ -2482,6 +2490,7 @@ async function calendarScreen(opts) {
   if (from > to) return calendarDraw(null);
   const r = await calFetch(from, to);
   if (v !== VIEW) return;
+  CALV.loaded = calKeepData(r);
   calendarDraw(r);
 }
 function calNav(step) {
@@ -2492,10 +2501,14 @@ function calNav(step) {
     const t = melDate(0);
     CALV.sel = t.slice(0, 7) === CALV.month ? t : CALV.month + "-01";
   }
-  calendarScreen();
+  // Near the 40-days-back / 400-days-ahead limits, pick the nearest day that can be shown
+  if (CALV.sel < calMin()) CALV.sel = calMin();
+  if (CALV.sel > calMax()) CALV.sel = calMax();
+  calendarScreen({ keepMonth: true });
 }
 function calView(w) { CALV.view = w; calendarScreen(); }
-function calPick(d) { CALV.sel = d; calendarDraw({ ok: true, body: CALN }, true); }
+// A failed load has nothing to show for the day, so load again rather than draw old data
+function calPick(d) { CALV.sel = d; if (!CALV.loaded) return calendarScreen({ keepMonth: true }); calendarDraw({ ok: true, body: CALN }, true); }
 function calendarDraw(r, keepFlash) {
   const today = melDate(0), { grid, from, to, end } = calRange(), v = CALV;
   const flash = v.flash; if (!keepFlash) v.flash = "";
@@ -2527,10 +2540,12 @@ function calDayPanel(d) {
   const noteRow = (n) => {
     const canDone = (n.state === "open" || n.state === "missed") && d <= today && d >= calAdd(today, -7);
     const canSkip = n.state === "open" && n.repeat !== "once" && d >= today;
+    // a one-day note can be removed until it's ticked off; a repeating one can be stopped from any day
+    const canStop = !n.stopped && (n.repeat !== "once" || (n.state === "open" && d >= today));
     const st = n.state === "done" ? `Done by ${esc(n.marked_by || "")}` : n.state === "skipped" ? `Skipped by ${esc(n.marked_by || "")}` : n.state === "missed" ? "Not ticked off" : "";
     return `<div class="citem"><span class="pill" style="${n.kind === "delivery" ? "background:#e0e9ff;color:#1d4ed8" : ""}">${n.kind === "delivery" ? "Delivery or order" : "Reminder"}</span>${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}${n.supplier ? `<span class="pill">${esc(n.supplier)}</span>` : ""}
       <div class="nb">${esc(n.body)}</div><div class="muted">${esc(calRepeatText(n))} · added by ${esc(n.created_by)}${n.stopped ? " · stopped" : ""}</div>${st ? `<div class="muted"><b>${st}</b></div>` : ""}
-      <div class="row" style="margin-top:8px">${canDone ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','done','cal')">Done</button>` : ""}${canSkip ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','skip','cal')">Skip this ${n.repeat === "weekly" ? "week" : "time"}</button>` : ""}${n.stopped ? "" : `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','stop','cal')">Stop this note</button>`}</div></div>`;
+      <div class="row" style="margin-top:8px">${canDone ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','done','cal')">Done</button>` : ""}${canSkip ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','skip','cal')">Skip this ${n.repeat === "weekly" ? "week" : "time"}</button>` : ""}${canStop ? `<button class="secondary small" style="margin-left:auto" onclick="calAct(${Number(n.id)},'${d}','stop','cal')">${n.repeat === "once" ? "Remove note" : "Stop repeating"}</button>` : ""}</div></div>`;
   };
   return `<h3 style="margin:0">${esc(calLong(d))}</h3><div class="muted">${count ? plural(count, "thing") : "Nothing on this day"}</div>
     ${ub.map(ubRow).join("")}${notes.map(noteRow).join("")}
@@ -2545,7 +2560,7 @@ function calFind(id, d, act) {
 function calAct(id, d, act, back) {
   const n = calFind(id, d, act); if (!n) return back === "cal" ? calendarScreen() : homeScreen();
   CALA = { id, d, act, back, pending: false };
-  const head = act === "done" || act === "ubdone" ? "Tick this off" : act === "skip" ? `Skip ${d === melDate(0) ? "today" : calFmt(d, { weekday: "long", day: "numeric", month: "short" })}` : "Stop this note";
+  const head = act === "done" || act === "ubdone" ? "Tick this off" : act === "skip" ? `Skip ${d === melDate(0) ? "today" : calFmt(d, { weekday: "long", day: "numeric", month: "short" })}` : n.repeat === "once" ? "Remove this note" : "Stop repeating this note";
   const what = act === "ubdone" ? calUbLabel(n) : n.body;
   const help = act === "skip" ? `<p class="muted" style="margin-top:-6px">Only this day is skipped. It still shows on its other days.</p>`
     : act === "stop" ? `<p class="muted" style="margin-top:-6px">It won't show from today on. Days already ticked off keep their record. Only ${esc(n.created_by)} or Josh can stop it.</p>` : "";
@@ -2627,8 +2642,21 @@ function calSummary(f) {
   const start = noteDay(f.start);
   if (f.repeat === "once") return `Shows on Today on ${start}, and on the calendar now.`;
   if (!f.days.length) return "Pick the day or days of the week.";
-  const days = f.days.map(d => CAL_DOW_LONG[d - 1]).join(", ");
-  return `Shows on Today ${f.repeat === "weekly" ? "every" : "every 2 weeks on"} ${days}, starting ${start}${f.end ? `, until ${noteDay(f.end)}` : ""}. Tap Done when it's handled${f.repeat === "weekly" ? ", or skip a week" : ""}.`;
+  const days = f.days.map(d => CAL_DOW_LONG[d - 1]).join(", "), first = calFirst(f);
+  if (!first) return "There's no matching day in the first 2 weeks. Pick another day or start date.";
+  return `Shows on Today ${f.repeat === "weekly" ? "every" : "every 2 weeks on"} ${days}. First one ${noteDay(first)}${f.end ? `, until ${noteDay(f.end)}` : ""}. Tap Done when it's handled, or skip ${f.repeat === "weekly" ? "a week" : "one"}.`;
+}
+// The first day a repeating note shows: same rule as the server (fortnightly counts weeks from the Monday of the start week)
+function calFirst(f) {
+  const mon = calMonday(f.start);
+  for (let i = 0; i < 14; i++) {
+    const d = calAdd(f.start, i);
+    if (f.end && d > f.end) return null;
+    if (!f.days.includes(calDow(d))) continue;
+    if (f.repeat === "fortnightly" && Math.floor(Math.round((Date.parse(d) - Date.parse(mon)) / 864e5) / 7) % 2 !== 0) continue;
+    return d;
+  }
+  return null;
 }
 function drawCalForm(msg = "") {
   const f = CALNF; if (!f) return calendarScreen();
@@ -2678,11 +2706,18 @@ async function calendarSave(k) {
     if (f.end && f.end < f.start) return say("The end date is before the start date.");
     body.weekdays = f.days; if (f.end) body.end = f.end;
   }
-  const sig = JSON.stringify({ ...body, op_id: null });
-  if (f.sig && f.sig !== sig) f.op = body.op_id = newOp();
+  // After a save that wasn't confirmed, tapping any name re-sends exactly the same request (same name and op),
+  // so it can't be added twice. If the note was changed since, warn once before sending it as a new note.
+  const sig = JSON.stringify({ ...body, op_id: null, by: null });
+  let send = body;
+  if (f.unsure) {
+    if (f.unsure.sig === sig) send = f.unsure.body;
+    else if (!f.warned) { f.warned = true; return say(`The last save wasn't confirmed, so it may already be on the calendar. <button class="secondary small" onclick="calendarScreen({ sel: ${ja(f.unsure.body.start)} })">Check the calendar</button> or tap your name again to add this as well.`); }
+    else { f.unsure = null; f.warned = false; f.op = body.op_id = newOp(); }
+  } else if (f.sig && f.sig !== sig) f.op = body.op_id = newOp();
   f.sig = sig; f.pending = true; if (msg) msg.textContent = "Saving…";
   try {
-    const r = await api("/calendar", { method: "POST", body: JSON.stringify(body), inline: true });
+    const r = await api("/calendar", { method: "POST", body: JSON.stringify(send), inline: true });
     if (CALNF !== f) return;
     if (r.ok && r.body.ok) {
       const first = (r.body.note && r.body.note.day) || f.start;
@@ -2690,7 +2725,8 @@ async function calendarSave(k) {
       return calendarScreen({ sel: first, flash: f.repeat === "once" ? `Added to ${noteDay(first)}.` : `Added. First one ${noteDay(first)}.` });
     }
     const uncertain = r.status === 0 || r.status >= 500;
-    say(uncertain ? `${r.status === 0 ? "No connection — this wasn't confirmed." : esc(r.body.error || "The app couldn't confirm whether this was saved.")} Tap <b>${esc(by)}</b> again — it won't be added twice.`
+    if (uncertain) { f.unsure = { sig, body: send }; f.warned = false; } else { f.unsure = null; f.op = newOp(); f.sig = null; }
+    say(uncertain ? `${r.status === 0 ? "No connection — this wasn't confirmed." : esc(r.body.error || "The app couldn't confirm whether this was saved.")} Tap a name again — it won't be added twice.`
       : esc(r.body.error || "Couldn't save. Try again."));
   } finally { f.pending = false; }
 }
@@ -2708,25 +2744,29 @@ async function ubScreen(sid, from) {
   const back = `<div class="row"><button class="secondary" onclick="${ubBack(sid, from)}">Back</button></div>`;
   if (r.status === 404) return $(`<h2>Add use-by dates</h2><p>This delivery has no lines to show. Use <b>Add a note</b> on Today instead.</p>${back}`);
   if (!r.ok || !Array.isArray(r.body.lines)) return $(`<h2>Add use-by dates</h2>${loadErr(r, "this delivery", `ubScreen(${ja(sid)}, ${ja(from || "")})`)}${back}`);
-  UBF = { sid, from, supplier: r.body.supplier || "", date: r.body.invoice_date, lines: r.body.lines.filter(l => Number.isInteger(l.line_no)), picks: {}, ops: {}, saved: {}, errs: {}, pending: false };
+  const keep = UBKEEP[sid] || (UBKEEP[sid] = { picks: {}, sent: {}, saved: {}, errs: {}, text: {} });
+  UBF = { sid, from, supplier: r.body.supplier || "", date: r.body.invoice_date, lines: r.body.lines.filter(l => Number.isInteger(l.line_no)), ...keep, pending: false };
   drawUb();
   if (!noteNames().length) fetchNotes({ inline: true }).then(x => { notesKeepReply(x); if (UBF && SCREEN === "use-by") drawUb(); });
 }
-function ubPick(no, d) { const f = UBF; if (!f || f.saved[no]) return; if (d) f.picks[no] = d; else delete f.picks[no]; delete f.errs[no]; drawUb(); }
+// A line whose save wasn't confirmed keeps its date until a name is tapped again and the server answers.
+function ubPick(no, d) { const f = UBF; if (!f || f.saved[no] || f.sent[no]) return drawUb(); if (d) f.picks[no] = d; else delete f.picks[no]; delete f.errs[no]; drawUb(); }
 function drawUb(msg = "") {
   const f = UBF; if (!f) return homeScreen();
   const today = melDate(0), chip = (on, label, call) => `<button class="secondary small${on ? " on" : ""}" onclick="${call}">${label}</button>`;
   const n = Object.keys(f.picks).filter(k => !f.saved[k]).length;
+  const saved = Object.keys(f.saved).length;
   const row = (l) => {
     const no = l.line_no, p = f.picks[no] || "";
     const name = l.status === "booked" && l.stock_name ? l.stock_name : l.description || "";
     return `<div class="citem"><b>${esc(name)}</b>${l.department ? ` <span class="muted">${esc(deptLabel(l.department))}</span>` : ""}
       ${f.saved[no] ? `<div class="note ok" style="margin:6px 0 0">Saved: use by ${esc(noteDay(f.saved[no]))}.</div>`
-      : `<div class="row days" style="margin-top:6px">${chip(!p, "No date", `ubPick(${no},'')`)}${[1, 2, 3].map(k => chip(p === melDate(k), k === 1 ? "Tomorrow" : calFmt(melDate(k), { weekday: "short", day: "numeric" }), `ubPick(${no},'${melDate(k)}')`)).join("")}
-        <input type="date" min="${today}" max="${melDate(60)}" value="${esc(p && p > melDate(3) ? p : "")}" style="width:auto" onchange="ubPick(${no},this.value)"></div>
+      : f.sent[no] ? `<div class="note err" style="margin:6px 0 0">Use by ${esc(noteDay(p))}: not confirmed yet. Tap any name below to check — it won't be added twice.</div>`
+      : `<div class="row days" style="margin-top:6px">${chip(!p, "No date", `ubPick(${no},'')`)}${chip(p === today, "Today", `ubPick(${no},'${today}')`)}${[1, 2, 3].map(k => chip(p === melDate(k), k === 1 ? "Tomorrow" : calFmt(melDate(k), { weekday: "short", day: "numeric" }), `ubPick(${no},'${melDate(k)}')`)).join("")}
+        <input type="date" min="${today}" max="${melDate(60)}" value="${esc(p)}" style="width:auto" onchange="ubPick(${no},this.value)"></div>
         ${f.errs[no] ? `<div class="note err" style="margin:6px 0 0">${esc(f.errs[no])}</div>` : ""}`}</div>`;
   };
-  $(`<h2>Add use-by dates</h2><p class="q">${esc(f.supplier)}${f.date ? " · " + esc(dday(f.date)) : ""}. Pick a date only for things that need using up. Each one goes on the calendar, and on Today 3 days before.</p>
+  $(`<h2>Add use-by dates</h2>${saved ? `<div class="note ok">${plural(saved, "use-by date")} saved for this delivery.</div>` : ""}<p class="q">${esc(f.supplier)}${f.date ? " · " + esc(dday(f.date)) : ""}. Pick a date only for things that need using up. Each one goes on the calendar, and on Today 3 days before.</p>
     <div class="card" style="padding:4px 16px">${f.lines.map(row).join("") || `<p class="muted">No lines on this delivery.</p>`}</div>
     ${n ? `<h3 style="margin-top:18px">Tap your name to save ${plural(n, "use-by date")}</h3>${noteNames().length ? `<div class="grid">${noteNames().map((x, k) => `<button class="big" onclick="ubSave(${k})">${esc(x)}</button>`).join("")}</div>` : `<p class="muted">Loading names…</p>`}` : ""}
     <p id="ub-msg" role="status">${msg}</p><div class="row"><button class="secondary" onclick="${ubBack(f.sid, f.from)}">Back to the delivery</button>${Object.keys(f.saved).length ? `<button class="secondary" onclick="calendarScreen()">Open calendar</button>` : ""}</div>`);
@@ -2744,25 +2784,24 @@ async function ubSave(k) {
       const no = l.line_no, d = f.picks[no];
       const words = String((l.status === "booked" && l.stock_name) || l.description || "").trim().slice(0, 120);
       const base = { by, kind: "use_soon", department: NOTE_DEPTS.includes(l.department) ? l.department : null, body: "", use_by: d };
-      const item = l.status === "booked" && Number.isInteger(l.stock_item_id) && !f.ops[no + ":text"] ? { stock_item_id: l.stock_item_id } : { item_text: words };
-      const body = { ...base, ...item };
-      const key = no + ":" + JSON.stringify(body);
-      if (!f.ops[key]) f.ops[key] = newOp();
-      let r = await api("/notes", { method: "POST", body: JSON.stringify({ ...body, op_id: f.ops[key] }), inline: true });
+      const item = l.status === "booked" && Number.isInteger(l.stock_item_id) && !f.text[no] ? { stock_item_id: l.stock_item_id } : { item_text: words };
+      // an unconfirmed send is repeated exactly (same name, same op), whoever taps next
+      let send = f.sent[no] || { ...base, ...item, op_id: newOp() };
+      f.sent[no] = send;
+      let r = await api("/notes", { method: "POST", body: JSON.stringify(send), inline: true });
       if (UBF !== f) return;
-      if (!r.ok && r.body && r.body.code === "item_stale" && words) {   // the stock item went away: use the invoice words
-        f.ops[no + ":text"] = true;
-        const b2 = { ...base, item_text: words }, key2 = no + ":" + JSON.stringify(b2);
-        if (!f.ops[key2]) f.ops[key2] = newOp();
-        r = await api("/notes", { method: "POST", body: JSON.stringify({ ...b2, op_id: f.ops[key2] }), inline: true });
+      if (!r.ok && r.body && r.body.code === "item_stale" && words && !f.text[no]) {   // the stock item went away: use the invoice words
+        f.text[no] = true;
+        send = f.sent[no] = { ...base, item_text: words, op_id: newOp() };
+        r = await api("/notes", { method: "POST", body: JSON.stringify(send), inline: true });
         if (UBF !== f) return;
       }
-      if (r.ok && r.body.ok) { f.saved[no] = d; delete f.errs[no]; }
-      else if (r.status === 0 || r.status >= 500) { uncertain++; f.errs[no] = "Not confirmed. Tap your name again — it won't be added twice."; }
-      else f.errs[no] = (r.body && r.body.error) || "Couldn't save.";
+      if (r.ok && r.body.ok) { f.saved[no] = d; delete f.sent[no]; delete f.errs[no]; }
+      else if (r.status === 0 || r.status >= 500) { uncertain++; delete f.errs[no]; }
+      else { delete f.sent[no]; f.errs[no] = (r.body && r.body.error) || "Couldn't save."; }
     }
   } finally { f.pending = false; }
-  const left = Object.keys(f.errs).length;
+  const left = Object.keys(f.errs).length + Object.keys(f.sent).length;
   drawUb(left ? `<span class="note err" style="display:block">${left === 1 ? "One date wasn't" : `${left} dates weren't`} saved${uncertain ? " or confirmed" : ""}. See the line${left === 1 ? "" : "s"} above.</span>`
     : `<span class="note ok" style="display:block">Saved. They're on the calendar now.</span>`);
 }

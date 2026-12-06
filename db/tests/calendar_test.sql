@@ -30,11 +30,15 @@ begin
   r := calendar_note_add('00000000-0000-4000-8000-00000000c001', 'delivery', 'Cafe', 'CAL Pfd', 'Wedding: 41 rolls', 'once', null,
                          date '2026-12-08', null, 'Local A', false, sun);
   perform pg_temp.ck('same op_id, different details: op_conflict', r->>'http' = '409' and r->'body'->>'code' = 'op_conflict', r::text);
-  r := calendar_note_add(gen_random_uuid(), 'delivery', null, null, 'Check PFD order', 'weekly', array[2,2]::smallint[],
+  r := calendar_note_add('00000000-0000-4000-8000-00000000c002', 'delivery', null, null, 'Check PFD order', 'weekly', array[2,2]::smallint[],
                          date '2026-12-06', null, 'Local B', false, sun);
   wk := (r->'body'->'note'->>'id')::bigint;
   perform pg_temp.ck('weekly Tue saved, first day Tue 8, weekdays deduped', r->>'http' = '200' and r->'body'->'note'->>'day' = '2026-12-08'
     and r->'body'->'note'->'weekdays' = '[2]'::jsonb, r::text);
+  r := calendar_note_add('00000000-0000-4000-8000-00000000c002', 'delivery', null, null, 'Check PFD order', 'weekly', array[2,2]::smallint[],
+                         date '2026-12-06', null, 'Local B', false, sun);
+  perform pg_temp.ck('retry of a weekly note answers its first day (Tue 8), not the start date', (r->'body'->>'replayed')::boolean
+    and (r->'body'->'note'->>'id')::bigint = wk and r->'body'->'note'->>'day' = '2026-12-08' and r->'body'->'note'->>'state' = 'open', r::text);
   r := calendar_note_add(gen_random_uuid(), 'reminder', 'Garden', null, 'Water the hanging baskets', 'fortnightly', array[5]::smallint[],
                          date '2026-12-11', null, 'Local A', false, sun);
   fn := (r->'body'->'note'->>'id')::bigint;

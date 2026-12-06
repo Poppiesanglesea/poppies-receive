@@ -188,12 +188,12 @@ await step('Add to calendar: a standing weekly order note with supplier, start a
   await p.getByRole('button', { name: 'Every week' }).tap();
   await p.getByRole('button', { name: 'Fri', exact: true }).tap();   // the start day (Fri 11) is already picked: this unpicks it
   await p.getByRole('button', { name: 'Thu', exact: true }).tap();
-  expect((await p.locator('#app .card').last().innerText()).includes('every Thursday, starting Fri 11 Dec'), await p.locator('#app .card').last().innerText());
+  expect((await p.locator('#app .card').last().innerText()).includes('every Thursday. First one Thu 17 Dec'), await p.locator('#app .card').last().innerText());
   await p.locator('#cf-start').fill('2026-12-10');
   await p.locator('#cf-start').dispatchEvent('change');
   await p.locator('#cf-end').fill('2027-01-28');
   await p.locator('#cf-end').dispatchEvent('change');
-  await p.getByText('every Thursday, starting Thu 10 Dec, until Thu 28 Jan').waitFor();
+  await p.getByText('every Thursday. First one Thu 10 Dec, until Thu 28 Jan').waitFor();
   await shot(p, 'cal-4-add-standing');
   await nameBtn(p, 'Hen').tap();
   await p.getByText('Added. First one Thu 10 Dec.').waitFor();
@@ -220,7 +220,7 @@ await step('Add to calendar: a one-off note; the "Use-by date" choice opens the 
 });
 await step('Calendar: Stop a note someone else added is refused; the adder can stop it', async () => {
   await p.locator('.cgrid button.cd', { hasText: /^23/ }).first().tap();
-  await p.locator('#cal-day .citem', { hasText: 'Stocktake' }).getByRole('button', { name: 'Stop this note' }).tap();
+  await p.locator('#cal-day .citem', { hasText: 'Stocktake' }).getByRole('button', { name: 'Remove note' }).tap();
   await nameBtn(p, 'Fern').tap();
   await p.getByText('Only Deb or Josh can stop this note.').waitFor();
   await nameBtn(p, 'Deb').tap();
@@ -255,7 +255,7 @@ await step('owner: Josh can stop anyone\'s note; names start with Josh', async (
   await o.getByRole('button', { name: 'Open calendar' }).tap();
   await o.locator('.cgrid button.cd', { hasText: /^13/ }).first().tap();
   await o.locator('#cal-day .citem', { hasText: 'croissants' }).waitFor();
-  await o.locator('#cal-day .citem', { hasText: 'croissants' }).getByRole('button', { name: 'Stop this note' }).tap();
+  await o.locator('#cal-day .citem', { hasText: 'croissants' }).getByRole('button', { name: 'Stop repeating' }).tap();
   expect(await o.locator('#app .grid button.big').first().innerText() === 'Josh', 'Josh first');
   await o.getByRole('button', { name: 'Back' }).tap();
   await o.locator('.cgrid').waitFor();

@@ -178,7 +178,8 @@ begin
   select * into o from calendar_notes where op_id = p_op_id;
   if found then
     if o.op_body = v_op then
-      return shift_note_reply(200, jsonb_build_object('ok', true, 'replayed', true, 'note', calendar_note_json(o, o.start_on, v_today)));
+      return shift_note_reply(200, jsonb_build_object('ok', true, 'replayed', true, 'note', calendar_note_json(o,
+        (select min(g.d)::date from generate_series(o.start_on, o.start_on + 13, interval '1 day') g(d) where calendar_note_occurs(o, g.d::date)), v_today)));
     end if;
     return shift_note_reply(409, jsonb_build_object('ok', false, 'code', 'op_conflict', 'error', 'This was already sent with different details.'));
   end if;
