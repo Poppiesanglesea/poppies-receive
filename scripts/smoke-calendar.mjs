@@ -124,9 +124,20 @@ const shot = async (p, name) => {
 const nameBtn = (p, n) => p.locator('#app .grid button.big', { hasText: new RegExp(`^${n}$`) });
 
 const p = await open(false);
-await step('Today: Coming up strip (7 days), today\'s delivery notes in the notes, use-by window', async () => {
+await step('Today: Coming up strip (scrolls, opens on today), today\'s delivery notes in the notes, use-by window', async () => {
   await p.locator('.cstrip button').first().waitFor();
-  expect(await p.locator('.cstrip button').count() === 7, 'strip days');
+  expect(await p.locator('.cstrip button').count() === 42, 'strip days');
+  const xs = async () => [(await p.locator('.cstrip').boundingBox()).x, (await p.locator('.cstrip button.today').boundingBox()).x];
+  let [sx, tx] = await xs();
+  expect(Math.abs(sx - tx) < 3, `opens on today ${sx} ${tx}`);
+  await p.getByRole('button', { name: 'Later days' }).tap(); await p.waitForTimeout(700);
+  [sx, tx] = await xs(); expect(tx < sx - 100, '› scrolls to later days');
+  await p.getByRole('button', { name: 'Earlier days' }).tap(); await p.waitForTimeout(700);
+  await p.getByRole('button', { name: 'Earlier days' }).tap(); await p.waitForTimeout(700);
+  [sx, tx] = await xs(); expect(tx > sx + 100, '‹ scrolls to earlier days');
+  if (shots) await p.screenshot({ path: `${shots}/cal-1b-today-earlier.png`, clip: { x: 0, y: 0, width: 1180, height: 400 } });
+  await p.locator('#calstrip').getByRole('button', { name: 'Today', exact: true }).tap(); await p.waitForTimeout(700);
+  [sx, tx] = await xs(); expect(Math.abs(sx - tx) < 3, 'Today button scrolls back');
   const strip = await p.locator('#calstrip').innerText();
   expect(strip.includes('Today · Tue 8') && strip.includes('Ricotta') && strip.includes('PFD'), strip);
   await p.locator('#caltoday .nnote').first().waitFor();
