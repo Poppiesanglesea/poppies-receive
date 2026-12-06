@@ -18,7 +18,7 @@ plus standing and one-off delivery/order notes. He took all 8 recommended choice
   deliver (grey, from `supplier_schedules.delivery_days`). Tap a day for its list on the right (under the grid in
   portrait) with Done, Skip this week and Stop this note. Goes back 40 days and about a year ahead.
 - **Add to calendar:** Use-by date (opens the existing Use soon form on that date), Delivery or order note, or Other
-  reminder; optional department; optional supplier (from the ordering schedules) for delivery notes; note (280);
+  reminder; optional department; optional supplier for delivery notes (type to search the ordering-schedule suppliers, tap one); note (280);
   One day, Every week or Every 2 weeks on chosen weekdays, start date, optional end date; tap your name.
 - **Add use-by dates from a delivery:** button on a delivery (Deliveries to finish) and on its Recent deliveries
   invoice. Pick a date per line (Tomorrow, the next two days or any date up to 60 days); each becomes a Use soon note
@@ -62,8 +62,8 @@ plus standing and one-off delivery/order notes. He took all 8 recommended choice
   range limits, marks, stop permissions, the 3-day Today window at Melbourne midnight), plus privileges, RLS, no
   delete, re-run refused, refused without 20261208, rollback restores the live `shift_notes_list` md5, archive and
   re-apply.
-- **Node:** `node --experimental-strip-types --test test/*.test.mjs` 424/424 (new: `calendar-edge` 7,
-  `calendar-ui` 6). `node scripts/check-edge.mjs` ok.
+- **Node:** `node --experimental-strip-types --test test/*.test.mjs` 425/425 (new: `calendar-edge` 7,
+  `calendar-ui` 7). `node scripts/check-edge.mjs` ok.
 - **Browser, end to end:** `scripts/smoke-calendar.mjs` 13/13 at iPad landscape and portrait: real Chromium, page
   requests run through the real `calendar.ts`/`notes.ts` into the real functions in a fresh local database.
 - Other smokes: `smoke-notes` 12/12, `smoke-garden` 11/11. `smoke-staff` (2), `smoke-pilots` (4) and

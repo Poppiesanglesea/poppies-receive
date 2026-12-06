@@ -178,7 +178,12 @@ await step('Add to calendar: a standing weekly order note with supplier, start a
   await p.getByRole('button', { name: '+ Add to calendar' }).tap();
   await p.getByRole('button', { name: 'Delivery or order note' }).tap();
   await p.getByRole('button', { name: 'Café', exact: true }).tap();
-  await p.getByRole('button', { name: 'Riverina', exact: true }).tap();
+  await p.locator('#cf-sup-q').fill('riv');
+  await p.locator('#cf-sup-res button', { hasText: 'Riverina' }).waitFor();
+  expect(await p.locator('#cf-sup-res button').count() === 1, 'supplier matches');
+  await shot(p, 'cal-4a-supplier-search');
+  await p.locator('#cf-sup-res button', { hasText: 'Riverina' }).tap();
+  await p.locator('.pill.staff', { hasText: 'Riverina' }).waitFor();
   await p.locator('#cf-body').fill('Riverina: add 2 extra trays of eggs for the weekend');
   await p.getByRole('button', { name: 'Every week' }).tap();
   await p.getByRole('button', { name: 'Fri', exact: true }).tap();   // the start day (Fri 11) is already picked: this unpicks it

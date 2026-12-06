@@ -95,7 +95,7 @@ test('add form: weekly note request; changing details after a lost reply uses a 
   let n = 0;
   const p = calPage((path, b) => { n++; return n <= 2 ? [503, { ok: false, code: 'uncertain', error: 'Not confirmed.' }] : [200, { ok: true, note: CN({ id: 7, day: '2026-12-10' }) }]; });
   await flush();
-  p.run("calForm('2026-12-10'); calSet('kind','delivery'); calSet('sup','Riverina'); calSet('repeat','weekly')");
+  p.run("calForm('2026-12-10'); calSet('kind','delivery'); calSupPick(CALN.suppliers.indexOf('Riverina')); calSet('repeat','weekly')");
   p.el('cf-body').value = '  Extra eggs  '; p.el('cf-start').value = '2026-12-10'; p.el('cf-end').value = '';
   await p.run('calendarSave(0)'); await flush();
   const first = p.posts()[0];
@@ -129,4 +129,23 @@ test('Use soon saved with a use-by more than 3 days away: flash says when it rea
   p.el('nf-body').value = ''; p.el('nf-useby').value = '2026-12-19'; p.el('nf-qty').value = '';
   await p.run('noteSave(0)'); await flush();
   assert.match(p.el('notes').innerHTML, /on the calendar now, and shows on Today from Wed 16 Dec/);
+});
+
+test('supplier box: matches as you type (starts-with first), picks from the list, a typed-only name is not sent', async () => {
+  const p = calPage(() => [200, { ok: true, note: CN({ id: 7, day: '2026-12-10' }) }]);
+  await flush();
+  p.run("CALN.suppliers = ['Biodynamic', 'PFD', 'Riverina', 'Wonder Pies']; calForm('2026-12-10'); calSet('kind','delivery')");
+  assert.deepEqual([...p.run("calSupMatches('i')")], ['Biodynamic', 'Riverina', 'Wonder Pies']);
+  assert.deepEqual([...p.run("calSupMatches('r')")], ['Riverina', 'Wonder Pies']);
+  assert.deepEqual([...p.run("calSupMatches('  ')")], []);
+  p.run("calSupQ('zz')");
+  assert.match(p.el('cf-sup-res').innerHTML, /No supplier matches/);
+  p.el('cf-body').value = 'Extra eggs'; p.el('cf-start').value = '2026-12-10'; p.el('cf-sup-q').value = 'zz';
+  await p.run('calendarSave(0)'); await flush();
+  assert.equal(p.posts().length, 0);
+  assert.match(p.el('cf-msg').innerHTML, /Tap the supplier in the list/);
+  p.run("calSupPick(2)");
+  assert.equal(p.run('CALNF.sup'), 'Riverina');
+  await p.run('calendarSave(0)'); await flush();
+  assert.equal(p.posts()[0].body.supplier, 'Riverina');
 });

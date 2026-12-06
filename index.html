@@ -2589,6 +2589,29 @@ function calKeep() {
   if (g("cf-body")) f.body = g("cf-body").value;
   if (g("cf-start")) f.start = g("cf-start").value;
   if (g("cf-end")) f.end = g("cf-end").value;
+  if (g("cf-sup-q")) f.supQ = g("cf-sup-q").value;
+}
+// Supplier: type to search the ordering-schedule suppliers (starts-with first, then contains); tap one to pick it.
+function calSupMatches(q) {
+  const t = String(q || "").trim().toLowerCase(); if (!t) return [];
+  const all = CALN.suppliers || [], low = (x) => String(x).toLowerCase();
+  return [...all.filter(x => low(x).startsWith(t)), ...all.filter(x => !low(x).startsWith(t) && low(x).includes(t))].slice(0, 8);
+}
+function calSupList(q) {
+  if (!String(q || "").trim()) return "";
+  const m = calSupMatches(q);
+  if (!m.length) return `<p class="muted" style="margin:0">No supplier matches “${esc(String(q).trim())}”. Check the spelling, or leave the box empty.</p>`;
+  return `<div class="grid">${m.map(x => `<button class="big" style="text-align:left;min-height:0;padding:12px 14px" onclick="calSupPick(${(CALN.suppliers || []).indexOf(x)})"><b>${esc(x)}</b></button>`).join("")}</div>`;
+}
+function calSupQ(v) {   // update the list only, so the box keeps focus while typing
+  const f = CALNF; if (!f) return;
+  f.supQ = String(v || "");
+  const box = document.getElementById("cf-sup-res"); if (box) box.innerHTML = calSupList(f.supQ);
+}
+function calSupPick(i) {
+  calKeep(); const f = CALNF; if (!f) return;
+  if (i < 0) { f.sup = null; f.supQ = ""; } else { const x = (CALN.suppliers || [])[i]; if (x) { f.sup = x; f.supQ = ""; } }
+  drawCalForm();
 }
 function calSet(k, val) {
   calKeep(); const f = CALNF; if (!f) return;
@@ -2614,7 +2637,9 @@ function drawCalForm(msg = "") {
   $(`<h2>Add to the calendar</h2>
     <p class="q" style="margin-bottom:6px">What is it?</p><div class="row days" style="margin-top:0">${chip(false, "Use-by date", "calSet('kind','use_soon')")}${chip(f.kind === "delivery", CAL_KIND.delivery, "calSet('kind','delivery')")}${chip(f.kind === "reminder", CAL_KIND.reminder, "calSet('kind','reminder')")}</div>
     ${f.kind ? `<p class="q" style="margin:14px 0 6px">Department (optional)</p><div class="row days" style="margin-top:0">${NOTE_DEPTS.map(d => chip(f.dept === d, deptLabel(d), `calSet('dept','${d}')`)).join("")}</div>
-    ${f.kind === "delivery" && sups.length ? `<p class="q" style="margin:14px 0 6px">Supplier (optional)</p><div class="row days" style="margin-top:0">${sups.map((s, i) => chip(f.sup === s, esc(s), `calSet('sup',CALN.suppliers[${i}])`)).join("")}</div>` : ""}
+    ${f.kind === "delivery" && sups.length ? `<p class="q" style="margin:14px 0 6px">Supplier (optional)</p>${f.sup
+      ? `<div class="row" style="margin-top:0"><span class="pill staff">${esc(f.sup)}</span><button class="secondary small" onclick="calSupPick(-1)">Change</button></div>`
+      : `<input id="cf-sup-q" type="search" placeholder="Start typing a supplier, e.g. PFD" autocomplete="off" value="${esc(f.supQ || "")}" oninput="calSupQ(this.value)" style="max-width:420px"><div id="cf-sup-res" style="margin-top:8px">${calSupList(f.supQ)}</div>`}` : ""}
     <label style="display:block;margin-top:14px">Note<textarea id="cf-body" rows="2" maxlength="280" placeholder="${f.kind === "delivery" ? "e.g. Wedding order: 40 sourdough rolls, or check the PFD order against the sheet" : "e.g. Water the hanging baskets"}"
       oninput="document.getElementById('cf-count').textContent=[...this.value].length+'/280'">${esc(f.body)}</textarea></label>
     <div class="muted" id="cf-count" style="text-align:right">${[...f.body].length}/280</div>
@@ -2642,6 +2667,7 @@ async function calendarSave(k) {
   const say = (t) => { if (msg) msg.innerHTML = `<span class="note err" style="display:block">${t}</span>`; };
   const text = noteBlank(f.body) ? "" : f.body.trim(), today = melDate(0);
   if (!f.kind) return say("Pick what it is first.");
+  if (!f.sup && f.kind === "delivery" && !noteBlank(f.supQ || "")) return say(`Tap the supplier in the list, or clear the supplier box.`);
   if (!text) return say("Type the note first.");
   if ([...text].length > 280) return say("Keep the note to 280 characters.");
   if (!f.start) return say("Pick the date.");
