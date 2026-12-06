@@ -74,9 +74,9 @@ import { gardenRoute, type GardenStore } from "./garden.ts";
 //   request. index.ts only; no migration needed.
 // v34 (5 Dec 2026): supplier claims take one optional photo (pilots.ts), stored in the private bucket claim-photos.
 //   Needs migration 20261212_claim_photos first (the old Edge keeps working after that migration; this one needs it).
-export const BUILD = "delivery-app v34 2026-12-05 claim-photos";
+export const BUILD = "delivery-app v35 2026-12-06 setup-note-halves";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts and garden.ts.
-export const SOURCE_SHA = { index: "a9413b276e6a10f2811ba0887aa95cd0569c8c7a24e69bb03650209bc3260d2c", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca", notes: "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3" };
+export const SOURCE_SHA = { index: "862d03df74a3f824116d287a9e86f1088b99a440aba37da7b039b2560c62debc", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca", notes: "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -230,6 +230,7 @@ export function validateLines(raw: unknown): [Record<string, unknown>[], string 
       barcode: l.barcode ? String(l.barcode).replace(/\D/g, "").slice(0, 14) || null : null,
       unit: l.unit ? String(l.unit).slice(0, 30) : null,
       note: l.note ? String(l.note).slice(0, 300) : null,
+      ...(l.also_half === true ? { also_half: true } : {}),   // 6 Dec 2026: set-up also adds "<X> Half"
     });
   }
   const groups: Record<string, Record<string, unknown>[]> = {};
@@ -450,6 +451,9 @@ Deno.serve(async (req) => {
         if (item !== null && !(Number.isSafeInteger(item) && item > 0)) return json({ error: "Pick what it is, or \"None of these\"." }, 400);
         const { data, error } = await SB.rpc("delivery_count_answer", {
           p_task_id: id, p_stock_item_id: item, p_count: count, p_by: by, p_note: b.note ? String(b.note).slice(0, 300) : null,
+          // 6 Dec 2026: optional set-up note and "also sold as halves" for a new product (ignored for a match)
+          p_setup_note: !item && typeof b.setup_note === "string" && b.setup_note.trim() ? b.setup_note.trim().slice(0, 300) : null,
+          p_also_half: !item && b.also_half === true,
         });
         if (error) return json({ error: error.message }, 500);
         return json(data, data?.ok ? 200 : 400);

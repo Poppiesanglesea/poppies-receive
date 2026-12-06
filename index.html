@@ -691,6 +691,7 @@ function openRetail(id, action) {
    <button type="button" class="secondary" onclick="scanRetail()">Scan item</button><p class="muted">Use the barcode on the individual product. Leave the carton barcode on the invoice.</p>
    <label><input id="retail-no-code" type="checkbox" style="width:auto" onchange="toggleRetailBarcode()"> This item has no barcode</label>
    <p><label>Setup note${department === "Grocer" ? " (required if there’s no barcode)" : " (optional)"} <input id="retail-note"></label></p>
+   <label><input id="retail-half" type="checkbox" style="width:auto"> Also sold as halves (set-up adds a Half, like Cabbage Half)</label>
    ${RETAIL.new_stock_mode === "dry_run" ? '<p class="note">Test mode. This plans the new product without creating it in Square.</p>' : ""}` : ""}
    ${action === "josh" ? '<p><label>What should Josh check? <input required id="retail-reason" maxlength="300"></label></p>' : ""}
    <label>Checked by <select required id="retail-by"><option value="">Choose your name</option>${(RETAIL.staff || []).map(n => `<option ${n === WHO ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
@@ -744,6 +745,7 @@ async function saveRetail() {
       body.no_barcode = retailEl("no-code").checked;
       body.barcode = body.no_barcode ? "" : val("barcode");
       body.name = val("name"); body.note = val("note");
+      if (retailEl("half") && retailEl("half").checked) body.also_half = true;
       if (!body.no_barcode && !body.barcode) { msg.textContent = "Scan the sellable item, or mark that it has no barcode."; return; }
       if (body.no_barcode && f.department === "Grocer" && !body.note) { msg.textContent = "Explain why this grocery item has no barcode."; return; }
     }
@@ -975,7 +977,7 @@ function countRow(t) {
   const i = t.info || {}, a = t.answer || {};
   const head = `<b>${esc(i.description)}</b><div class="muted">Invoice: ${esc(i.qty ?? "")} × ${esc(i.unit || "")} at ${money(i.unit_price)}</div>`;
   if (t.status === "done") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note ok">${esc(a.name || "Matched")}: ${esc(a.count)} per ${esc(lineUnit(i) || "box")}. Counted by ${esc(t.done_by)}.</div></div>`;
-  if (t.status === "escalated") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note">New product: ${esc(a.count)} ${esc(unitWord(String(a.note || "").replace(/^unit:\s*/, "") || "each", Number(a.count)))} per ${esc(lineUnit(i) || "box")}, counted by ${esc(t.done_by)}. ${setupGuidance(setupOf(a))}</div></div>`;
+  if (t.status === "escalated") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note">New product: ${esc(a.count)} ${esc(unitWord(String(a.note || "").replace(/^unit:\s*/, "") || "each", Number(a.count)))} per ${esc(lineUnit(i) || "box")}, counted by ${esc(t.done_by)}.${a.also_half ? " Also sold as halves." : ""}${a.setup_note ? " Note: " + esc(a.setup_note) + "." : ""} ${setupGuidance(setupOf(a))}</div></div>`;
   if (t.status === "closed") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note ok">Sorted already — nothing to do.</div></div>`;
   const oneOff = isOneOffLine(i.description) ? `<div class="note">Lines like this are a different thing each time, so this match is for <b>this delivery only</b>.</div>` : "";
   const opts = (t.candidates || []).map(o => `<label style="display:block;padding:6px 0"><input type="radio" name="c${t.id}" value="${o.stock_item_id}" data-unit="${esc(o.count_unit)}" data-last="${o.last_count ?? ""}" style="width:auto" onchange="countUnit(${t.id})"> ${esc(o.name)}</label>`).join("");
@@ -1043,7 +1045,9 @@ function countUnit(id) {
   if (r && !r.value) {
     // new product: staff say what they counted, so "4" can't be read as 4 mushrooms when it was 4 kg
     const kg = countKgFill(id, true);
-    u.innerHTML = `<select id="us${id}" style="font-size:16px;padding:6px;border-radius:8px" onchange="countKgFill(${id}, this.value === 'kg')"><option value="">counted in…</option><option value="kg"${kg ? " selected" : ""}>kg (weighed)</option><option value="each">items</option><option value="bunch">bunches</option></select>${kg ? " Filled in from the invoice." : ""}`;
+    u.innerHTML = `<select id="us${id}" style="font-size:16px;padding:6px;border-radius:8px" onchange="countKgFill(${id}, this.value === 'kg')"><option value="">counted in…</option><option value="kg"${kg ? " selected" : ""}>kg (weighed)</option><option value="each">items</option><option value="bunch">bunches</option></select>${kg ? " Filled in from the invoice." : ""}
+      <div style="margin-top:8px"><input id="cn${id}" maxlength="300" placeholder="Note for set-up (optional), e.g. 'red papaya', 'large'" style="font-size:15px;padding:6px;max-width:420px">
+      <label style="display:block;padding:6px 0"><input type="checkbox" id="ch${id}" style="width:auto"> Also sold as halves (set-up adds a Half, like Cabbage Half)</label></div>`;
   } else {
     const iu = r ? String(r.dataset.unit || "").toLowerCase() : "";
     const kg = countKgFill(id, iu === "kg");
@@ -1113,14 +1117,17 @@ function saveCount(id) {
   }
   if (n > MAX_COUNT) { m.innerHTML = `<div class="note err">${num(n)} is more than the app can save — ${MAX_COUNT} is the most per ${esc(per)}. Check the number; if it really is more, tell Josh.</div>`; return; }
   const item = r.value ? Number(r.value) : null, iu = String(r.dataset.unit || "").toLowerCase();
-  let note;
+  let note, setupNote = "", alsoHalf = false;
   if (!item) {
     const us = document.getElementById("us" + id), unit = us ? us.value : "";
     if (!unit) { m.innerHTML = `<div class="note err">Say what you counted: kg, items or bunches.</div>`; return; }
     note = "unit: " + unit;
+    const cn = document.getElementById("cn" + id), ch = document.getElementById("ch" + id);
+    setupNote = cn ? cn.value.trim().slice(0, 300) : "";
+    alsoHalf = !!(ch && ch.checked);
   }
   // One confirmation per distinct answer: a changed product or number needs a fresh confirmation.
-  const answer = JSON.stringify([r.value, n, note || null]), d = countDraftSave(id) || {};
+  const answer = JSON.stringify([r.value, n, note || null, setupNote, alsoHalf]), d = countDraftSave(id) || {};
   const confirm = (why, text) => { if (d.confirmed === answer + why) return false; d.confirmed = answer + why; m.innerHTML = `<div class="note">${text}</div>`; return true; };
   // A per-kg or per-bunch line counted in its own unit is 1 per unit; the invoice amount (0.5 kg, 5 bunches) is not the
   // answer. This check replaces the "last time" check for such lines, so staff confirm once, not twice.
@@ -1135,7 +1142,7 @@ function saveCount(id) {
       && confirm("new", isOneOffLine(info.description)
         ? `This is a one-off line (${esc(info.description)}). Only choose "None of these" if it really is a new product we'll sell again; otherwise pick what it is. Tap Save count again to send it for set-up.`
         : `"None of these" sends this for set-up as a new product. If it's one of the products listed above, pick it instead. Tap Save count again to send it for set-up.`)) return;
-  return pickName(() => once("count" + id, () => sendCount(id, { stock_item_id: item, count: n, by: WHO, ...(note ? { note } : {}) })));
+  return pickName(() => once("count" + id, () => sendCount(id, { stock_item_id: item, count: n, by: WHO, ...(note ? { note } : {}), ...(setupNote ? { setup_note: setupNote } : {}), ...(alsoHalf ? { also_half: true } : {}) })));
 }
 // Send a count. A definite answer is shown as is. An uncertain one (no connection, 5xx) is checked against the delivery
 // as the server now has it: if the job is no longer open the saved result is shown; if it is still open the answers stay
@@ -1545,7 +1552,8 @@ function drawLines() {
    <td><input inputmode="decimal" value="${esc(l.unit_price)}" onchange="LINES[${i}].unit_price=this.value"></td>
    <td><button class="secondary small" onclick="splitLine(${i})">Split</button> <button class="secondary small" onclick="LINES.splice(${i},1);drawLines()">✕</button></td></tr>
    <tr class="sub"><td colspan="5"><div style="display:flex;gap:8px"><input placeholder="Note for set-up (optional), e.g. 'pink flowers', 'size small'" value="${esc(l.note)}" onchange="LINES[${i}].note=this.value" style="font-size:14px;padding:6px;flex:2">
-   <input placeholder="Barcode" inputmode="numeric" value="${esc(l.barcode)}" onchange="LINES[${i}].barcode=this.value" style="font-size:14px;padding:6px;flex:1"><button class="secondary small" onclick="scanFor(${i})">Scan</button></div></td></tr>`).join("");
+   <input placeholder="Barcode" inputmode="numeric" value="${esc(l.barcode)}" onchange="LINES[${i}].barcode=this.value" style="font-size:14px;padding:6px;flex:1"><button class="secondary small" onclick="scanFor(${i})">Scan</button></div>
+   <label style="display:block;font-size:14px;padding:4px 0"><input type="checkbox" style="width:auto" ${l.also_half ? "checked" : ""} onchange="LINES[${i}].also_half=this.checked"> Also sold as halves (set-up adds a Half, like Cabbage Half)</label></td></tr>`).join("");
 }
 function addLine(){ LINES.push({ description:"", qty:"", unit:"", unit_price:"", source:"added", note:"", barcode:"" }); drawLines(); }
 // Splitting an invoice line (e.g. "Assorted 140mm x 20") turns the original and its parts into one group.
