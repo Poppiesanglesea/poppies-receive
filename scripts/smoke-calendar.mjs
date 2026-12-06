@@ -25,7 +25,7 @@ execFileSync('dropdb', ['--if-exists', DB]); execFileSync('createdb', [DB]);
 psqlFile('tests/local/ordering_base.sql', false);
 for (const f of ['migrations/20261130_ordering_v1_01.sql']) psqlFile(f);
 psql(`create schema storage; create table storage.buckets (id text primary key, name text not null, public boolean default false, file_size_limit bigint, allowed_mime_types text[])`);
-for (const f of ['20261207_shift_notes', '20261208_shift_notes_use_soon_item', '20261209_shift_notes_use_soon_optional_text', '20261213_calendar_notes']) psqlFile(`migrations/${f}.sql`);
+for (const f of ['20261207_shift_notes', '20261208_shift_notes_use_soon_item', '20261209_shift_notes_use_soon_optional_text', '20261213_calendar_notes', '20261215_calendar_shift_notes']) psqlFile(`migrations/${f}.sql`);
 
 // literal for a named argument
 const lit = (k, v) => v === null || v === undefined ? 'null' : Array.isArray(v) ? `array[${v.map(Number).join(',')}]::smallint[]`
@@ -65,6 +65,7 @@ await addNote({ p_use_by: '2026-12-10', p_stock_item_id: item('Yoghurt'), p_qty:
 await addNote({ p_use_by: '2026-12-14', p_stock_item_id: item('Pesto'), p_qty: 4 });
 await addNote({ p_use_by: '2026-12-17', p_stock_item_id: item('Brie'), p_qty: 2, p_department: 'Grocer', p_by: 'Talia' });
 await addNote({ p_kind: 'heads_up', p_department: 'Cafe', p_body: 'Coffee machine group 2 dripping, tech booked for Tuesday', p_by: 'Rach' });
+await addNote({ p_kind: 'unfinished', p_department: 'Grocer', p_body: 'Half the spice shelf re-priced, bottom two rows to do', p_by: 'Hen' });
 await addCal({ p_department: 'Cafe', p_supplier: 'PFD', p_body: 'Check the PFD order against the sheet before signing', p_repeat: 'weekly', p_weekdays: [2], p_start: '2026-12-06' });
 await addCal({ p_department: 'Cafe', p_supplier: 'Dench', p_body: 'Wedding order: 40 sourdough rolls, collect at 2pm', p_start: '2026-12-08', p_by: 'Josh', p_owner: true });
 await addCal({ p_department: 'Cafe', p_supplier: 'Noisette', p_body: 'Count the croissants, they were short last Sunday', p_repeat: 'weekly', p_weekdays: [7], p_start: '2026-12-06', p_by: 'Josh', p_owner: true });
@@ -173,6 +174,16 @@ await step('Calendar: month grid with use-by, delivery notes, reminders (no usua
   const cell17 = await p.locator('.cgrid button.cd', { hasText: /^17/ }).innerText();
   expect(cell17.includes('Brie'), cell17);
   await shot(p, 'cal-2-month');
+});
+await step('Calendar: Heads-up and Unfinished job notes show on the day they were added (Sun 6), with the legend', async () => {
+  const cell6 = await p.locator('.cgrid button.cd', { hasText: /^6/ }).first().innerText();
+  expect(cell6.includes('Coffee machine group 2') && cell6.includes('Half the spice shelf'), cell6);
+  const legend = await p.locator('.clegend').innerText();
+  expect(legend.includes('Heads-up') && legend.includes('Unfinished job'), legend);
+  await p.locator('.cgrid button.cd', { hasText: /^6/ }).first().tap();
+  const side = await p.locator('#cal-day').innerText();
+  expect(side.includes('Sunday 6 December') && side.includes('Heads-up') && side.includes('Unfinished job') && side.includes('Added by Hen'), side);
+  await shot(p, 'cal-2b-shift-notes');
 });
 await step('Calendar: tap a day, then week view', async () => {
   await p.locator('.cgrid button.cd', { hasText: /^11/ }).first().tap();

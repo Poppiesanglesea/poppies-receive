@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v36 2026-12-06 today-bundle",
+  "build": "delivery-app v37 2026-12-06 calendar-shift-notes",
   "source_sha": {
-    "index": "431c5429c3a69d7d420e906a1458daab01bc566ec4df72a62125b04cf122851a",
+    "index": "5a7d9cbe31e31acb9f1b7a212d1913f6b82bf76ad0611c4af3e034f627ea9293",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -11,10 +11,10 @@
     "pilots": "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca",
     "notes": "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa",
     "garden": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3",
-    "calendar": "efb0218c35c9c105df4fe9bd6e31ad896e99f2d5063bec8ca16fc3dbf3486c97"
+    "calendar": "efb6f909f2517a2403e8dba9b9052907612dc954122efd988652d222e31e3ede"
   },
   "file_sha256": {
-    "index.ts": "fc0a1d12f6c7905c7d08a4016124e1abeed544aa408fe933e292d5efa7fa255e",
+    "index.ts": "247dbf69d5acfdc7c2d9dd48cac3452021775165f9a48a609372ab6f5d0a26da",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -24,6 +24,6 @@
     "pilots.ts": "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca",
     "notes.ts": "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa",
     "garden.ts": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3",
-    "calendar.ts": "efb0218c35c9c105df4fe9bd6e31ad896e99f2d5063bec8ca16fc3dbf3486c97"
+    "calendar.ts": "efb6f909f2517a2403e8dba9b9052907612dc954122efd988652d222e31e3ede"
   }
 }

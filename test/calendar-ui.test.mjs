@@ -234,3 +234,40 @@ test('one list of 5 types on both Add screens; switching keeps the day, departme
   p.run("pickType('delivery')");
   assert.equal(p.run('CALNF.back'), 'today'); assert.match(p.app(), /CALNF=null;homeScreen\(\)">Cancel/);
 });
+
+test('calendar: Heads-up and Unfinished job notes show on the day added (chips, day panel, legend); Done posts to /notes', async () => {
+  const SH = (o) => ({ kind: 'heads_up', day: '2026-12-08', department: 'Cafe', body: 'Coffee machine dripping', created_by: 'Fern',
+    created_at: '2026-12-07T22:00:00Z', done_by: null, done_at: null, pinned: false, state: 'open', ...o });
+  const shift = [SH({ id: 21 }), SH({ id: 22, kind: 'unfinished', body: 'Half the cool room cleaned', done_by: 'Rach', done_at: '2026-12-08T01:00:00Z', state: 'done_today' }),
+    SH({ id: 23, day: '2026-12-10', body: 'Other day' })];
+  const p = page(async (path, b) => {
+    if (path.startsWith('/calendar?')) return [200, { ...CALR, shift }];
+    if (path === '/notes/21/done') return [200, { ok: true, note: { ...SH({ id: 21 }), done_by: 'Fern', done_at: '2026-12-08T00:00:00Z' } }];
+    if (path === '/notes' && !b) return [200, { owner: false, staff: ['Fern', 'Rach'], today: '2026-12-08', open: [], done_today: [] }];
+    return [200, { owner: false, items: [], cards: [], recent: [], months: [], staff: ['Fern', 'Rach'] }];
+  });
+  await flush();
+  p.run("calendarScreen({ sel: '2026-12-08' })"); await flush();
+  const a = p.app(), chips = p.run("calChips(CALN, '2026-12-08', 0)");
+  assert.match(chips, /<span class="ct hu">Coffee machine dripping<\/span>/);
+  assert.match(chips, /<span class="ct uf off">Half the cool room cleaned<\/span>/);
+  assert.match(a, /<span class="ct hu">Other day<\/span>/);
+  assert.match(a, /<span class="ct hu">Heads-up<\/span><span class="ct uf">Unfinished job<\/span>/);
+  const side = p.el('app').innerHTML.split('id="cal-day"')[1];
+  assert.match(side, /Heads-up/); assert.match(side, /Unfinished job/);
+  assert.match(side, /done by Rach/);
+  assert.match(side, /calAct\(21,'2026-12-08','ubdone','cal'\)/);
+  assert.doesNotMatch(side, /calAct\(22,/);
+  assert.doesNotMatch(side, /Other day/);
+  p.run("calAct(21,'2026-12-08','ubdone','cal')");
+  assert.match(p.app(), /Coffee machine dripping/);
+  p.run('calActSave(0)'); await flush();
+  assert.deepEqual(p.posts().map(c => [c.path, c.body]), [['/notes/21/done', { by: 'Fern' }]]);
+});
+
+test('calendar: an older server with no shift list still draws', async () => {
+  const p = calPage(); await flush();
+  p.run("calendarScreen({ sel: '2026-12-08' })"); await flush();
+  assert.match(p.app(), /Tuesday 8 December/);
+  assert.doesNotMatch(p.app(), /class="ct hu">(?!Heads-up)/);
+});

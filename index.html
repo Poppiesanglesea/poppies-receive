@@ -2173,11 +2173,12 @@ const typePill = (k, urgent) => `<span class="pill${k === "use_soon" && urgent ?
 const TYPE_HELP = { use_soon: "Shows on the calendar on its date, and on Today from 3 days before.",
   delivery: "Shows on Today on its day, and on the calendar. It can repeat every week or every 2 weeks.",
   reminder: "Shows on Today on its day, and on the calendar. It can repeat every week or every 2 weeks.",
-  heads_up: "Shows on Today for the next shift.", unfinished: "Shows on Today for the next shift." };
+  heads_up: "Shows on Today for the next shift, and on the calendar on the day it was added.",
+  unfinished: "Shows on Today for the next shift, and on the calendar on the day it was added." };
 function typeRow(cur) {
   const chip = (on, label, call) => `<button class="secondary small${on ? " on" : ""}" onclick="${call}">${label}</button>`;
   return `<p class="q" style="margin-bottom:6px">Type</p><div class="row days" style="margin-top:0">${NOTE_TYPES.map(([k, l]) => chip(cur === k, l, `pickType('${k}')`)).join("")}</div>
-    <p class="muted" style="margin:8px 0 0">${cur ? TYPE_HELP[cur] : "Pick a type. Use-by dates, deliveries and reminders go on the calendar; heads-ups and unfinished jobs are for the next shift."}</p>`;
+    <p class="muted" style="margin:8px 0 0">${cur ? TYPE_HELP[cur] : "Pick a type. All five show on the calendar; heads-ups and unfinished jobs also show on Today for the next shift."}</p>`;
 }
 // switch type on either Add screen, keeping the department, the typed note and the day
 function pickType(k) {
@@ -2501,15 +2502,18 @@ function calRepeatText(n) {
 // one day's things from a /calendar reply
 function calDay(c, d) {
   // (the server also sends each weekday's usual suppliers; Josh took them off the calendar on 6 Dec as too noisy)
+  // Heads-up and Unfinished job notes show on the day they were added (Josh, 6 Dec); an older server sends none
   const ub = (c.use_by || []).filter(n => n.use_by === d), notes = (c.notes || []).filter(n => n.day === d);
-  return { ub, notes };
+  const shift = (c.shift || []).filter(n => n.day === d && (n.kind === "heads_up" || n.kind === "unfinished"));
+  return { ub, notes, shift };
 }
 const calUbLabel = (n) => `${n.item || n.body || "Use-by date"}${n.qty != null ? " ×" + num(n.qty) : ""}`;
 const calUbOpen = (n) => n.state === "open";
 function calChips(c, d, max) {   // short coloured labels for a day cell / strip card
-  const { ub, notes } = calDay(c, d), today = c.today || melDate(0), out = [];
+  const { ub, notes, shift } = calDay(c, d), today = c.today || melDate(0), out = [];
   for (const n of ub) out.push(`<span class="ct ${calUbOpen(n) ? (n.use_by <= today ? "red" : "ub") : "ub off"}">${esc(calUbLabel(n))}</span>`);
   for (const n of notes) out.push(`<span class="ct ${n.kind === "delivery" ? "dl" : "rm"}${n.state === "done" || n.state === "skipped" ? " off" : ""}">${esc(n.body || "")}</span>`);
+  for (const n of shift) out.push(`<span class="ct ${n.kind === "unfinished" ? "uf" : "hu"}${n.done_at ? " off" : ""}">${esc(n.body || "")}</span>`);
   if (max && out.length > max) return out.slice(0, max - 1).join("") + `<span class="ct more">+${out.length - max + 1} more</span>`;
   return out.join("");
 }
@@ -2629,17 +2633,21 @@ function calendarDraw(r, keepFlash) {
     ${flash ? `<div class="note ok">${esc(flash)}</div>` : ""}
     ${r && !ok ? loadErr(r, "the calendar", "calendarScreen()") : ""}
     <div class="cwrap"><div class="cmain"><div class="cgrid${v.view === "week" ? " week" : ""}">${CAL_DOW.map(d => `<div class="dow">${d}</div>`).join("")}${cells}</div>
-      <div class="clegend muted"><span class="ct ub">Use-by date</span><span class="ct red">Use-by today or past</span><span class="ct dl">Delivery or order</span><span class="ct rm">Reminder</span></div></div>
+      <div class="clegend muted"><span class="ct ub">Use-by date</span><span class="ct red">Use-by today or past</span><span class="ct dl">Delivery or order</span><span class="ct rm">Reminder</span><span class="ct hu">Heads-up</span><span class="ct uf">Unfinished job</span></div></div>
     <div class="cside card" id="cal-day">${ok ? calDayPanel(v.sel) : ""}</div></div>
     <div class="row"><button class="secondary" onclick="homeScreen()">Back to Today</button></div></div>`);
   SCREEN = "calendar";
 }
 function calDayPanel(d) {
-  const today = melDate(0), { ub, notes } = calDay(CALN, d), count = ub.length + notes.length;
+  const today = melDate(0), { ub, notes, shift } = calDay(CALN, d), count = ub.length + notes.length + shift.length;
   const ubRow = (n) => `<div class="citem">${typePill("use_soon", calUbOpen(n) && n.use_by <= today)}${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}
       <div class="nb">${esc(calUbLabel(n))}</div>${n.body && n.item ? `<div class="muted">${esc(n.body)}</div>` : ""}
       <div class="muted">Added by ${esc(n.created_by)}, ${esc(noteWhen(n.created_at))}${n.done_by ? ` — done by ${esc(n.done_by)}` : n.state === "expired" ? " — cleared after its use-by date" : ""}</div>
       ${calUbOpen(n) ? `<div class="row" style="margin-top:8px"><button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','ubdone','cal')">Done</button></div>` : ""}</div>`;
+  const shiftRow = (n) => `<div class="citem">${typePill(n.kind)}${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}
+      <div class="nb">${esc(n.body)}</div>
+      <div class="muted">Added by ${esc(n.created_by)}, ${esc(noteWhen(n.created_at))}${n.done_by ? ` — done by ${esc(n.done_by)}` : n.state === "expired" ? " — no longer on Today" : ""}</div>
+      ${n.state === "open" ? `<div class="row" style="margin-top:8px"><button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','ubdone','cal')">Done</button></div>` : ""}</div>`;
   const noteRow = (n) => {
     const canDone = (n.state === "open" || n.state === "missed") && d <= today && d >= calAdd(today, -7);
     const canSkip = n.state === "open" && n.repeat !== "once" && d >= today;
@@ -2651,19 +2659,19 @@ function calDayPanel(d) {
       <div class="row" style="margin-top:8px">${canDone ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','done','cal')">Done</button>` : ""}${canSkip ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','skip','cal')">Skip this ${n.repeat === "weekly" ? "week" : "time"}</button>` : ""}${canStop ? `<button class="secondary small" style="margin-left:auto" onclick="calAct(${Number(n.id)},'${d}','stop','cal')">${n.repeat === "once" ? "Remove note" : "Stop repeating"}</button>` : ""}</div></div>`;
   };
   return `<h3 style="margin:0">${esc(calLong(d))}</h3><div class="muted">${count ? plural(count, "thing") : "Nothing on this day"}</div>
-    ${ub.map(ubRow).join("")}${notes.map(noteRow).join("")}
+    ${ub.map(ubRow).join("")}${notes.map(noteRow).join("")}${shift.map(shiftRow).join("")}
     ${d >= melDate(0) && d <= calMax() ? `<div class="row" style="margin-top:10px"><button class="secondary small" onclick="calForm('${d}')">+ Add to this day</button></div>` : ""}`;
 }
 
 // ---- Done / Skip / Stop (calendar notes) and Done (a use-by note from the calendar): tap your name
 function calFind(id, d, act) {
-  return act === "ubdone" ? (CALN.use_by || []).find(n => n.id === id) : (CALN.notes || []).find(n => n.id === id && n.day === d);
+  return act === "ubdone" ? [...(CALN.use_by || []), ...(CALN.shift || [])].find(n => n.id === id) : (CALN.notes || []).find(n => n.id === id && n.day === d);
 }
 function calAct(id, d, act, back) {
   const n = calFind(id, d, act); if (!n) return back === "cal" ? calendarScreen() : homeScreen();
   CALA = { id, d, act, back, pending: false };
   const head = act === "done" || act === "ubdone" ? "Tick this off" : act === "skip" ? `Skip ${d === melDate(0) ? "today" : calFmt(d, { weekday: "long", day: "numeric", month: "short" })}` : n.repeat === "once" ? "Remove this note" : "Stop repeating this note";
-  const what = act === "ubdone" ? calUbLabel(n) : n.body;
+  const what = act === "ubdone" && n.kind === "use_soon" ? calUbLabel(n) : n.body;
   const help = act === "skip" ? `<p class="muted" style="margin-top:-6px">Only this day is skipped. It still shows on its other days.</p>`
     : act === "stop" ? `<p class="muted" style="margin-top:-6px">It won't show from today on. Days already ticked off keep their record. Only ${esc(n.created_by)} or Josh can stop it.</p>` : "";
   $(`<h2>${esc(head)}</h2><p class="q">${esc(what || "")}</p>${help}
