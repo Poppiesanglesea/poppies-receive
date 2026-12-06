@@ -52,6 +52,7 @@ function api(method, path, body) {
     state.schedules[i] = { ...state.schedules[i], ...body, missing: ['delivery_days', 'departments', 'schedule_confirmed_on'].filter(k => !body[k]) };
     return [200, { ok: true, schedule: state.schedules[i] }];
   }
+  if (path.startsWith('/calendar?')) return [200, { ok: true, owner: true, staff: ['Fern', 'Rach'], use_by: [], notes: [], deliveries: {}, suppliers: [] }];   // Today's Coming up (v35)
   return [404, { error: 'not found' }];
 }
 

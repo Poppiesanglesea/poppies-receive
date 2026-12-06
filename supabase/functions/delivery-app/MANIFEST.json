@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v34 2026-12-05 claim-photos",
+  "build": "delivery-app v35 2026-12-06 calendar",
   "source_sha": {
-    "index": "a9413b276e6a10f2811ba0887aa95cd0569c8c7a24e69bb03650209bc3260d2c",
+    "index": "bb5596ffec12891840cce91a9e3a8fb08cb03b555a9d392b73e972769f7bf788",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -10,10 +10,11 @@
     "recent": "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a",
     "pilots": "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca",
     "notes": "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa",
-    "garden": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3"
+    "garden": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3",
+    "calendar": "efb0218c35c9c105df4fe9bd6e31ad896e99f2d5063bec8ca16fc3dbf3486c97"
   },
   "file_sha256": {
-    "index.ts": "c29b298b1f65e69510b3404fb3e0fa01e8442c654c7038e00a5a9e5eb36de757",
+    "index.ts": "f605424f9c44d06ba9bf8c5d47f916cd3aad9796e30287128a4e445e20417649",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -22,6 +23,7 @@
     "recent.ts": "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a",
     "pilots.ts": "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca",
     "notes.ts": "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa",
-    "garden.ts": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3"
+    "garden.ts": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3",
+    "calendar.ts": "efb0218c35c9c105df4fe9bd6e31ad896e99f2d5063bec8ca16fc3dbf3486c97"
   }
 }
