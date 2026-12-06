@@ -151,14 +151,14 @@ await step('Today: Skip today on a weekly note (tap name), then Done on the one-
   expect(t.includes('✓ Done: Wedding order') && t.includes('Skipped: Check the PFD order'), t);
   expect(psql(`select string_agg(action || ':' || by, ',' order by action) from calendar_note_days`) === 'done:Fern,skipped:Rach', 'db marks');
 });
-await step('Calendar: month grid with use-by, delivery notes, reminders and usual suppliers; day panel', async () => {
+await step('Calendar: month grid with use-by, delivery notes, reminders (no usual-supplier labels); day panel', async () => {
   await p.getByRole('button', { name: 'Open calendar' }).tap();
   await p.locator('.cgrid button.cd.sel').waitFor();
   expect(await p.locator('.cgrid button.cd').count() === 42, 'month cells');
   const title = await p.locator('#cal h2').first().innerText();
   expect(title === 'December 2026', title);
   const side = await p.locator('#cal-day').innerText();
-  expect(side.includes('Tuesday 8 December') && side.includes('Ricotta') && side.includes('Done by Fern') && side.includes('Skipped by Rach') && side.includes('PFD, Riverina'), side);
+  expect(side.includes('Tuesday 8 December') && side.includes('Ricotta') && side.includes('Done by Fern') && side.includes('Skipped by Rach') && !side.includes('Usually delivers'), side);
   const cell17 = await p.locator('.cgrid button.cd', { hasText: /^17/ }).innerText();
   expect(cell17.includes('Brie'), cell17);
   await shot(p, 'cal-2-month');
@@ -166,7 +166,7 @@ await step('Calendar: month grid with use-by, delivery notes, reminders and usua
 await step('Calendar: tap a day, then week view', async () => {
   await p.locator('.cgrid button.cd', { hasText: /^11/ }).first().tap();
   const side = await p.locator('#cal-day').innerText();
-  expect(side.includes('Friday 11 December') && side.includes('Christmas hampers') && side.includes('Dench'), side);
+  expect(side.includes('Friday 11 December') && side.includes('Christmas hampers') && !side.includes('Usually delivers'), side);
   await p.getByRole('button', { name: 'Week', exact: true }).tap();
   await p.locator('.cgrid.week').waitFor();
   expect(await p.locator('.cgrid button.cd').count() === 7, 'week cells');
