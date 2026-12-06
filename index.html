@@ -278,7 +278,7 @@ async function homeScreen() {
 // unsent-photos note. The "This shift" button was removed 5 Dec 2026: its two unique parts (labels, done today) are drawn here.
 function todayTab() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="calstrip"></div><div class="nhead"><h2>Notes for next shift</h2><button class="primary small" onclick="noteForm()">Add a note</button></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="calstrip"></div><div class="nhead"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
   <div id="dlv"></div><div id="retail"></div><div id="labels"></div><div id="donetoday"></div>`);
   RETAIL = { cards: [], staff: [] };
   retailForm = null;
@@ -2447,10 +2447,10 @@ async function loadCalStrip() {
   if (v !== VIEW) return;
   const box = document.getElementById("calstrip"), tb = document.getElementById("caltoday");
   if (!box || !tb) return;
-  if (!calKeepData(r)) { box.innerHTML = `<div class="nhead"><h2>Coming up</h2><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div>${loadErr(r, "the calendar", "loadCalStrip()")}`; return; }
+  if (!calKeepData(r)) { box.innerHTML = `<div class="nhead"><h2>Coming up</h2></div>${loadErr(r, "the calendar", "loadCalStrip()")}`; return; }
   CALSTRIP = CALN;
   const days = [...Array(7)].map((_, i) => calAdd(from, i));
-  box.innerHTML = `<div class="nhead"><h2>Coming up</h2><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div>
+  box.innerHTML = `<div class="nhead"><h2>Coming up</h2></div>
     <div class="cstrip">${days.map((d, i) => `<button class="${i === 0 ? "today" : ""}" onclick="calendarScreen({ sel: '${d}' })"><div class="h">${i === 0 ? "Today · " : ""}${esc(calFmt(d, { weekday: "short", day: "numeric" }))}</div>${calChips(CALN, d, 4)}</button>`).join("")}</div>`;
   tb.innerHTML = calTodayCards(CALN, from);
 }
