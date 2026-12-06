@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v34 2026-12-05 claim-photos",
+  "build": "delivery-app v35 2026-12-06 setup-note-halves",
   "source_sha": {
-    "index": "a9413b276e6a10f2811ba0887aa95cd0569c8c7a24e69bb03650209bc3260d2c",
+    "index": "862d03df74a3f824116d287a9e86f1088b99a440aba37da7b039b2560c62debc",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -13,7 +13,7 @@
     "garden": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3"
   },
   "file_sha256": {
-    "index.ts": "c29b298b1f65e69510b3404fb3e0fa01e8442c654c7038e00a5a9e5eb36de757",
+    "index.ts": "1c539521884968c19ef867f6b2c5eeba26cfbd71d6fb8779ef37b8a7bfcbfd96",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
