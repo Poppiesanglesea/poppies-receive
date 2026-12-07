@@ -256,7 +256,7 @@ test('owner: Josh can save as Josh; Josh tab has the notes history; staff never 
   assert.match(o.el('own-more').innerHTML, /onclick="notesHistory\(\)">Shift notes history/);
   await o.run('notesHistory()'); await flush();
   const h = o.app();
-  assert.match(h, /Notes ticked off or cleared in the last 30 days\. Only you see this\. Nothing is deleted\./);
+  assert.match(h, /Notes ticked off, cleared or removed in the last 30 days\. Only you see this\. Nothing is deleted\./);
   assert.match(h, /Bins out[\s\S]*done by Rach, Sat 3:10pm/);
   assert.match(h, /Open ricotta[\s\S]*Cleared after its use-by date \(Fri 4 Dec\)/);
   assert.match(h, /Till 2 sticky[\s\S]*Cleared after 2 days/);

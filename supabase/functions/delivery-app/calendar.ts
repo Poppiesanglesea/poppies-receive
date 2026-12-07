@@ -6,6 +6,7 @@
 //   POST /calendar/:id/done         {by, day}   tick one day off (today or up to 7 days back)
 //   POST /calendar/:id/skip         {by, day}   skip one day of a repeating note (today or later)
 //   POST /calendar/:id/stop         {by}        stop the note from today (the person who added it, or Josh)
+//   POST /calendar/:id/remove       {by}        remove a note added by mistake, from every day (the adder or Josh; v38)
 // Pure routing/validation with an injected rpc (test/calendar-edge.test.mjs). The database functions
 // (db/migrations/20261213_calendar_notes.sql) are the authority on every rule and return {http, body}; the checks here
 // only stop malformed requests. A failed or lost write is "uncertain" (503) and safe to repeat. Use-by notes come back
@@ -15,7 +16,7 @@ export type RpcErr = { code?: string; message?: string } | null;
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: any; error: RpcErr }>;
 type Out = { status: number; body: unknown };
 
-export const CAL_ROUTE = /^\/calendar(?:\/(\d{1,12})\/(done|skip|stop))?$/;
+export const CAL_ROUTE = /^\/calendar(?:\/(\d{1,12})\/(done|skip|stop|remove))?$/;
 export const CAL_KINDS = ["delivery", "reminder"];
 export const CAL_REPEATS = ["once", "weekly", "fortnightly"];
 export const CAL_DEPTS = ["Cafe", "Grocer", "Gift Store", "Garden"];
@@ -76,8 +77,8 @@ function shapeReply(data: any): Out {
   const http = [200, 400, 403, 404, 409].includes(status) ? status : 500;
   const b = isObj(data?.body) ? data.body : { error: "unexpected reply" };
   const body: Record<string, unknown> = { ok: b.ok === true };
-  for (const k of ["code", "error", "stopped_by"]) if (typeof b[k] === "string") body[k] = (b[k] as string).slice(0, 300);
-  for (const k of ["replayed", "already_marked", "already_stopped"]) if (b[k] === true) body[k] = true;
+  for (const k of ["code", "error", "stopped_by", "removed_by"]) if (typeof b[k] === "string") body[k] = (b[k] as string).slice(0, 300);
+  for (const k of ["replayed", "already_marked", "already_stopped", "already_removed"]) if (b[k] === true) body[k] = true;
   if (isObj(b.note)) body.note = shapeCalNote(b.note);
   return { status: http, body };
 }
@@ -105,10 +106,10 @@ export async function calendarRoute(rpc: Rpc, method: string, path: string, quer
   if (!by && owner) by = "Josh";
   if (!(by === "Josh" && owner) && !(await staff()).includes(by)) return invalid("Pick your name first.");
 
-  if (m[1]) {   // POST /calendar/:id/done | skip | stop
+  if (m[1]) {   // POST /calendar/:id/done | skip | stop | remove
     const id = Number(m[1]);
-    if (m[2] === "stop") {
-      const { data, error } = await call(rpc, "calendar_note_stop", { p_id: id, p_by: by, p_owner: owner === true });
+    if (m[2] === "stop" || m[2] === "remove") {
+      const { data, error } = await call(rpc, m[2] === "stop" ? "calendar_note_stop" : "calendar_note_remove", { p_id: id, p_by: by, p_owner: owner === true });
       if (error) return { status: 503, body: CAL_UNCERTAIN };
       return shapeReply(data);
     }

@@ -1,5 +1,5 @@
 // Notes for next shift (v29, 5 Dec 2026). Shared by every iPad; one table (shift_notes), read and written only here.
-// Staff (device key):  GET /notes, POST /notes, POST /notes/:id/done, POST /notes/:id/pin
+// Staff (device key):  GET /notes, POST /notes, POST /notes/:id/done, POST /notes/:id/pin, POST /notes/:id/remove (v38)
 // Owner (owner key):   GET /notes/history (done and expired notes, last 30 days)
 // Pure routing/validation with injected rpc/storage (test/notes-edge.test.mjs). The database functions
 // (db/migrations/20261207_shift_notes.sql) are the authority on every rule and return {http, body}; the checks here
@@ -24,7 +24,7 @@ export type NoteStore = {
 type Out = { status: number; body: unknown };
 
 export const NOTES_BUCKET = "shift-note-photos";
-export const NOTE_ROUTE = /^\/notes(?:\/(history)|\/(\d{1,12})\/(done|pin))?$/;
+export const NOTE_ROUTE = /^\/notes(?:\/(history)|\/(\d{1,12})\/(done|pin|remove))?$/;
 export const NOTE_KINDS = ["use_soon", "unfinished", "heads_up"];
 export const NOTE_DEPTS = ["Cafe", "Grocer", "Gift Store", "Garden"];
 export const NOTE_MAX = 280;
@@ -69,7 +69,8 @@ export function shapeNote(n: any, links: Record<string, string>) {
     has_photo: !!path, photo_url: path && links[path] ? links[path] : null,
     created_by: str(n?.created_by, 40), created_at: str(n?.created_at, 40), pinned: n?.pinned === true,
     done_by: str(n?.done_by, 40), done_at: str(n?.done_at, 40), urgent: n?.urgent === true,
-    hide_from: str(n?.hide_from, 10), state: ["open", "done_today", "done", "expired"].includes(n?.state) ? n.state : "open",
+    hide_from: str(n?.hide_from, 10), state: ["open", "done_today", "done", "expired", "removed"].includes(n?.state) ? n.state : "open",
+    removed_by: str(n?.removed_by, 40), removed_at: str(n?.removed_at, 40),
   };
 }
 async function linksFor(store: NoteStore, notes: unknown[]): Promise<Record<string, string>> {
@@ -79,11 +80,11 @@ async function linksFor(store: NoteStore, notes: unknown[]): Promise<Record<stri
 }
 async function shapeReply(store: NoteStore, data: any): Promise<Out> {
   const status = Number(data?.http);
-  const http = [200, 400, 404, 409].includes(status) ? status : 500;
+  const http = [200, 400, 403, 404, 409].includes(status) ? status : 500;
   const b = isObj(data?.body) ? data.body : { error: "unexpected reply" };
   const body: Record<string, unknown> = { ok: b.ok === true };
-  for (const k of ["code", "error"]) if (typeof b[k] === "string") body[k] = (b[k] as string).slice(0, 300);
-  for (const k of ["replayed", "unchanged", "already_done"]) if (b[k] === true) body[k] = true;
+  for (const k of ["code", "error", "removed_by"]) if (typeof b[k] === "string") body[k] = (b[k] as string).slice(0, 300);
+  for (const k of ["replayed", "unchanged", "already_done", "already_removed"]) if (b[k] === true) body[k] = true;
   if (isObj(b.note)) body.note = shapeNote(b.note, await linksFor(store, [b.note]));
   return { status: http, body };
 }
@@ -114,8 +115,13 @@ export async function noteRoute(rpc: Rpc, store: NoteStore, method: string, path
   if (!by && owner) by = "Josh";
   if (!(by === "Josh" && owner) && !(await staff()).includes(by)) return invalid("Pick your name first.");
 
-  if (m[2]) {   // POST /notes/:id/done | /notes/:id/pin
+  if (m[2]) {   // POST /notes/:id/done | /notes/:id/pin | /notes/:id/remove
     const id = Number(m[2]);
+    if (m[3] === "remove") {   // v38: the person who added it, or Josh (the database checks)
+      const { data, error } = await call(rpc, "shift_note_remove", { p_id: id, p_by: by, p_owner: owner === true });
+      if (error) return { status: 503, body: NOTE_UNCERTAIN };
+      return shapeReply(store, data);
+    }
     if (m[3] === "done") {
       const { data, error } = await call(rpc, "shift_note_done", { p_id: id, p_by: by, p_owner: owner === true });
       if (error) return { status: 503, body: NOTE_UNCERTAIN };

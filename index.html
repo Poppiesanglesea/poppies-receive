@@ -2226,7 +2226,7 @@ function noteCard(n, done) {
   const extra = n.kind === "use_soon" ? [n.item && !itemIsTitle ? esc(n.item) : "", n.qty != null ? "qty " + num(n.qty) : "",
     n.use_by ? `<b${urgent ? ' class="red"' : ""}>use by ${esc(noteDay(n.use_by))}</b>` : ""].filter(Boolean).join(" · ") : "";
   const btns = done ? "" : `<div class="row" style="margin-top:10px"><button class="secondary small" onclick="noteAct(${Number(n.id)},'done')">Done</button>${n.kind === "heads_up"
-    ? `<button class="secondary small" onclick="noteAct(${Number(n.id)},'${n.pinned ? "unpin" : "pin"}')">${n.pinned ? "Unpin" : "Pin"}</button>` : ""}</div>`;
+    ? `<button class="secondary small" onclick="noteAct(${Number(n.id)},'${n.pinned ? "unpin" : "pin"}')">${n.pinned ? "Unpin" : "Pin"}</button>` : ""}${rmBtn("note", n.id, "today")}</div>`;
   return `<div class="card nnote${urgent ? " urgent" : ""}${done ? " done" : ""}" id="note${Number(n.id)}">${n.photo_url ? `<img class="nthumb" src="${esc(n.photo_url)}" alt="Photo" onclick="notePhoto(${Number(n.id)})">` : ""}
     <div>${kindPill}${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}${n.pinned ? `<span class="pill">Pinned</span>` : ""}</div>
     <div class="nbody">${esc(noteTitle(n))}</div>${extra ? `<div class="muted">${extra}</div>` : ""}
@@ -2468,8 +2468,9 @@ async function notesHistory() {
   if (!r.ok || !Array.isArray(r.body.notes)) return $(`<h2>Shift notes history</h2>${loadErr(r, "the notes history", "notesHistory()")}${backHome}`);
   NOTEH = r.body;
   const why = (n) => n.kind === "use_soon" ? `Cleared after its use-by date (${esc(noteDay(n.use_by))})` : "Cleared after 2 days";
-  $(`<h2>Shift notes history</h2><p class="q">Notes ticked off or cleared in the last 30 days. Only you see this. Nothing is deleted.</p>
-    ${NOTEH.notes.length ? NOTEH.notes.map(n => n.done_by ? noteCard(n, true) : noteCard(n, true).replace(/<\/div>$/, `<div class="muted"><b>${why(n)}</b></div></div>`)).join("") : `<p class="muted">Nothing yet.</p>`}
+  const tag = (n) => n.state === "removed" ? `Removed by ${esc(n.removed_by || "")}, ${esc(noteWhen(n.removed_at))}` : n.done_by ? "" : why(n);
+  $(`<h2>Shift notes history</h2><p class="q">Notes ticked off, cleared or removed in the last 30 days. Only you see this. Nothing is deleted.</p>
+    ${NOTEH.notes.length ? NOTEH.notes.map(n => tag(n) ? noteCard(n, true).replace(/<\/div>$/, `<div class="muted"><b>${tag(n)}</b></div></div>`) : noteCard(n, true)).join("") : `<p class="muted">Nothing yet.</p>`}
     <div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
   SCREEN = "notes-history";
 }
@@ -2567,7 +2568,7 @@ function calTodayCards(c, d) {
   const open = notes.filter(n => n.state === "open"), marked = notes.filter(n => n.state === "done" || n.state === "skipped");
   return open.map(n => `<div class="card nnote" id="cal${Number(n.id)}"><div>${typePill(n.kind)}${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}${n.supplier ? `<span class="pill">${esc(n.supplier)}</span>` : ""}</div>
       <div class="nbody">${esc(n.body)}</div><div class="muted">${esc(calRepeatText(n))} · added by ${esc(n.created_by)}</div>
-      <div class="row" style="margin-top:10px"><button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','done','today')">Done</button>${n.repeat !== "once" ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','skip','today')">Skip today</button>` : ""}</div></div>`).join("")
+      <div class="row" style="margin-top:10px"><button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','done','today')">Done</button>${n.repeat !== "once" ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','skip','today')">Skip today</button>` : ""}${rmBtn("cal", n.id, "today")}</div></div>`).join("")
     + marked.map(n => `<p class="muted" style="margin:0 0 8px">${n.state === "done" ? "✓ Done" : "Skipped"}: ${esc(n.body)} — ${esc(n.marked_by || "")}</p>`).join("");
 }
 
@@ -2643,20 +2644,20 @@ function calDayPanel(d) {
   const ubRow = (n) => `<div class="citem">${typePill("use_soon", calUbOpen(n) && n.use_by <= today)}${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}
       <div class="nb">${esc(calUbLabel(n))}</div>${n.body && n.item ? `<div class="muted">${esc(n.body)}</div>` : ""}
       <div class="muted">Added by ${esc(n.created_by)}, ${esc(noteWhen(n.created_at))}${n.done_by ? ` — done by ${esc(n.done_by)}` : n.state === "expired" ? " — cleared after its use-by date" : ""}</div>
-      ${calUbOpen(n) ? `<div class="row" style="margin-top:8px"><button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','ubdone','cal')">Done</button></div>` : ""}</div>`;
+      <div class="row" style="margin-top:8px">${calUbOpen(n) ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','ubdone','cal')">Done</button>` : ""}${rmBtn("note", n.id, "cal")}</div></div>`;
   const shiftRow = (n) => `<div class="citem">${typePill(n.kind)}${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}
       <div class="nb">${esc(n.body)}</div>
       <div class="muted">Added by ${esc(n.created_by)}, ${esc(noteWhen(n.created_at))}${n.done_by ? ` — done by ${esc(n.done_by)}` : n.state === "expired" ? " — no longer on Today" : ""}</div>
-      ${n.state === "open" ? `<div class="row" style="margin-top:8px"><button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','ubdone','cal')">Done</button></div>` : ""}</div>`;
+      <div class="row" style="margin-top:8px">${n.state === "open" ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','ubdone','cal')">Done</button>` : ""}${rmBtn("note", n.id, "cal")}</div></div>`;
   const noteRow = (n) => {
     const canDone = (n.state === "open" || n.state === "missed") && d <= today && d >= calAdd(today, -7);
     const canSkip = n.state === "open" && n.repeat !== "once" && d >= today;
-    // a one-day note can be removed until it's ticked off; a repeating one can be stopped from any day
-    const canStop = !n.stopped && (n.repeat !== "once" || (n.state === "open" && d >= today));
+    // any note can be removed (added by mistake: gone from every day); a repeating one can also be stopped from today on
+    const canStop = !n.stopped && n.repeat !== "once";
     const st = n.state === "done" ? `Done by ${esc(n.marked_by || "")}` : n.state === "skipped" ? `Skipped by ${esc(n.marked_by || "")}` : n.state === "missed" ? "Not ticked off" : "";
     return `<div class="citem">${typePill(n.kind)}${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}${n.supplier ? `<span class="pill">${esc(n.supplier)}</span>` : ""}
       <div class="nb">${esc(n.body)}</div><div class="muted">${esc(calRepeatText(n))} · added by ${esc(n.created_by)}${n.stopped ? " · stopped" : ""}</div>${st ? `<div class="muted"><b>${st}</b></div>` : ""}
-      <div class="row" style="margin-top:8px">${canDone ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','done','cal')">Done</button>` : ""}${canSkip ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','skip','cal')">Skip this ${n.repeat === "weekly" ? "week" : "time"}</button>` : ""}${canStop ? `<button class="secondary small" style="margin-left:auto" onclick="calAct(${Number(n.id)},'${d}','stop','cal')">${n.repeat === "once" ? "Remove note" : "Stop repeating"}</button>` : ""}</div></div>`;
+      <div class="row" style="margin-top:8px">${canDone ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','done','cal')">Done</button>` : ""}${canSkip ? `<button class="secondary small" onclick="calAct(${Number(n.id)},'${d}','skip','cal')">Skip this ${n.repeat === "weekly" ? "week" : "time"}</button>` : ""}${canStop ? `<button class="secondary small" style="margin-left:auto" onclick="calAct(${Number(n.id)},'${d}','stop','cal')">Stop repeating</button>` : ""}${rmBtn("cal", n.id, "cal", canStop)}</div></div>`;
   };
   return `<h3 style="margin:0">${esc(calLong(d))}</h3><div class="muted">${count ? plural(count, "thing") : "Nothing on this day"}</div>
     ${ub.map(ubRow).join("")}${notes.map(noteRow).join("")}${shift.map(shiftRow).join("")}
@@ -2699,6 +2700,52 @@ async function calActSave(k) {
     const uncertain = r.status === 0 || r.status >= 500;
     const m = document.getElementById("cact-msg");
     if (m) m.innerHTML = `<span class="note err" style="display:block">${uncertain ? `${r.status === 0 ? "No connection — this wasn't confirmed." : "The app couldn't confirm it."} Tap <b>${esc(by)}</b> again.` : esc(r.body.error || "Couldn't save. Try again.")}</span>`;
+  } finally { a.pending = false; }
+}
+
+// ---- Remove (v38, 7 Dec 2026): a note or calendar item added by mistake. Comes off Today and the calendar on every
+// day, for everyone. Nothing is deleted (Josh's notes history shows it). The person who added it, or Josh, can remove it
+// (the database checks), so only their name is offered. src "note": Use-by date, Heads-up, Unfinished job (shift
+// notes); "cal": Delivery or order, Reminder (calendar notes). back "cal" returns to the calendar, else Today.
+var RMA = null;
+function rmBtn(src, id, back, afterStop) {
+  return `<button class="secondary small rmbtn"${afterStop ? "" : ` style="margin-left:auto"`} onclick="rmAsk('${src}',${Number(id)},'${back}')">Remove</button>`;
+}
+function rmFind(src, id) {
+  if (src === "cal") return (CALN.notes || []).find(n => n.id === id);
+  return [...((NOTES && NOTES.open) || []), ...(CALN.use_by || []), ...(CALN.shift || [])].find(n => n.id === id);
+}
+function rmAsk(src, id, back) {
+  const n = rmFind(src, id); if (!n) return back === "cal" ? calendarScreen() : homeScreen();
+  const who = noteNames().filter(x => x === n.created_by || (OWNER && x === "Josh"));
+  RMA = { src, id, back, who, pending: false };
+  const what = n.kind === "use_soon" ? `${calUbLabel(n)}${n.use_by ? ` — use by ${noteDay(n.use_by)}` : ""}` : (n.body || "");
+  const only = !n.created_by ? "the person who added it or Josh" : n.created_by === "Josh" ? "Josh" : `${n.created_by} or Josh`;
+  const rep = src === "cal" && n.repeat !== "once" ? ` It's taken off every ${n.repeat === "weekly" ? "week" : "2 weeks"}, past days too. To keep the past days and just end it, go Back and tap <b>Stop repeating</b>.` : "";
+  $(`<h2>Remove this?</h2><div class="card nnote"><div>${typePill(n.kind)}</div><div class="nbody">${esc(what)}</div><div class="muted">Added by ${esc(n.created_by || "")}${src === "cal" ? ` · ${esc(calRepeatText(n))}` : ""}</div></div>
+    <p class="muted">For something added by mistake. It comes off Today and the calendar for everyone.${rep} If the job is finished, tap <b>Done</b> instead.</p>
+    ${who.length ? `<h3>Tap your name to remove it</h3><div class="grid">${who.map((x, k) => `<button class="big" onclick="rmSave(${k})">${esc(x)}</button>`).join("")}</div>
+      <p class="muted">Only ${esc(only)} can remove it.</p>`
+      : `<div class="note">Only ${esc(only)} can remove this.${n.created_by === "Josh" ? " Ask Josh." : " Ask one of them."}</div>`}
+    <p id="rm-msg" role="status"></p><div class="row"><button class="secondary" onclick="${back === "cal" ? "calendarScreen()" : "homeScreen()"}">Back</button></div>`);
+  SCREEN = "remove";
+}
+async function rmSave(k) {
+  const a = RMA; if (!a || a.pending) return;
+  const by = a.who[k], msg = document.getElementById("rm-msg");
+  a.pending = true; if (msg) msg.textContent = "Removing…";
+  try {
+    const r = await api(`/${a.src === "cal" ? "calendar" : "notes"}/${a.id}/remove`, { method: "POST", body: JSON.stringify({ by }), inline: true });
+    if (RMA !== a) return;
+    if (r.ok && r.body.ok) {
+      const flash = r.body.already_removed ? `Already removed by ${r.body.removed_by || "someone"}.` : "Removed.";
+      RMA = null;
+      if (a.back === "cal") return calendarScreen({ flash });
+      NOTE_FLASH = flash; TAB = "today"; return homeScreen();
+    }
+    const uncertain = r.status === 0 || r.status >= 500;
+    const m = document.getElementById("rm-msg");
+    if (m) m.innerHTML = `<span class="note err" style="display:block">${uncertain ? `${r.status === 0 ? "No connection — this wasn't confirmed." : "The app couldn't confirm it."} Tap <b>${esc(by)}</b> again.` : esc(r.body.error || "Couldn't remove it. Try again.")}</span>`;
   } finally { a.pending = false; }
 }
 

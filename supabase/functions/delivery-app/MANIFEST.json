@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v37 2026-12-06 calendar-shift-notes",
+  "build": "delivery-app v38 2026-12-07 remove-notes",
   "source_sha": {
-    "index": "5a7d9cbe31e31acb9f1b7a212d1913f6b82bf76ad0611c4af3e034f627ea9293",
+    "index": "4ea66473c769732690840746422fb00ce11d81b80ee42e713aef3e45d7ffad60",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -9,12 +9,12 @@
     "ordering": "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445",
     "recent": "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a",
     "pilots": "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca",
-    "notes": "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa",
+    "notes": "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce",
     "garden": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3",
-    "calendar": "efb6f909f2517a2403e8dba9b9052907612dc954122efd988652d222e31e3ede"
+    "calendar": "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9"
   },
   "file_sha256": {
-    "index.ts": "247dbf69d5acfdc7c2d9dd48cac3452021775165f9a48a609372ab6f5d0a26da",
+    "index.ts": "1d3c2da589a79f9a1e2c9d2d374162a8eac4732982fb4a3daa95220278ee9bd6",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -22,8 +22,8 @@
     "ordering.ts": "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445",
     "recent.ts": "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a",
     "pilots.ts": "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca",
-    "notes.ts": "84ff9c6542acf9fb600d2f649b95c60b4986bfe144221d2d6f582e41f00036aa",
+    "notes.ts": "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce",
     "garden.ts": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3",
-    "calendar.ts": "efb6f909f2517a2403e8dba9b9052907612dc954122efd988652d222e31e3ede"
+    "calendar.ts": "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9"
   }
 }
