@@ -1781,9 +1781,13 @@ async function lowScreen(msg = "") {
     <div class="row" style="margin-top:0"><input id="lowq" type="search" placeholder="Product name or barcode" autocomplete="off" style="flex:1;min-width:220px"
       oninput="clearTimeout(lowT);lowT=setTimeout(lowSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('lowq');if(i){i.value=v;lowSearch();}})">Scan barcode</button></div>
     <div id="lowres" style="margin-top:12px"></div>
-    <h3 style="margin-top:24px">On the list</h3><div id="lowlist"><span class="muted">Loading…</span></div>`);
+    <h3 style="margin-top:24px">On the list</h3><div id="lowlist"><span class="muted">Loading…</span></div>
+    <h2 style="margin-top:32px">Customer enquiries</h2><p class="q">A customer wants us to order something, or find something we don't stock.</p>
+    <div class="row" style="margin-top:0"><button class="primary" onclick="enqForm()">Add customer enquiry</button></div>
+    <div id="enqlist" style="margin-top:12px"><span class="muted">Loading…</span></div>`);
   SCREEN = "low";
   RETRY = () => lowScreen();
+  enqLoad();
   const v = VIEW, r = await api("/order-requests");
   if (v !== VIEW) return;
   if (!r.ok || !Array.isArray(r.body.requests)) { document.getElementById("lowlist").innerHTML = loadErr(r, "the running-low list", "lowScreen()"); return; }
@@ -1799,6 +1803,177 @@ function drawLowList() {
   box.innerHTML = names.length ? names.map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
     `<div><span>${esc(q.name)}${q.status === "on_order" ? ' <span class="pill">on order</span>' : ""}</span><span class="muted" style="text-align:right">${reqWho(q)}${LOW.owner === true ? ` <span id="lw${Number(q.id)}"><button class="secondary small" onclick="lowStatus(${Number(q.id)},'received')">Got it</button> <button class="secondary small" onclick="lowStatus(${Number(q.id)},'cancelled')">Cancel</button></span>` : ""}</span></div>`).join("")}</div></div>`).join("")
     : `<p class="muted">Nothing on the list.</p>`;
+}
+// ---------- Customer enquiries (v39, 7 Dec 2026), under Running low on the Stock tab. A customer wants an item we
+// stock (search or scan, optional quantity; it also goes on Running low with "Customer order", never their details) or
+// something new to try and find (words). Customer name, phone and notes are optional. Steps: Open -> On order ->
+// Arrived (call the customer) -> Done, or Can't get it; any staff member can move one. Remove (added by mistake): the
+// person who added it, or Josh. Phone numbers are cleared by the database 30 days after an enquiry is finished.
+var ENQ = { open: [], finished: [], staff: [], owner: false }, ENQF = null, ENQA = null, enqT, ENQ_SEQ = 0;
+const ENQ_STEP = { open: "Open", on_order: "On order", arrived: "Arrived — call the customer", done: "Done", cant_get: "Can't get it" };
+const ENQ_PRIVACY = "Customer details are only shown in this app, never on Running low. The phone number is cleared 30 days after the enquiry is finished.";
+const enqNames = () => { const s = ENQ.staff || []; return OWNER ? ["Josh", ...s.filter(n => n !== "Josh")] : s; };
+const enqFind = (id) => [...(ENQ.open || []), ...(ENQ.finished || [])].find(e => e.id === id);
+async function enqLoad() {
+  const box = document.getElementById("enqlist"); if (!box) return;
+  const v = VIEW, r = await api("/enquiries");
+  if (v !== VIEW || !document.getElementById("enqlist")) return;
+  if (!r.ok || !Array.isArray(r.body.open)) { document.getElementById("enqlist").innerHTML = loadErr(r, "the customer enquiries", "enqLoad()"); return; }
+  ENQ = r.body;
+  drawEnqList();
+}
+function enqStepPill(e) {
+  const cls = e.status === "arrived" ? "warn" : e.status === "cant_get" ? "bad" : e.status === "done" ? "uf" : "";
+  return `<span class="pill ${cls}">${esc(ENQ_STEP[e.status] || e.status)}</span>`;
+}
+function enqCard(e, finished, bare) {
+  const tel = e.customer_phone ? `<a href="tel:${esc(String(e.customer_phone).replace(/[^0-9+]/g, ""))}">${esc(e.customer_phone)}</a>` : "";
+  const cust = [e.customer_name ? esc(e.customer_name) : "", tel].filter(Boolean).join(" · ");
+  const rl = e.kind !== "stocked" ? "" : e.running_low === "received" ? `<div class="note ok" style="margin:6px 0 0">A delivery of this came in. Check it's here, then tap <b>Arrived</b>.</div>`
+    : e.running_low === "open" || e.running_low === "on_order" ? `<div class="muted">On Running low${e.running_low === "on_order" ? " (on order)" : ""}</div>` : "";
+  const next = { open: [["on_order", "On order"], ["cant_get", "Can't get it"]], on_order: [["arrived", "Arrived"], ["cant_get", "Can't get it"]],
+    arrived: [["done", "Done — customer has it"]], done: [["open", "Reopen"]], cant_get: [["open", "Reopen"]] }[e.status] || [];
+  return `<div class="card nnote" style="padding:10px 14px"><div>${enqStepPill(e)}<span class="pill uf">${e.kind === "stocked" ? "We stock it" : "Find something new"}</span></div>
+    <div class="nbody"><b>${esc(e.item || "")}</b>${e.qty ? ` × ${esc(e.qty)}` : ""}</div>
+    ${cust ? `<div>${cust}</div>` : `<div class="muted">No customer details</div>`}
+    ${e.note ? `<div>${esc(e.note)}</div>` : ""}${rl}
+    <div class="muted">Taken by ${esc(e.created_by || "")}, ${esc(noteWhen(e.created_at))}${e.status_by && e.status !== "open" ? ` · ${esc(ENQ_STEP[e.status])} by ${esc(e.status_by)}, ${esc(noteWhen(e.status_at))}` : ""}</div>
+    ${bare ? "" : `<div class="row" style="margin-top:8px">${next.map(([s, label]) => `<button class="${s === "arrived" || s === "done" ? "primary" : "secondary"} small" onclick="enqAsk(${Number(e.id)},'${s}')">${esc(label)}</button>`).join("")}
+      ${finished ? "" : `<button class="secondary small" style="margin-left:auto" onclick="enqAsk(${Number(e.id)},'remove')">Remove</button>`}</div>`}</div>`;
+}
+function drawEnqList() {
+  const box = document.getElementById("enqlist"); if (!box) return;
+  const open = ENQ.open || [], fin = ENQ.finished || [];
+  box.innerHTML = (open.length ? open.map(e => enqCard(e, false)).join("") : `<p class="muted">No customer enquiries open.</p>`)
+    + (fin.length ? `<details style="margin-top:10px"><summary>Finished in the last 2 weeks (${fin.length})</summary>${fin.map(e => enqCard(e, true)).join("")}</details>` : "");
+}
+// ---- add form
+function enqForm() {
+  ENQF = { op: newOp(), kind: null, item: null, q: "", results: null, searchErr: false, qty: "", text: "", name: "", phone: "", note: "", pending: false, sig: null };
+  drawEnqForm();
+}
+function enqKeep() {
+  const f = ENQF; if (!f) return;
+  const g = (id) => document.getElementById(id);
+  for (const [k, id] of [["q", "ef-q"], ["qty", "ef-qty"], ["text", "ef-text"], ["name", "ef-name"], ["phone", "ef-phone"], ["note", "ef-note"]]) if (g(id)) f[k] = g(id).value;
+}
+function drawEnqForm(msg = "") {
+  const f = ENQF; if (!f) return lowScreen();
+  const kb = (k, label, sub) => `<button class="big${f.kind === k ? " on" : ""}" style="text-align:left;min-height:0;padding:12px 14px${f.kind === k ? ";outline:3px solid var(--brand)" : ""}" onclick="enqKind('${k}')"><b>${label}</b><br><span class="muted">${sub}</span></button>`;
+  const item = f.item ? `<div class="card" style="padding:10px 14px"><b>${esc(f.item.name)}</b> <button class="secondary small" onclick="enqItem(null)">Change</button></div>`
+    : `<div class="row" style="margin-top:0"><input id="ef-q" type="search" placeholder="Product name or barcode" autocomplete="off" style="flex:1;min-width:220px" value="${esc(f.q)}"
+        oninput="clearTimeout(enqT);enqT=setTimeout(enqSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('ef-q');if(i){i.value=v;enqSearch();}})">Scan barcode</button></div><div id="ef-res" style="margin-top:8px"></div>
+      <p class="muted" style="margin:6px 0 0">Not in the list? Go back up and pick <b>Find something new</b>.</p>`;
+  const names = enqNames();
+  $(`<h2>Customer enquiry</h2><p class="q">What's the customer after?</p>
+    <div class="grid">${kb("stocked", "Order an item we stock", "It also goes on Running low for Josh")}${kb("source", "Find something new", "Something we don't stock yet")}</div>
+    ${f.kind === "stocked" ? `<h3 style="margin-top:16px">Item</h3>${item}<label style="display:block;margin-top:12px;max-width:240px">Quantity (optional)<input id="ef-qty" maxlength="20" value="${esc(f.qty)}" placeholder="e.g. 2 or 1 box"></label>` : ""}
+    ${f.kind === "source" ? `<label style="display:block;margin-top:16px">What are they after?<textarea id="ef-text" maxlength="120" rows="2" placeholder="e.g. Blue glazed pot about 40cm">${esc(f.text)}</textarea></label>` : ""}
+    ${f.kind ? `<h3 style="margin-top:16px">Customer (all optional)</h3>
+      <label style="display:block">Name<input id="ef-name" maxlength="60" autocomplete="off" value="${esc(f.name)}"></label>
+      <label style="display:block;margin-top:8px">Phone<input id="ef-phone" type="tel" inputmode="tel" maxlength="24" autocomplete="off" value="${esc(f.phone)}"></label>
+      <label style="display:block;margin-top:8px">Notes<textarea id="ef-note" maxlength="300" rows="2" placeholder="e.g. Happy to pay a deposit">${esc(f.note)}</textarea></label>
+      <p class="muted">${ENQ_PRIVACY}</p>
+      <h3 style="margin-top:18px">Tap your name to save</h3>${names.length ? `<div class="grid">${names.map((n, k) => `<button class="big" onclick="enqSave(${k})">${esc(n)}</button>`).join("")}</div>` : `<div class="note err">Couldn't load the staff names. Go back and open the Stock tab again.</div>`}` : ""}
+    <p id="ef-msg" role="status">${msg}</p><div class="row"><button class="secondary" onclick="ENQF=null;lowScreen()">Cancel</button></div>`);
+  SCREEN = "enq-form";
+  if (f.kind === "stocked" && !f.item && f.results) drawEnqResults();
+}
+function enqKind(k) { enqKeep(); ENQF.kind = k; drawEnqForm(); }
+function enqItem(i) {
+  enqKeep(); const f = ENQF;
+  if (i === null) { f.item = null; f.results = null; }
+  else { const x = (f.results || [])[i]; if (x) { f.item = { stock_item_id: x.stock_item_id, name: x.name }; f.results = null; } }
+  drawEnqForm();
+}
+async function enqSearch() {
+  const f = ENQF, inp = document.getElementById("ef-q"); if (!f || !inp) return;
+  f.q = inp.value; const q = f.q.trim(), box = document.getElementById("ef-res");
+  if (q.length < 2) { f.results = null; if (box) box.innerHTML = ""; return; }
+  const seq = ++ENQ_SEQ, v = VIEW;
+  if (box) box.innerHTML = `<span class="muted">Searching…</span>`;
+  const r = await api("/order-items/search?q=" + encodeURIComponent(q));
+  if (seq !== ENQ_SEQ || v !== VIEW || ENQF !== f) return;
+  f.searchErr = !r.ok || !Array.isArray(r.body); f.results = f.searchErr ? [] : r.body;
+  drawEnqResults();
+}
+function drawEnqResults() {
+  const f = ENQF, box = document.getElementById("ef-res"); if (!f || !box) return;
+  box.innerHTML = f.searchErr ? `<div class="note err">Search isn't working right now. Try again.</div>`
+    : !(f.results || []).length ? `<span class="muted">Nothing found.</span>`
+    : `<div class="grid">${f.results.slice(0, 8).map((x, i) => `<button class="big" style="text-align:left;min-height:0;padding:12px 14px" onclick="enqItem(${i})"><b>${esc(x.name)}</b><br><span class="muted">${esc(deptLabel(x.department || ""))}</span></button>`).join("")}</div>`;
+}
+async function enqSave(k) {
+  const f = ENQF; if (!f || f.pending) return;
+  enqKeep();
+  const by = enqNames()[k], msg = document.getElementById("ef-msg");
+  const say = (t) => { const m = document.getElementById("ef-msg"); if (m) m.innerHTML = `<span class="note err" style="display:block">${t}</span>`; };
+  if (!f.kind) return say("Pick Order an item we stock, or Find something new.");
+  const body = { op_id: f.op, by, kind: f.kind };
+  if (f.kind === "stocked") {
+    if (!f.item) return say("Search and tap the item.");
+    body.stock_item_id = f.item.stock_item_id;
+    if (f.qty.trim()) body.qty = f.qty.trim().slice(0, 20);
+  } else {
+    if (noteBlank(f.text)) return say("Type what the customer is after.");
+    body.item_text = f.text.trim();
+  }
+  const ph = f.phone.trim(), digits = ph.replace(/\D/g, "");
+  if (ph && (!/^[0-9 +()-]+$/.test(ph) || digits.length < 6 || digits.length > 15)) return say("Check the phone number (numbers only), or leave it blank.");
+  if (f.name.trim()) body.customer_name = f.name.trim();
+  if (ph) body.customer_phone = ph;
+  if (f.note.trim()) body.note = f.note.trim();
+  // the same op_id is re-sent on retry; a change of what is sent needs a new one (the server refuses a reused op_id)
+  const sig = JSON.stringify({ ...body, op_id: null });
+  if (f.sig && f.sig !== sig) f.op = body.op_id = newOp();
+  f.sig = sig; f.pending = true; if (msg) msg.textContent = "Saving…";
+  try {
+    const r = await api("/enquiries", { method: "POST", body: JSON.stringify(body), inline: true });
+    if (ENQF !== f) return;
+    if (r.ok && r.body.ok) {
+      ENQF = null;
+      return lowScreen(r.body.running_low === "added" ? "Enquiry saved. The item is on Running low for Josh too."
+        : r.body.running_low === "already_listed" ? "Enquiry saved. The item was already on Running low." : "Enquiry saved.");
+    }
+    if (r.body && r.body.code === "item_stale" && f.item) { f.item = null; f.results = null; return drawEnqForm(`<span class="note err" style="display:block">${esc(r.body.error)}</span>`); }
+    const uncertain = r.status === 0 || r.status >= 500;
+    say(uncertain ? `${r.status === 0 ? "No connection — this wasn't confirmed." : "The app couldn't confirm whether this was saved."} Tap <b>${esc(by)}</b> again — it won't be added twice.`
+      : esc(r.body.error || "Couldn't save. Try again."));
+  } finally { f.pending = false; }
+}
+// ---- move a step, or remove: tap your name (remove: only the person who added it, or Josh)
+function enqAsk(id, action) {
+  const e = enqFind(id); if (!e) return lowScreen();
+  const rm = action === "remove";
+  const who = rm ? enqNames().filter(x => x === e.created_by || (OWNER && x === "Josh")) : enqNames();
+  ENQA = { id, action, who, pending: false };
+  const only = e.created_by === "Josh" ? "Josh" : `${e.created_by} or Josh`;
+  const title = rm ? "Remove this enquiry?" : action === "open" ? "Reopen this enquiry?" : `Mark as ${ENQ_STEP[action]}?`;
+  const hint = rm ? `For an enquiry added by mistake. It comes off the list for everyone. If it's finished, tap <b>Done</b> or <b>Can't get it</b> instead.${e.kind === "stocked" ? " It stays on Running low; Josh can take it off there." : ""}`
+    : action === "arrived" ? "Call the customer to let them know it's in." : action === "done" ? "The customer has collected it." : "";
+  $(`<h2>${title}</h2>${enqCard(e, true, true)}
+    ${hint ? `<p class="muted">${hint}</p>` : ""}
+    ${who.length ? `<h3>Tap your name</h3><div class="grid">${who.map((x, k) => `<button class="big" onclick="enqDo(${k})">${esc(x)}</button>`).join("")}</div>${rm ? `<p class="muted">Only ${esc(only)} can remove it.</p>` : ""}`
+      : `<div class="note">${rm ? `Only ${esc(only)} can remove this.` : "Couldn't load the staff names. Go back and try again."}</div>`}
+    <p id="ea-msg" role="status"></p><div class="row"><button class="secondary" onclick="ENQA=null;lowScreen()">Back</button></div>`);
+  SCREEN = "enq-act";
+}
+async function enqDo(k) {
+  const a = ENQA; if (!a || a.pending) return;
+  const by = a.who[k], m = document.getElementById("ea-msg");
+  a.pending = true; if (m) m.textContent = "Saving…";
+  try {
+    const rm = a.action === "remove";
+    const r = await api(`/enquiries/${a.id}/${rm ? "remove" : "status"}`, { method: "POST", body: JSON.stringify(rm ? { by } : { by, status: a.action }), inline: true });
+    if (ENQA !== a) return;
+    if (r.ok && r.body.ok) {
+      ENQA = null;
+      return lowScreen(rm ? (r.body.already_removed ? `Already removed by ${esc(r.body.removed_by || "someone")}.` : "Enquiry removed.")
+        : `Marked as ${ENQ_STEP[a.action]}.`);
+    }
+    const uncertain = r.status === 0 || r.status >= 500, mm = document.getElementById("ea-msg");
+    if (mm) mm.innerHTML = `<span class="note err" style="display:block">${uncertain ? `${r.status === 0 ? "No connection — this wasn't confirmed." : "The app couldn't confirm it."} Tap <b>${esc(by)}</b> again.` : esc(r.body.error || "Couldn't save. Try again.")}</span>`;
+  } finally { a.pending = false; }
 }
 // Josh's device only (owner key; the server refuses anyone else): "Got it" marks a request received, "Cancel" cancels it.
 // Same rules as the board: the same op_id is re-sent after an uncertain reply; only a reply naming this request with a

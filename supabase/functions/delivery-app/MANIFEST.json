@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v38 2026-12-07 remove-notes",
+  "build": "delivery-app v39 2026-12-07 customer-enquiries",
   "source_sha": {
-    "index": "4ea66473c769732690840746422fb00ce11d81b80ee42e713aef3e45d7ffad60",
+    "index": "ce16e0c4a9f84c9dfd088064b9eae6715d4cded201a610123ca613029868cb00",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -11,10 +11,11 @@
     "pilots": "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca",
     "notes": "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce",
     "garden": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3",
-    "calendar": "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9"
+    "calendar": "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9",
+    "enquiries": "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710"
   },
   "file_sha256": {
-    "index.ts": "1d3c2da589a79f9a1e2c9d2d374162a8eac4732982fb4a3daa95220278ee9bd6",
+    "index.ts": "47fb609dd1b8ab495a8e68fddefe85bc2e776835d459aae11787bfb07fd4e4b0",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -24,6 +25,7 @@
     "pilots.ts": "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca",
     "notes.ts": "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce",
     "garden.ts": "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3",
-    "calendar.ts": "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9"
+    "calendar.ts": "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9",
+    "enquiries.ts": "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710"
   }
 }

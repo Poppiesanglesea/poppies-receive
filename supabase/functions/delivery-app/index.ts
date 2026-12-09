@@ -43,6 +43,7 @@ import { CLAIMS_BUCKET, pilotRoute, type ClaimStore } from "./pilots.ts";
 import { NOTES_BUCKET, noteRoute, type NoteStore } from "./notes.ts";
 import { gardenRoute, type GardenStore } from "./garden.ts";
 import { calendarRoute } from "./calendar.ts";
+import { enquiryRoute } from "./enquiries.ts";
 
 // v23 (29 Nov 2026): "Match existing product" can pick a live Square product with no Supabase link yet:
 //   GET /retail-lines/:id/search?square=1 -> delivery_retail_search_all; POST .../existing with square_variation_id
@@ -84,9 +85,12 @@ import { calendarRoute } from "./calendar.ts";
 //   (calendar.ts shapeShift; no photo). Needs migration 20261215_calendar_shift_notes for any to show (before it, shift is []).
 // v38 (7 Dec 2026): Remove for notes and calendar items added by mistake: POST /notes/:id/remove and
 // POST /calendar/:id/remove (the person who added it, or Josh). Needs migration 20261216_remove_notes.
-export const BUILD = "delivery-app v38 2026-12-07 remove-notes";
-// SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts and calendar.ts.
-export const SOURCE_SHA = { index: "4ea66473c769732690840746422fb00ce11d81b80ee42e713aef3e45d7ffad60", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca", notes: "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9" };
+// v39 (7 Dec 2026): Customer enquiries on the Stock tab (enquiries.ts). GET/POST /enquiries, POST /enquiries/:id/status
+//   and /enquiries/:id/remove. Needs migration 20261217_customer_enquiries (before it, /enquiries answers "Couldn't load
+//   the customer enquiries." and Running low still works).
+export const BUILD = "delivery-app v39 2026-12-07 customer-enquiries";
+// SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
+export const SOURCE_SHA = { index: "ce16e0c4a9f84c9dfd088064b9eae6715d4cded201a610123ca613029868cb00", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca", notes: "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -406,6 +410,14 @@ const handle = async (req: Request): Promise<Response> => {
       // deno-lint-ignore no-explicit-any
       const out = await calendarRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>,
         req.method, path, new URL(req.url).searchParams, () => req.json(), staff, w.owner);
+      if (out) return json(out.body, out.status);
+    }
+    // ---- Customer enquiries (v39)
+    if (path === "/enquiries" || path.startsWith("/enquiries/")) {
+      const staff = async () => (await cfg("delivery_staff_names")).split(",").map((n) => n.trim()).filter(Boolean);
+      // deno-lint-ignore no-explicit-any
+      const out = await enquiryRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>,
+        req.method, path, () => req.json(), staff, w.owner);
       if (out) return json(out.body, out.status);
     }
     // ---- One invoice's lines (v26). Read-only; costs only for the owner key.
