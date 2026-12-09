@@ -757,22 +757,76 @@ function retailScreen(sid, message = "") {
 function retailOptions(rows) {
   return rows.map(o => {
     const value = o.square_only ? "sq:" + String(o.square_variation_id || "").replace(/[^A-Z0-9]/g, "") : String(Number(o.stock_item_id));
-    return `<label style="display:block"><input type="radio" style="width:auto" name="retail-product" value="${esc(value)}"> ${esc(o.name)}${o.last_count != null ? " · last pack " + esc(o.last_count) : ""}${o.shelf_price != null ? " · shelf " + money(o.shelf_price) : ""}${o.square_only ? ` <span class="muted">· in Square, first delivery${o.barcode_match ? " · barcode matches" : ""}</span>` : ""}</label>`;
+    if (retailForm) retailForm.opts[value] = o;
+    return `<label style="display:block"><input type="radio" style="width:auto" name="retail-product" value="${esc(value)}" onchange="retailPackFill(this.value)"> ${esc(o.name)}${o.last_count != null ? " · last pack " + esc(o.last_count) : ""}${o.shelf_price != null ? " · shelf " + money(o.shelf_price) : ""}${o.square_only ? ` <span class="muted">· in Square, first delivery${o.barcode_match ? " · barcode matches" : ""}</span>` : ""}</label>`;
   }).join("");
+}
+// 9 Dec 2026 (Josh): the pack box fills itself when the facts agree, and stays blank when they don't or there are none.
+// Facts: this product's last pack from this supplier, the supplier catalogue's carton size for the invoice SKU, and a
+// pack printed in the line text. A pack is only trusted from price when the invoice price fits it: "(CTN 16)" lines
+// priced per pie must not fill 16. Staff can always change the number.
+const PACK_WORDS = { case: "case", cs: "case", carton: "carton", ctn: "carton", box: "box", bx: "box", tray: "tray", pack: "pack", pk: "pack",
+  outer: "outer", inner: "inner", bag: "bag", bunch: "bunch", punnet: "punnet", dozen: "dozen", doz: "dozen", sleeve: "sleeve", bundle: "bundle", crate: "crate" };
+const retailUnitWord = l => PACK_WORDS[String(l.unit || "").trim().toLowerCase().replace(/\.$/, "")] || "";
+function retailUnitsQuestion(l) {
+  const word = retailUnitWord(l), price = Number(l.invoice_unit_cost_ex) > 0 ? money(l.invoice_unit_cost_ex) : "";
+  const single = /^(each|ea|unit|item)$/i.test(String(l.unit || "").trim());
+  const q = word ? `How many items do you sell from <b>1 ${esc(word)}</b>?` : "How many items do you sell from <b>each 1</b> on the invoice?";
+  const help = single ? `The invoice counts these as “${esc(String(l.unit).trim())}”, so this is usually 1. Enter more only if one of them is a pack you split up to sell.`
+    : word ? `${price ? `The invoice charges ${price} ex GST for 1 ${esc(word)}. ` : ""}If a ${esc(word)} holds 6, enter 6. If the invoice already counts single items, enter 1.`
+    : `${price ? `The invoice charges ${price} ex GST for each 1. ` : ""}If that’s a carton of 6, enter 6. If it’s one item, enter 1.`;
+  return `<p><label>${q} <input required type="number" inputmode="numeric" min="1" max="500" step="1" id="retail-units" oninput="retailForm.unitsTouched=true;retailEach()"></label></p><p class="muted">${help}</p>`;
+}
+// price per item within 25% of a known per-item cost
+const packFits = (price, units, each) => price > 0 && each > 0 && units > 0 && price / units / each >= 0.75 && price / units / each <= 1.33;
+const wholePack = v => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 500 ? Number(v) : null;
+function packGuess(line, opt) {
+  const price = Number(line.invoice_unit_cost_ex), found = [];
+  const last = wholePack(opt?.last_count), each = Number(opt?.unit_cost_ex) > 0 ? Number(opt.unit_cost_ex) : null;
+  if (last && (each == null || packFits(price, last, each))) found.push([last, `last delivery of this product from this supplier had ${last}`]);
+  const cat = line.catalogue_pack, upc = wholePack(cat?.units_per_carton), catEach = Number(cat?.unit_cost_ex) > 0 ? Number(cat.unit_cost_ex) : null;
+  if (upc && upc > 1) {
+    const carton = Number(cat.carton_cost_ex) > 0 ? Number(cat.carton_cost_ex) : (catEach ? catEach * upc : null);
+    if (carton && packFits(price, 1, carton)) found.push([upc, `the supplier’s catalogue says ${upc} per carton at ${money(carton)}`]);
+    else if (catEach && packFits(price, 1, catEach)) found.push([1, `the invoice price matches one item in the supplier’s catalogue (${money(catEach)})`]);
+  }
+  const printed = wholePack(line.printed_pack), ref = each ?? catEach;
+  if (printed && printed > 1 && ref && packFits(price, printed, ref)) found.push([printed, `the invoice text says ${printed} and the price fits`]);
+  const values = [...new Set(found.map(f => f[0]))];
+  if (values.length === 1) return { units: values[0], why: found.map(f => f[1]) };
+  if (values.length > 1) return { units: null, why: found.map(f => f[1]), clash: true };
+  return { units: null, why: [], printed };
+}
+function retailPackFill(picked) {
+  const f = retailForm, box = retailEl("units"), why = retailEl("pack-why");
+  if (!f || !box || !why) return;
+  const g = packGuess(f.line, picked ? f.opts[picked] : null);
+  if (!f.unitsTouched) box.value = g.units ?? "";
+  why.textContent = g.units && f.unitsTouched && Number(box.value) !== g.units ? `Suggested ${g.units}, because ${g.why.join(", and ")}.`
+    : g.units ? `Filled in because ${g.why.join(", and ")}. Change it if the pack on the bench is different.`
+    : g.clash ? `Not filled in: ${g.why.join(", but ")}. Count one pack on the bench.`
+    : g.printed ? `The invoice text mentions ${g.printed}. Check whether the price is for the carton or for one item.`
+    : "";
+  retailEach();
+}
+function retailEach() {
+  const f = retailForm, out = retailEl("each"), n = Number(retailEl("units")?.value), price = Number(f?.line?.invoice_unit_cost_ex);
+  if (!out) return;
+  out.textContent = Number.isInteger(n) && n >= 1 && n <= 500 && price > 0 ? `That makes each one ${money(price / n)} ex GST.` : "";
 }
 function openRetail(id, action) {
   const card = RETAIL.cards.find(c => c.source_id === S.delivery);
   const line = card?.lines.find(l => l.unmatched_id === id && l.status === "open");
   if (!line) return homeScreen();
   const department = line.department || card.department;
-  retailForm = { id, action, card, department, op: newOp(), pending: false, confirm: null, searchSeq: 0 };
+  retailForm = { id, action, card, line, department, op: newOp(), pending: false, confirm: null, searchSeq: 0, opts: {}, unitsTouched: false };
   $(`<h2>${esc(line.description)}</h2><p>${esc(card.supplier)} · ${esc(card.invoice_number)}</p>
    <form id="retail-form" onsubmit="saveRetail();return false" oninput="clearRetailWarning()">
    <fieldset id="retail-fields" style="border:0;padding:0">
    ${action === "existing" ? `<h3>Match existing product</h3><p>This saves the match and pack size for future invoices. It can also book other waiting lines from this supplier with the same description.</p>${retailOptions(line.candidates || [])}
    <div class="row"><input id="retail-query" placeholder="Search by name or barcode" aria-label="Search products by name or barcode"><button type="button" class="secondary" onclick="retailSearch()">Search</button></div><div id="retail-results"></div>` : ""}
-   ${action !== "josh" ? `<p><label>How many sellable units came in <b>one</b> invoice unit? <input required type="number" inputmode="numeric" min="1" max="500" step="1" id="retail-units"></label></p>
-   ${line.printed_pack != null ? `<p class="muted">The invoice suggests ${esc(line.printed_pack)}. Check the pack on the bench.</p>` : ""}` : ""}
+   ${action !== "josh" ? `${retailUnitsQuestion(line)}
+   <p class="muted" id="retail-pack-why"></p><p class="muted" id="retail-each"></p>` : ""}
    ${action === "new" ? `<p><label>Product name (optional) <input id="retail-name" maxlength="120"></label></p>
    <label>Barcode on one sellable item <input id="retail-barcode" inputmode="numeric"></label>
    <button type="button" class="secondary" onclick="scanRetail()">Scan item</button><p class="muted">Use the barcode on the individual product. Leave the carton barcode on the invoice.</p>
@@ -783,6 +837,7 @@ function openRetail(id, action) {
    <label>Checked by <select required id="retail-by"><option value="">Choose your name</option>${(RETAIL.staff || []).map(n => `<option ${n === WHO ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
    </fieldset><p id="retail-msg" role="status"></p><div class="row"><button id="retail-save" class="primary" type="submit">${({existing:"Match and book stock",new:"Submit product setup",josh:"Send to Josh"})[action]}</button>
    <button type="button" class="secondary" onclick="retailScreen(S.delivery)">Back</button></div></form>`);
+  if (action !== "josh") retailPackFill(null);
 }
 const retailEl = name => document.getElementById("retail-" + name);
 function toggleRetailBarcode() {
