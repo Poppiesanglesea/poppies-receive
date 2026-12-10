@@ -392,16 +392,24 @@ function findTab() {
 // Josh: the four Josh-only buttons, each with a count, then a quieter "More" row (5 Dec 2026 review).
 // Drawn straight away when this device's owner key was already confirmed this session (OWNER_OK); otherwise only
 // after /deliveries confirms it, as before. Owner routes are never called before that confirmation.
-const JOSH_N = { price: null, cafe: null, due: null, claims: null, garden: null };
+const JOSH_N = { price: null, cafe: null, due: null, claims: null, garden: null, setup: null };
 const jn = (label, n) => n ? `${label} (${n})` : label;
 function drawJoshButtons() {
   const a = document.getElementById("own-josh"), b = document.getElementById("own-needs"), m = document.getElementById("own-more");
   if (!a || !b) return;
-  a.innerHTML = `<button class="big" onclick="joshScreen()">${jn("price decisions", JOSH_N.price)}</button>`;
+  a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", priceN())}</button>`;
   b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button><button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button><button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button>`;
   if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row"><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
-function joshCounts(v) { cafeCount(v); gReviewCount(v); dueCount(v); claimCount(v); }
+function joshCounts(v) { cafeCount(v); gReviewCount(v); dueCount(v); claimCount(v); setupCount(v); }
+// Price decisions also counts new products the automatic set-up stopped on (10 Dec 2026: these sat unseen for hours).
+const priceN = () => (JOSH_N.price || 0) + (JOSH_N.setup || 0);
+async function setupCount(v) {
+  const r = await api("/owner/needs");
+  if (v !== VIEW || !r.ok || !Array.isArray(r.body)) return;
+  JOSH_N.setup = r.body.length;
+  const b = document.getElementById("price-btn"); if (b) b.textContent = jn("price decisions", priceN());
+}
 async function joshTab() {
   const ready = OWNER_OK === true;
   $(`<h2>Josh only</h2><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
@@ -675,6 +683,9 @@ async function itemsScreen(id) {
 }
 
 // ---------- Josh: prices
+// 10 Dec 2026: new-stock-setup v8 names the one thing to check when it is under 0.8 sure (decision.doubt).
+const DOUBT_TEXT = { product: "what the product is", tile: "which Square tile it goes on", name: "the name", pack: "the pack size or weight",
+  cost: "the cost", duplicate: "whether it's already in Square", price: "the shelf price", other: "see the note" };
 async function needsScreen() {
   $(`<h2>Waiting for a price</h2><div class="spinner"></div>`);
   RETRY = needsScreen;
@@ -693,8 +704,9 @@ async function needsScreen() {
    ${rows.map(x => { const d = x.decision || {}, i = x.input || {}, dr = x.delivery_receipts || {};
      return `<div class="card"><b>${esc(d.item_name || i.description)}${d.variation_name && d.variation_name!=="Regular" ? " — " + esc(d.variation_name) : ""}</b>
      <div class="muted">${esc(dr.supplier)} · ${esc(dr.department)} · cost ex GST ${d.unit_cost_ex != null ? "$" + Number(d.unit_cost_ex).toFixed(2) : "unknown"}</div>
+     ${DOUBT_TEXT[d.doubt] ? `<div class="muted">What to check: <b>${esc(DOUBT_TEXT[d.doubt])}</b></div>` : ""}
      <div class="note">${esc(x.note || "")}</div>
-     ${x.status === "needs_josh" && d.action && d.action !== "unsure" ? `<div class="row"><input id="p${x.id}" inputmode="decimal" placeholder="Shelf price incl. GST" style="max-width:220px"><button class="primary" id="sp${x.id}" onclick="setPrice(${x.id})">Set price and create</button></div><div id="m${x.id}"></div>` : `<p class="muted">Needs checking in a chat with Claude.</p>`}</div>`; }).join("")}
+     ${x.status === "needs_josh" && d.action && d.action !== "unsure" ? `${Number(d.confidence) < 0.8 ? `<p class="muted">Typing a price approves this set-up as shown (name, tile and cost above).</p>` : ""}<div class="row"><input id="p${x.id}" inputmode="decimal" placeholder="Shelf price incl. GST${d.sold_by_kg ? " per kg" : ""}" style="max-width:220px"><button class="primary" id="sp${x.id}" onclick="setPrice(${x.id})">Set price and create</button></div><div id="m${x.id}"></div>` : `<p class="muted">Needs checking in a chat with Claude.</p>`}</div>`; }).join("")}
    <button class="secondary" onclick="joshScreen()">Back</button>`);
 }
 // Retail products booked from invoices (last 60 days) with no price in Square, or not linked to a Square product.
@@ -717,7 +729,7 @@ function setPrice(id) {
     const r = await api("/owner/price", { method: "POST", body: JSON.stringify({ line_id: id, price: v }) });
     const res = (r.body && r.body.result) || {};
     if (r.ok) { input.disabled = true; } else if (b) b.disabled = false;   // after success the button stays off: no second create
-    m.innerHTML = r.ok ? `<div class="note ok">${esc(res.status === "created" ? "Created in Square." : res.status === "dry_run" ? "Test mode: recorded, not created in Square." : (res.status || "Done"))}</div>` : `<div class="note err">${esc(r.body.error || "Couldn't save")}</div>`;
+    m.innerHTML = r.ok ? `<div class="note ok">${esc(res.status === "created" ? "Created in Square." : res.status === "dry_run" ? "Test mode: recorded, not created in Square." : res.status === "needs_josh" ? `Not created: ${res.note || "it still needs checking."}` : (res.status || "Done"))}</div>` : `<div class="note err">${esc(r.body.error || "Couldn't save")}</div>`;
   });
 }
 let RETAIL = { cards: [], staff: [] }, retailForm = null;
@@ -1118,7 +1130,7 @@ function countRow(t) {
   const i = t.info || {}, a = t.answer || {};
   const head = `<b>${esc(i.description)}</b><div class="muted">Invoice: ${esc(i.qty ?? "")} × ${esc(i.unit || "")} at ${money(i.unit_price)}</div>`;
   if (t.status === "done") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note ok">${esc(a.name || "Matched")}: ${esc(a.count)} per ${esc(lineUnit(i) || "box")}. Counted by ${esc(t.done_by)}.</div></div>`;
-  if (t.status === "escalated") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note">New product: ${esc(a.count)} ${esc(unitWord(String(a.note || "").replace(/^unit:\s*/, "") || "each", Number(a.count)))} per ${esc(lineUnit(i) || "box")}, counted by ${esc(t.done_by)}. ${setupGuidance(setupOf(a))}</div></div>`;
+  if (t.status === "escalated") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note">New product: ${esc(a.count)} ${esc(unitWord(String(a.note || "").replace(/^unit:\s*/, "") || "each", Number(a.count)))} per ${esc(lineUnit(i) || "box")}, counted by ${esc(t.done_by)}. ${setupGuidance(setupOf(a), setupStateOf(a))}</div></div>`;
   if (t.status === "closed") return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${head}<div class="note ok">Sorted already — nothing to do.</div></div>`;
   const oneOff = isOneOffLine(i.description) ? `<div class="note">Lines like this are a different thing each time, so this match is for <b>this delivery only</b>.</div>` : "";
   const opts = (t.candidates || []).map(o => `<label style="display:block;padding:6px 0"><input type="radio" name="c${t.id}" value="${o.stock_item_id}" data-unit="${esc(o.count_unit)}" data-last="${o.last_count ?? ""}" style="width:auto" onchange="countUnit(${t.id})"> ${esc(o.name)}</label>`).join("");
@@ -1213,7 +1225,16 @@ async function searchItems(id) {
 // Set-up of a "new product" count. The back end records task.answer.setup = "automatic" (new-stock set-up creates it)
 // or "manual" (Josh sets it up) on new counts; older counts have neither, so they get neutral guidance.
 function setupOf(x) { const v = x && (x.setup || (x.answer && x.answer.setup)); return v === "automatic" || v === "manual" ? v : null; }
-function setupGuidance(setup) {
+// 10 Dec 2026: new-stock-setup v8 copies the receipt's setup_status onto the count job, so staff are told the truth once
+// an automatic set-up has stopped for Josh or is done.
+function setupStateOf(x) { const v = x && (x.setup_status || (x.answer && x.answer.setup_status)); return typeof v === "string" ? v : null; }
+const SETUP_STATE_TEXT = {
+  needs_josh: "Waiting on Josh: the automatic set-up wasn't sure, so Josh needs to check it before it goes into Square. Don't put out a tag yet.",
+  failed: "The automatic set-up hit a problem and Josh has been told. Don't put out a tag yet.",
+  ready: "It's in Square. Print the label from Labels to print on Today, or under this delivery in Recent deliveries on Deliveries.",
+  awaiting_price: "It's in Square but waiting for a price. Don't put out a tag yet." };
+function setupGuidance(setup, state) {
+  if (setup === "automatic" && SETUP_STATE_TEXT[state]) return SETUP_STATE_TEXT[state];
   if (setup === "automatic") return "It's being set up automatically. Follow it under this delivery in Recent deliveries on Deliveries: \"New product … in Square — print the label\" means it's done. Don't put out a tag until then.";
   if (setup === "manual") return "Josh will set it up. Don't put out a tag yet.";
   return "Don't put out a tag until this product shows under this delivery in Recent deliveries as \"in Square — print the label\".";
@@ -1528,6 +1549,7 @@ async function joshScreen(msg) {
   const newsCard = ({ c, t }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${countRow(t)}</div>`;
   const regs = DLV.cards.flatMap(c => jobs(c, ["tag"]).filter(t => t.status === "open" && t.price_mode === "apply_on_confirm").flatMap(t => opsToCheck(t).map(o => ({ c, t, o }))));
   $(`<h2>Price decisions</h2>${msg ? `<div class="note ${msg.ok ? "ok" : "err"}">${esc(msg.text)}</div>` : ""}
+   ${JOSH_N.setup ? `<div class="note"><b>${esc(plural(JOSH_N.setup, "new product"))} waiting for you to check.</b> The automatic set-up stopped on ${JOSH_N.setup === 1 ? "it" : "them"}. <a href="#" onclick="S.view=null;needsScreen();return false">Check now</a></div>` : ""}
    ${rows.length ? [...new Set(rows.map(x => x.c))].map(c => { const ts = rows.filter(x => x.c === c).map(x => x.t), nw = ts.filter(newInSquare).length;
      return `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${nw >= 2 ? `<div class="row" style="margin:6px 0"><button class="secondary small" onclick="keepAll(${ja(c.source_id)})">Keep all ${nw} new prices</button></div>` : ""}${ts.map(holdRow).join("")}</div>`; }).join("") : `<p>No price decisions waiting.</p>`}
    ${regs.length ? `<h3>Register prices to check</h3><p class="muted">The shelf-tag update stopped on these so nothing was overwritten blindly.</p>${regs.map(({ c, t, o }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${opRow(t, o)}</div>`).join("")}` : ""}
@@ -3201,6 +3223,8 @@ const tm = (iso) => { try { return new Date(iso).toLocaleTimeString("en-AU", { t
 const mday = (iso) => { try { return new Date(iso).toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short" }); } catch (e) { return ""; } };
 const plural = (n, w) => `${n} ${n === 1 ? w : /[^aeiou]y$/.test(w) ? w.slice(0, -1) + "ies" : w + "s"}`;
 const SETUP_DONE = { automatic: "being set up automatically", manual: "Josh will set it up" };
+const SETUP_DONE_STATE = { needs_josh: "waiting on Josh to check it", failed: "set-up problem, Josh told", ready: "in Square, print the label", awaiting_price: "in Square, waiting for a price" };
+const setupDone = (t) => (t.setup === "automatic" && SETUP_DONE_STATE[t.setup_status]) || SETUP_DONE[t.setup] || "sent for checking";
 async function loadShiftBits() {
   const v = VIEW, r = await api("/shift");
   if (v !== VIEW) return;   // left Today while loading
@@ -3212,7 +3236,7 @@ async function loadShiftBits() {
   lb.innerHTML = labels.length ? `<h2>Labels to print <span class="muted">(${labels.length})</span></h2><div class="list" style="margin-bottom:24px">${labels.join("")}</div>` : "";
   const counts = a(h.counts_done), arrived = a(h.low_arrived_today), tags = Number(h.tags_done_today) || 0;
   const sum = [counts.length ? plural(counts.length, "count") : "", tags ? plural(tags, "shelf tag") : "", arrived.length ? `${arrived.length} arrived from Running low` : ""].filter(Boolean).join(", ");
-  dn.innerHTML = sum ? `<details class="ndone" id="done-details"><summary>Done today: ${esc(sum)}</summary><ul style="margin:0 0 12px">${counts.map(t => `<li>${esc(t.description || "")}: ${t.count != null ? num(t.count) : "—"} counted by ${esc(t.by || "")} at ${esc(tm(t.at))}${t.status === "escalated" ? ` — new product, ${esc(SETUP_DONE[t.setup] || "sent for checking")}` : ""}</li>`).join("")}${tags ? `<li>${plural(tags, "shelf tag")} changed</li>` : ""}${arrived.map(x => `<li>${esc(x.name || "")} arrived (was on Running low)</li>`).join("")}</ul></details>`
+  dn.innerHTML = sum ? `<details class="ndone" id="done-details"><summary>Done today: ${esc(sum)}</summary><ul style="margin:0 0 12px">${counts.map(t => `<li>${esc(t.description || "")}: ${t.count != null ? num(t.count) : "—"} counted by ${esc(t.by || "")} at ${esc(tm(t.at))}${t.status === "escalated" ? ` — new product, ${esc(setupDone(t))}` : ""}</li>`).join("")}${tags ? `<li>${plural(tags, "shelf tag")} changed</li>` : ""}${arrived.map(x => `<li>${esc(x.name || "")} arrived (was on Running low)</li>`).join("")}</ul></details>`
     : `<p class="muted" style="margin:8px 0 0">Done today: nothing saved yet.</p>`;
 }
 
