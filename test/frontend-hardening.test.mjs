@@ -419,3 +419,14 @@ test('owner screen: automatic set-ups are not in the action list; manual ones ar
   assert.match(h, /New products counted earlier<\/h3><p class="muted">Counted before set-up status was recorded\. Check whether each one is already in Square before doing anything\.[\s\S]*Item unknown/);
   assert.doesNotMatch(h.split('New products counted earlier')[1], /chat with Claude/, 'no instruction to create the older ones');
 });
+
+// 10 Dec 2026: staff are told the real set-up state; Josh sees what to check and a count.
+test('automatic set-up guidance follows the receipt state', () => {
+  const h = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(h, /needs_josh: "Waiting on Josh: the automatic set-up wasn't sure/);
+  assert.match(h, /setupGuidance\(setupOf\(a\), setupStateOf\(a\)\)/);
+  assert.match(h, /— new product, \$\{esc\(setupDone\(t\)\)\}/);
+  assert.match(h, /What to check: <b>/);
+  assert.match(h, /Typing a price approves this set-up as shown/);
+  assert.match(h, /function joshCounts\(v\) \{[^}]*setupCount\(v\)/);
+});
