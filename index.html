@@ -392,16 +392,16 @@ function findTab() {
 // Josh: the four Josh-only buttons, each with a count, then a quieter "More" row (5 Dec 2026 review).
 // Drawn straight away when this device's owner key was already confirmed this session (OWNER_OK); otherwise only
 // after /deliveries confirms it, as before. Owner routes are never called before that confirmation.
-const JOSH_N = { price: null, cafe: null, due: null, claims: null, garden: null, setup: null };
+const JOSH_N = { price: null, cafe: null, due: null, claims: null, garden: null, setup: null, jobs: null };
 const jn = (label, n) => n ? `${label} (${n})` : label;
 function drawJoshButtons() {
   const a = document.getElementById("own-josh"), b = document.getElementById("own-needs"), m = document.getElementById("own-more");
   if (!a || !b) return;
   a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", priceN())}</button>`;
   b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button><button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button><button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button>`;
-  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row"><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
+  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row"><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button><button class="secondary" id="jobs-btn" onclick="jobsScreen()">${jn("Background jobs", JOSH_N.jobs)}</button></div>`;
 }
-function joshCounts(v) { cafeCount(v); gReviewCount(v); dueCount(v); claimCount(v); setupCount(v); }
+function joshCounts(v) { cafeCount(v); gReviewCount(v); dueCount(v); claimCount(v); setupCount(v); jobsCount(v); }
 // Price decisions also counts new products the automatic set-up stopped on (10 Dec 2026: these sat unseen for hours).
 const priceN = () => (JOSH_N.price || 0) + (JOSH_N.setup || 0);
 async function setupCount(v) {
@@ -3697,6 +3697,29 @@ async function gReviewCount(v) {
   const n = r.body.reports.filter(x => !x.done_at).length, b = document.getElementById("g-review-btn");
   JOSH_N.garden = n;
   if (b) b.textContent = jn("Garden: can't find it", n);
+}
+// Background jobs (10 Dec 2026, Supabase improvements): calls the database makes in the background (Xero sync, new
+// stock set-up, Square pulls) that failed in the last 24 hours, and scheduled jobs that didn't finish. Read only.
+// GET /owner/jobs-health. The count shows on the "More" row; nothing shows when all is well.
+async function jobsCount(v) {
+  const r = await api("/owner/jobs-health");
+  if (v !== VIEW || !r.ok || typeof r.body.count !== "number") return;
+  JOSH_N.jobs = r.body.count;
+  const b = document.getElementById("jobs-btn"); if (b) b.textContent = jn("Background jobs", JOSH_N.jobs);
+}
+async function jobsScreen() {
+  $(`<h2>Background jobs</h2><div class="spinner"></div>`);
+  RETRY = jobsScreen;
+  const v = VIEW, r = await api("/owner/jobs-health");
+  if (v !== VIEW) return;
+  if (!r.ok || typeof r.body.count !== "number") return $(`<h2>Background jobs</h2>${loadErr(r, "background jobs", "jobsScreen()")}${backHome}`);
+  const when = (t) => new Date(t).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", hour: "numeric", minute: "2-digit" });
+  const calls = r.body.calls || [], jobs = r.body.jobs || [];
+  const row = (x, job) => `<div class="card"><b>${esc(x.what || "Server call failed")}</b>${job ? " didn't finish" : ""}<div class="muted">${esc(when(x.at))}${x.status ? ` · code ${esc(x.status)}` : ""}</div>${x.detail ? `<div class="muted">${esc(x.detail)}</div>` : ""}</div>`;
+  $(`<h2>Background jobs</h2><p class="q">Problems in the last 24 hours. Most fix themselves on the next run; tell Claude if the same one keeps showing.</p>
+    ${r.body.count ? calls.map(c => row(c, false)).join("") + jobs.map(j => row(j, true)).join("") : `<p class="muted">All background jobs ran fine.</p>`}
+    <div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
+  SCREEN = "jobs";
 }
 </script>
 </body>

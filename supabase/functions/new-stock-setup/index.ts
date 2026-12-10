@@ -1,4 +1,6 @@
-// new-stock-setup — Poppie's Anglesea. v8, 10 Dec 2026 (Josh: "automate and harden" after the Biodynamic sweet potato sat
+// new-stock-setup — Poppie's Anglesea. v9, 10 Dec 2026 (Josh: Supabase improvements): the sweep key check retries once on a
+//   database error and answers 503 instead of 401, so a hiccup is no longer reported as a wrong key.
+// v8, 10 Dec 2026 (Josh: "automate and harden" after the Biodynamic sweet potato sat
 //   waiting on Josh with nobody told). v8: the AI names WHAT a person must check (doubt) when it is under 0.8; each
 //   count job that started a set-up gets the receipt's setup_status (staff see "Waiting on Josh", not "being set up");
 //   the 15-minute pg_cron sweep (migration 20261219_new_stock_hardening) calls { sweep } with x-poppies-sweep-key, checked
@@ -218,8 +220,11 @@ Deno.serve(async (req) => {
   if (!hook) {
     // the 15-minute cron: its Vault key may run the sweep and nothing else
     if (!p.sweep || Object.keys(p).length !== 1 || sweepKey.length < 32 || sweepKey.length > 128) return json({ error: "unauthorised" }, 401);
-    const ok = await SB.rpc("new_stock_sweep_key_ok", { p_key: sweepKey });
-    if (ok.error || ok.data !== true) return json({ error: "unauthorised" }, 401);
+    // v9: a database hiccup on the key check is not a wrong key: try once more, and answer 503 (not 401) if it persists
+    let ok = await SB.rpc("new_stock_sweep_key_ok", { p_key: sweepKey });
+    if (ok.error) { await new Promise((r) => setTimeout(r, 400)); ok = await SB.rpc("new_stock_sweep_key_ok", { p_key: sweepKey }); }
+    if (ok.error) return json({ error: "key check unavailable, try again" }, 503);
+    if (ok.data !== true) return json({ error: "unauthorised" }, 401);
   }
   try {
     if (p.selfcheck) {
