@@ -62,7 +62,7 @@ test('Today: "Notes for next shift" sits at the top of Today, in server order, w
   const a = notesPage();
   await a.run('homeScreen()'); await flush();
   const h = a.app();
-  assert.match(h, /Notes for next shift<\/h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm\(\)">Add a note<\/button><button class="secondary small" onclick="calendarScreen\(\)">Open calendar/);
+  assert.match(h, /Notes for next shift<\/h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm\(\)">Add a note<\/button><button class="secondary small" onclick="noteForm\(\{ kind: 'use_soon' \}\)">Add use-by date/);
   assert.ok(h.indexOf('Notes for next shift') < h.indexOf('id="dlv"'), 'notes come before Deliveries to finish');
   const n = a.el('notes').innerHTML;
   const order = ['Open ricotta', 'Berries', 'Half the pots', 'Courier Monday', 'Till 2 sticky'].map(t => n.indexOf(t));
