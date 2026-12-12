@@ -372,7 +372,7 @@ test('Today task sections use existing reads, distinguish errors from zero and h
   const a = tabsPage({today:true}); await tick();
   assert.equal(a.calls.length,1);
   assert.doesNotMatch(a.app(),/shift-links|week-fold|Produce prices|Customer enquiries/);
-  assert.match(a.app(),/id="calstrip"[\s\S]*goTab\('deliveries'\)">Receive delivery[\s\S]*goTab\('stock'\)">Low stock[\s\S]*Notes for next shift/);
+  assert.match(a.app(),/id="calstrip"[\s\S]*calendarScreen\(\)">Open calendar[\s\S]*goTab\('stock'\)">Low stock[\s\S]*Notes for next shift/);
   assert.match(a.el('calstrip').innerHTML,/Coming up[\s\S]*class="mini-day"/);
   assert.equal((a.el('calstrip').innerHTML.match(/data-day=/g)||[]).length,42);
   assert.match(a.el('dlv').innerHTML,/Tags &amp; counts \(1\)/);
