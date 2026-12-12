@@ -279,3 +279,29 @@ test('Grocer use-by reviews follow Melbourne calendar days without writing price
   assert.doesNotMatch(hint(-1),/Review markdown/);
   assert.equal(a.posts().length,0);
 });
+
+test('Labels to print: shows the Square item name and shelf price, and says plainly when either is missing (12 Dec 2026)', async () => {
+  const rows = [
+    { receipt_id: 'a', kind: 'count', description: 'Lettuce BABY COS - Test', revision: 0, square: [{ item: 'Cos Lettuce', variation: 'Baby (Organic)', price: 4.5, linked: true, found: true, archived: false }] },
+    { receipt_id: 'b', kind: 'count', description: 'No price <x>', revision: 0, square: [{ item: 'Kale <b>', variation: null, price: null, linked: true, found: true, archived: true }] },
+    { receipt_id: 'c', kind: 'count', description: 'Not linked', revision: 0, square: [{ item: null, variation: null, price: null, linked: false, found: false, archived: false }] },
+    { receipt_id: 'd', kind: 'count', description: 'Gone', revision: 0, square: [{ item: null, variation: null, price: null, linked: true, found: false, archived: false }] },
+    { receipt_id: 'e', kind: 'count', description: 'Empty', revision: 0, square: [] },
+    { receipt_id: 'f', kind: 'count', description: 'Old server', revision: 0 },
+    { receipt_id: 'g', kind: 'photo', supplier: 'Gift Test', revision: 0, square: [1, 2, 3, 4, 5].map(i => ({ item: 'Mug ' + i, variation: 'Blue', price: 10 + i, linked: true, found: true, archived: false })) },
+  ];
+  const a = page(async p => p === '/shift' ? [200, { labels_ready: rows, labels_printed: [{ ...rows[0], receipt_id: 'p', revision: 1 }] }] : DEFAULT);
+  await a.run('homeScreen()'); await flush();
+  const l = a.el('labels').innerHTML;
+  const row = id => l.split('saveLabel(&quot;' + id + '&quot;')[0].split('print-row').pop();
+  assert.match(row('a'), /Square: <b>Cos Lettuce — Baby \(Organic\)<\/b> · <b>Shelf price \$4\.50<\/b>/);
+  assert.match(row('b'), /Kale &lt;b&gt;<\/b> <span class="sq-warn">\(archived in Square\)<\/span> · <span class="sq-warn">No shelf price in Square/);
+  assert.match(row('c'), /Not linked to a Square item yet/);
+  assert.match(row('d'), /Square item not found in the app/);
+  assert.match(row('e'), /No Square item linked/);
+  assert.doesNotMatch(row('f'), /Square:|sq-warn|sq-line/, 'older server: row unchanged');
+  assert.match(row('g'), /Mug 3[\s\S]*\+2 more — tap View items/);
+  assert.doesNotMatch(row('g'), /Mug 4/);
+  assert.match(l, /Printed labels[\s\S]*Cos Lettuce — Baby \(Organic\)[\s\S]*Shelf price \$4\.50[\s\S]*Undo/);
+  assert.equal(a.posts().length, 0);
+});

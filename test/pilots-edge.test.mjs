@@ -161,3 +161,14 @@ test('shift labels reject malformed input, stale state and uncertain saves',asyn
  assert.equal((await go(rpcStub({data:{ok:false}}).rpc,"POST","/shift/label",b)).status,409);
  assert.equal((await go(rpcStub({error:{message:"error"}}).rpc,"POST","/shift/label",b)).status,503);
 });
+
+test('shift: labels carry the allowlisted Square name and price; absent stays absent', async () => {
+  const sq = { item: 'Cos Lettuce', variation: 'Baby (Organic)', price: 4.5, linked: true, found: true, archived: false, variation_id: 'X', cost: 2.5 };
+  const { rpc } = rpcStub({ data: { labels_ready: [{ receipt_id: 'r', kind: 'count', revision: 0, square: [sq, 'junk', { linked: 'yes', price: 'abc' }] }],
+    labels_printed: [{ receipt_id: 'p', kind: 'count', revision: 1 }] }, error: null });
+  const r = await go(rpc, 'GET', '/shift');
+  assert.deepEqual(r.body.labels_ready[0].square, [
+    { item: 'Cos Lettuce', variation: 'Baby (Organic)', price: 4.5, linked: true, found: true, archived: false },
+    { item: null, variation: null, price: null, linked: false, found: false, archived: false }]);
+  assert.ok(!('square' in r.body.labels_printed[0]));
+});
