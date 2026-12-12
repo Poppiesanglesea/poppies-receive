@@ -22,7 +22,7 @@ const REQUIRED = {
   'retail.ts': ['export async function retailRoute', 'export async function retailOwnerRoute', 'delivery_retail_answer', 'delivery_retail_lines_list', 'delivery_retail_search', 'delivery_retail_promote', 'uncertain'],
   'ordering.ts': ['export async function orderRoute', 'export async function orderOwnerRoute', 'order_request_add', 'order_request_list_open',
                   'order_request_set_status', 'order_item_search', 'order_due_today', 'order_schedule_list', 'order_schedule_upsert', 'uncertain'],
-  'pilots.ts': ['export async function pilotRoute', 'shift_handover', 'claim_report', 'claim_update', 'claim_list', 'uncertain', '"claim-photos"', 'p_photo_path'],
+  'pilots.ts': ['export async function pilotRoute', 'shift_label_board', 'shift_label_set', 'claim_report', 'claim_update', 'claim_list', 'uncertain', '"claim-photos"', 'p_photo_path'],
   'notes.ts': ['export async function noteRoute', 'shift_notes_list', 'shift_note_add', 'shift_note_done', 'shift_note_pin', 'shift_notes_history', 'owner_only', 'uncertain', 'signed link'],
   'garden.ts': ['export async function gardenRoute', 'garden_catalogue', 'garden_media_add', 'garden_media_remove', 'garden_unmatched_add', 'garden_unmatched_list', 'garden_unmatched_done', 'uncertain'],
   'calendar.ts': ['export async function calendarRoute', 'calendar_range', 'calendar_note_add', 'calendar_note_mark', 'calendar_note_stop', 'uncertain'],
