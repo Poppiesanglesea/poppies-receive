@@ -29,7 +29,8 @@ function page(routes, { owner = false } = {}) {
     },
   });
   const run = s => vm.runInContext(s, ctx);
-  run(script);
+  // Keep archived ordering scenarios covered in this isolated fixture only.
+  run(script.replace('const ORDER_GUIDE_ENABLED = false;', 'const ORDER_GUIDE_ENABLED = true;'));
   return { run, el, calls, copied: () => copied, app: () => el('app').innerHTML };
 }
 const flush = () => new Promise(r => setImmediate(r));
