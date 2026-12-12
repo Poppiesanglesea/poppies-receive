@@ -88,9 +88,9 @@ import { enquiryRoute } from "./enquiries.ts";
 // v39 (7 Dec 2026): Customer enquiries on the Stock tab (enquiries.ts). GET/POST /enquiries, POST /enquiries/:id/status
 //   and /enquiries/:id/remove. Needs migration 20261217_customer_enquiries (before it, /enquiries answers "Couldn't load
 //   the customer enquiries." and Running low still works).
-export const BUILD = "delivery-app v40 2026-12-12 grocer-inbox";
+export const BUILD = "delivery-app v41 2026-12-12 shared-labels";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "319597c011f708f8b04c8afa84f631955b4c8081db3b966a4f40f9a630553d7d", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca", notes: "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710" };
+export const SOURCE_SHA = { index: "df775a90e6add78cb132f3624124c0d293000b5ff6e73cdcb1b1f4994983c4fc", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "c440f15e161de3824d6f517df59f7df8aef08055e9aa2ee8ac2b5fd9f6db7291", notes: "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -387,7 +387,7 @@ const handle = async (req: Request): Promise<Response> => {
       if (out) return json(out.body, out.status);
     }
     // ---- Staff pilots (v27): This shift, short/damaged claims
-    if (path === "/shift" || path.startsWith("/claims")) {
+    if (path === "/shift" || path === "/shift/label" || path.startsWith("/claims")) {
       const staff = async () => (await cfg("delivery_staff_names")).split(",").map((n) => n.trim()).filter(Boolean);
       // deno-lint-ignore no-explicit-any
       const out = await pilotRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>,
