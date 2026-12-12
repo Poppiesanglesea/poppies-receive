@@ -80,8 +80,18 @@ const pick = (o: any, keys: [string, number | "num" | "any"][]) =>
   Object.fromEntries(keys.map(([k, t]) => [k, t === "num" ? num(o?.[k]) : t === "any" ? (o?.[k] ?? null) : str(o?.[k], t as number)]));
 const REQ: [string, number | "num" | "any"][] = [["id", "num"], ["name", 200], ["supplier", 200], ["department", 40], ["qty_hint", 60],
   ["note", 300], ["requested_by", 40], ["requested_at", 40], ["status", 20], ["closed_at", 40], ["closed_by", 40]];
-const labelFields = (x: unknown) => pick(x, [["receipt_id", 60], ["kind", 10], ["supplier", 200], ["department", 40],
-  ["at", 40], ["description", 300], ["revision","num"]]);
+// v42 (12 Dec 2026): each label carries its Square item name and shelf price from the synced catalogue
+// (db/migrations/20261221_label_square_name_price.sql). Absent from an older database: the field is then left out.
+const bool = (v: unknown) => v === true;
+const squareLine = (x: unknown) => ({ ...pick(x, [["item", 200], ["variation", 200], ["price", "num"]]),
+  linked: bool((x as any)?.linked), found: bool((x as any)?.found), archived: bool((x as any)?.archived) });
+const labelFields = (x: unknown) => {
+  const o: Record<string, unknown> = pick(x, [["receipt_id", 60], ["kind", 10], ["supplier", 200], ["department", 40],
+    ["at", 40], ["description", 300], ["revision","num"]]);
+  const sq = (x as any)?.square;
+  if (Array.isArray(sq)) o.square = sq.slice(0, 50).filter(isObj).map(squareLine);
+  return o;
+};
 export function shapeShift(d: any) {
   return {
     today: str(d?.today, 10), since: str(d?.since, 40), now: str(d?.now, 40),

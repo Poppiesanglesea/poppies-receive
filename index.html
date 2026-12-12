@@ -301,7 +301,7 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 .work-fold{border-top:1px solid var(--line);margin-top:12px}
 .work-fold summary{cursor:pointer;font-weight:650;padding:15px 0;color:var(--brand-2)}
 .print-row,.print-buttons{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.print-row{justify-content:space-between;padding:12px 0}.print-buttons button{min-height:44px}
+.print-row{justify-content:space-between;padding:12px 0}.sq-line{display:inline-block;margin-top:4px}.sq-warn{color:var(--warn);font-weight:600}.print-buttons button{min-height:44px}
 #notes-head{margin-top:8px;flex-wrap:wrap}#notes-head .row{flex-wrap:wrap}
 @media(max-width:550px){#notes-head h2{font-size:18px}#notes-head .row{width:100%}#notes-head button{flex:1}}
 </style>
@@ -3664,11 +3664,27 @@ const SETUP_DONE = { automatic: "being set up automatically", manual: "Josh will
 const SETUP_DONE_STATE = { needs_josh: "waiting on Josh to check it", failed: "set-up problem, Josh told", ready: "set up in Square", awaiting_price: "in Square, waiting for a price" };
 const setupDone = (t) => (t.setup === "automatic" && SETUP_DONE_STATE[t.setup_status]) || SETUP_DONE[t.setup] || "sent for checking";
 // Confirm work already done in Square. Never infer printing from opening a receipt.
+// Square item name and shelf price for a label row (12 Dec 2026): straight from the app's synced copy of Square, so staff
+// can find the item under Items and check the price on the label. Nothing is guessed; a missing link or price says so.
+function labelSquareLine(q) {
+  if (!q || q.linked !== true) return `<span class="sq-warn">Not linked to a Square item yet. Ask Josh.</span>`;
+  if (q.found !== true) return `<span class="sq-warn">Square item not found in the app. Check in Square before printing.</span>`;
+  const nm = [q.item, q.variation].filter(Boolean).map(esc).join(" — ");
+  const pr = typeof q.price === "number" && q.price > 0 ? `<b>Shelf price ${esc(money(q.price))}</b>` : `<span class="sq-warn">No shelf price in Square</span>`;
+  return `Square: <b>${nm || "(no name)"}</b>${q.archived === true ? ` <span class="sq-warn">(archived in Square)</span>` : ""} · ${pr}`;
+}
+function labelSquare(x) {
+  if (!Array.isArray(x.square)) return "";   // older server: show the row as before
+  if (!x.square.length) return `<br><span class="sq-line"><span class="sq-warn">No Square item linked. Ask Josh.</span></span>`;
+  const shown = x.square.slice(0, 3), more = x.square.length - shown.length;
+  return shown.map(q => `<br><span class="sq-line">${labelSquareLine(q)}</span>`).join("")
+    + (more > 0 ? `<br><span class="muted">+${more} more — tap View items</span>` : "");
+}
 function labelRow(x, printed) {
   const name = x.kind === "count" ? (x.description || "New product") : [x.supplier,deptLabel(x.department||"")].filter(Boolean).join(" · ");
   const action = printed ? "Undo" : x.kind==="photo" ? "Mark all printed" : "Mark printed";
   const ready = typeof x.receipt_id==="string" && Number.isSafeInteger(x.revision) && x.revision>=0;
-  return `<div class="print-row"><span><b>${esc(name)}</b><br><span class="muted">${printed?"Marked printed":"In Square — print the label"} · set up ${esc(tm(x.at))}</span></span>
+  return `<div class="print-row"><span><b>${esc(name)}</b>${labelSquare(x)}<br><span class="muted">${printed?"Marked printed":"In Square — print the label"} · set up ${esc(tm(x.at))}</span></span>
     <div class="print-buttons">${x.kind==="photo" ? `<button class="secondary small" onclick="itemsScreen(${ja(x.receipt_id)})">View items</button>` : ""}
     ${ready ? `<button class="${printed?"secondary":"primary"} small" onclick="saveLabel(${ja(x.receipt_id)},${!printed},${x.revision},this)">${action}</button>` : ""}</div></div>`;
 }
