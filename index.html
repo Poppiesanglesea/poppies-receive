@@ -257,6 +257,26 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 .inbox-row{padding:12px 0;overflow-wrap:anywhere;border-top:1px solid var(--line-2);font-size:15px}
 .inbox-row .muted{margin:5px 0 8px}
 .inbox-selected{background:var(--brand-soft);outline:2px solid var(--brand);padding:10px!important;border-radius:8px}
+/* Order board: keep the pack stepper with its product on a narrow screen. */
+.draft-box{padding:14px;border-radius:12px;background:var(--brand-soft);margin:14px 0}
+.draft-total,.supplier-jumps{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.draft-total{justify-content:space-between;color:var(--brand-2);font-variant-numeric:tabular-nums}
+.draft-box button{margin-top:10px}
+.supplier-jumps{margin:14px 0}
+.sales-guide{font-size:14px;color:var(--brand-2);font-weight:600;margin-top:6px}
+.order-caution{color:var(--warn);font-size:14px;font-weight:500;margin:5px 0}
+.order-review pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
+.due .qty button{min-height:44px;min-width:44px}
+@media(max-width:600px){
+ .due.card,.due.card:has(>table){overflow:visible}
+ .due.card table.duet,.due .duet tbody,.due .duet tr.dl,.due .duet td{display:block;min-width:0;width:100%;max-width:100%}
+ .due .duet tr.dl{padding:10px 0}
+ .due .duet td{padding:4px 0;overflow-wrap:anywhere}
+ .due .duet td:last-child{text-align:right}
+ .due .qty{display:inline-flex;align-items:center;gap:6px}
+ .due .qty input{width:70px;height:44px}
+ .due button{white-space:normal}
+}
 </style>
 </head>
 <body>
@@ -2432,7 +2452,7 @@ function lowDone(b) {
 let DUE = { date: null, suppliers: [], unscheduled: [] }, QTY = {}, dueTick = null;
 async function dueScreen(offset = 0, msg = "") {
   const date = melDate(offset);
-  $(`<h2>Orders due ${offset ? "tomorrow" : "today"}</h2><div class="spinner"></div>`);
+  $(`<h2>Orders due ${offset>1 ? esc(dday(date)) : offset ? "tomorrow" : "today"}</h2><div class="spinner"></div>`);
   RETRY = () => dueScreen(offset);
   const v = VIEW, r = await api("/owner/due-today?date=" + date);
   if (v !== VIEW) return;
@@ -2460,16 +2480,86 @@ function dueOrder(list) {
   return list.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || (minsLeft(a.s) ?? 0) - (minsLeft(b.s) ?? 0) || dueName(a.s).localeCompare(dueName(b.s)));
 }
 // keyed by product, or by the staff request for a typed item, so removing a closed line never shifts another line's quantity
-const qtyKey = (s, l, j) => `${DUE.date}|${s.schedule_key || s.supplier}|${l.stock_item_id ?? "r" + (((l.requests || [])[0] || {}).id ?? j)}`;
+const qtyKey = (s, l, j) => `${DUE.date}|${s.schedule_key || s.supplier}|${l.stock_item_id ?? "r" + (((l.requests || [])[0] || {}).id ?? j)}|${incomingDay(l)||""}|${activeReqs(l).some(q=>q.status==="on_order")?"on":""}|${l.pack_label||""}|${l.guide?.verify_pack?"review":""}`;
 const activeReqs = (l) => (l.requests || []).filter(q => q.status === "open" || q.status === "on_order");
-const dueIncoming = l => activeReqs(l).some(q=>q.expected_day);
-function lineQty(s, l, j) { const k = qtyKey(s, l, j); return k in QTY ? QTY[k] : (!dueIncoming(l) && l.needs_order && l.order_packs != null ? Number(l.order_packs) : 0); }
+// Owner decision support. Quantities are order packs. Square movement is in retail count units.
+const incomingDay = l => l.expected_day || activeReqs(l).find(q=>q.expected_day)?.expected_day;
+const dueIncoming = l => !!incomingDay(l) || activeReqs(l).some(q=>q.status==="on_order");
+const orderManual = l => dueIncoming(l) || l.guide?.verify_pack || l.planning_basis==="manual_retail_sales";
+function lineQty(s,l,j) {
+  const key=qtyKey(s,l,j);
+  return key in QTY ? QTY[key] : (!orderManual(l) && l.needs_order && Number(l.order_packs)>0 ? Number(l.order_packs) : 0);
+}
+function salesGuide(l) {
+  const g=l.guide;
+  if(!g || !g.through || g.sold7==null || g.sold28==null || !l.count_unit) return "";
+  const week=Number(g.sold7), four=Number(g.sold28);
+  if(!Number.isFinite(week) || !Number.isFinite(four) || week<0 || four<week) return '<div class="muted">Check Square sales</div>';
+  const qty=n=>Number(n.toFixed(3)), u=esc(l.count_unit);
+  return `<div class="sales-guide">Sold ${qty(week)} ${u} in 7 days · ${qty(four)} in 28 days</div><div class="muted">4-week average ${qty(four/4)} ${u}/week · to ${esc(dday(g.through))}</div>`;
+}
+function lineGuide(l,s) {
+  const g=l.guide||{}, hints=[];
+  if(g.verify_pack) hints.push('<div class="order-caution">Check supplier, pack and cost before choosing a quantity.</div>');
+  if(dueIncoming(l)) hints.push('<div class="order-caution">'+(incomingDay(l)?'Invoiced for '+esc(dday(incomingDay(l))):'Already on order')+' · excluded unless you enter a quantity.</div>');
+  if(!dueIncoming(l) && l.planning_basis==="stock" && Number(l.on_hand)>=0 && l.on_hand!=null && g.cover!=null && Number(g.cover)>=0) {
+    const days=Number(g.cover), lead=Number(s.lead_days);
+    const risk=s.schedule_confirmed_on && lead>0 && days<lead;
+    hints.push('<div class="'+(risk?'order-caution':'muted')+'">'+Number(days.toFixed(1))+' days of cover'+(risk?' · less than lead time':'')+'</div>');
+  }
+  if(g.cost>0 && !g.verify_pack) hints.push('<div class="muted">'+money(g.cost)+' per order pack</div>');
+  return salesGuide(l)+hints.join("");
+}
+function draftTotals(s) {
+  const totals={selected:0,known:0,cents:0,unknown:0,confirm:0,incoming:0};
+  s.lines.forEach((l,j)=>{
+    const n=lineQty(s,l,j),cost=Number(l.guide?.cost);
+    if(dueIncoming(l)) totals.incoming++;
+    if(n>0) {
+      totals.selected++;
+      if(cost>0 && !l.guide?.verify_pack && Number.isFinite(cost)){
+        totals.known++; totals.cents+=Math.round(n*Math.round(cost*100));
+      } else totals.unknown++;
+    } else if(!dueIncoming(l) && !(qtyKey(s,l,j) in QTY) && activeReqs(l).length) totals.confirm++;
+  });
+  return totals;
+}
+function draftSummary(s) {
+  const t=draftTotals(s), value=t.cents/100;
+  const details=[t.known+" priced", t.unknown?t.unknown+" without cost":"",t.confirm?t.confirm+" need a quantity":"",t.incoming?t.incoming+" incoming or on order":""].filter(Boolean);
+  let minimum="";
+  if(s.min_order_confirmed===true && Number(s.min_order_value)>0 && t.selected){
+    const gap=Math.round(Number(s.min_order_value)*100)-t.cents;
+    minimum=gap<=0?"Priced lines reach the stated minimum":t.unknown || t.confirm ? "Check the minimum after pricing remaining items" : money(gap/100)+" below the stated minimum";
+  }
+  return `<div class="draft-total"><strong>Draft · ${plural(t.selected,"line")}</strong><b>${t.known?"≈ "+money(value):t.selected?"Cost unknown":"No packs selected"}</b></div>
+    <div class="muted">${details.join(" · ")}</div>${minimum?`<div class="order-caution">${minimum}</div>`:""}
+    ${t.known?'<div class="muted">Estimate only. Confirm GST and freight with the supplier.</div>':""}`;
+}
+function updateDraft(i) {
+  const s=DUE.suppliers[i],box=document.getElementById("draft"+i),preview=document.getElementById("preview"+i),msg=document.getElementById("cp"+i);
+  if(box) box.innerHTML=draftSummary(s);
+  if(preview) preview.textContent=orderText(i);
+  if(msg) msg.textContent="";
+}
+function deliveryGuide(s) {
+  const days=(s.delivery_days||[]).filter(d=>WEEK.includes(d));
+  const lead=Number(s.lead_days);
+  const info=[days.length?"Delivery days "+days.join(", "):"",lead>0?lead+" day"+(lead===1?"":"s")+" lead time":""].filter(Boolean);
+  if(!info.length) return '<p class="muted">Delivery timing unknown · check with supplier</p>';
+  return '<p class="muted" style="margin:4px 0">'+esc(info.join(" · "))+'</p>';
+}
+function showDraft(i) {
+  const box=document.getElementById("review"+i);
+  if(box) { box.open=true; jumpTo("review"+i); }
+}
 function nudge(i, j, d) {
   const s = DUE.suppliers[i], l = s.lines[j], k = qtyKey(s, l, j);
   QTY[k] = Math.max(0, lineQty(s, l, j) + d);
   const el = document.getElementById(`q${i}_${j}`); if (el) el.value = QTY[k];
+  updateDraft(i);
 }
-function setQty(i, j, val) { const s = DUE.suppliers[i], l = s.lines[j], n = Number(val); QTY[qtyKey(s, l, j)] = Number.isFinite(n) && n >= 0 ? n : 0; }
+function setQty(i, j, val) { const s = DUE.suppliers[i], l = s.lines[j], n = Number(val); QTY[qtyKey(s, l, j)] = Number.isFinite(n) && n >= 0 ? n : 0; updateDraft(i); }
 function reqButtons(q) {
   return `<span id="rq${q.id}">${q.status === "on_order" ? '<span class="pill">on order</span> ' : `<button class="secondary small" onclick="reqStatus(${q.id},'on_order')">On order</button> `}<button class="secondary small" onclick="reqStatus(${q.id},'cancelled')">Cancel</button></span>`;
 }
@@ -2477,19 +2567,19 @@ function reqButtons(q) {
 function lineRow(s, i, l, j, opt = {}) {
   const src = l.source === "staff" ? '<span class="pill staff">Staff</span>' : l.source === "both" ? '<span class="pill staff">Staff</span><span class="pill">Suggested</span>' : opt.plain ? "" : '<span class="pill">Suggested</span>';
   const hold = l.hold_reason && !(opt.shared && opt.shared.has(l.hold_reason)) ? `<div class="note" style="margin:4px 0;padding:6px 10px">${esc(l.hold_reason)}</div>` : l.check_count && l.source !== "staff" ? `<span class="pill warn">check the count</span>` : "";
-  const reqs = (dueIncoming(l) ? '<div class="note">Delivery expected. Left out of the copied order unless you choose a quantity.</div>' : "") + (l.requests || []).map(q => `<div class="muted">${reqWho(q)} ${reqButtons(q)}</div>`).join("");
-  const info = [l.pack_label, l.on_hand != null ? "on hand " + num(l.on_hand) : "", l.last_delivery ? "last in " + dday(l.last_delivery) : ""].filter(Boolean).map(esc).join(" · ");
-  return `<tr class="dl" data-n="${esc(String(l.name || "").toLowerCase())}" style="border-top:1px solid var(--line)"><td><b>${esc(l.name)}</b> ${src}${info ? `<div class="muted">${info}</div>` : ""}${hold}${reqs}</td>
-    <td style="text-align:right;white-space:nowrap"><span class="qty"><button class="secondary" onclick="nudge(${i},${j},-1)">−</button><input id="q${i}_${j}" inputmode="numeric" value="${esc(lineQty(s, l, j))}" onchange="setQty(${i},${j},this.value)"><button class="secondary" onclick="nudge(${i},${j},1)">+</button></span></td></tr>`;
+  const reqs = (l.requests || []).map(q => `<div class="muted">${reqWho(q)} ${reqButtons(q)}</div>`).join("");
+  const info = [l.pack_label, l.on_hand != null && !dueIncoming(l) && Number(l.on_hand)>=0 ? "on hand " + num(l.on_hand) + " " + (l.count_unit || "") : "", l.last_delivery && !dueIncoming(l) ? "last in " + dday(l.last_delivery) : ""].filter(Boolean).map(esc).join(" · ");
+  return `<tr class="dl" data-n="${esc(String(l.name || "").toLowerCase())}" style="border-top:1px solid var(--line)"><td><b>${esc(l.name)}</b> ${src}${info ? `<div class="muted">${info}</div>` : ""}${lineGuide(l,s)}${hold}${reqs}</td>
+    <td style="text-align:right;white-space:nowrap"><span class="qty"><button class="secondary" aria-label="Decrease ${esc(l.name)}" onclick="nudge(${i},${j},-1)">−</button><input id="q${i}_${j}" aria-label="Order quantity for ${esc(l.name)}" inputmode="decimal" value="${esc(lineQty(s, l, j))}" oninput="setQty(${i},${j},this.value)" onchange="this.value=lineQty(DUE.suppliers[${i}],DUE.suppliers[${i}].lines[${j}],${j})"><button class="secondary" aria-label="Increase ${esc(l.name)}" onclick="nudge(${i},${j},1)">+</button></span></td></tr>`;
 }
 function dueCard(s, i) {
   const m = minsLeft(s), cls = m == null ? "" : m <= 0 ? " closed" : m <= 60 ? " soon" : "";
   const main = [], manual = [];
   // check_shelves (set per schedule): every line without a staff request goes under "Check shelves"
-  s.lines.forEach((l, j) => ((!(l.requests || []).length && (s.check_shelves || (l.planning_basis === "manual_retail_sales" && !l.needs_order))) ? manual : main).push([l, j]));
+  s.lines.forEach((l, j) => ((!dueIncoming(l) && !(l.requests || []).length && (s.check_shelves || (l.planning_basis === "manual_retail_sales" && !l.needs_order))) ? manual : main).push([l, j]));
   // 4 Dec tidy-up: lines with no suggestion and no staff request ("choose quantity manually", old history, count it)
   // fold into "No suggestion" so what to order shows first. A quantity typed on one stays there (keyed per product).
-  const check = main.filter(([l]) => !l.needs_order && !(l.requests || []).length);
+  const check = main.filter(([l]) => !dueIncoming(l) && !l.needs_order && !(l.requests || []).length);
   for (const x of check) main.splice(main.indexOf(x), 1);
   // a hold reason on 3+ lines of a list shows once above that list, not on every line
   const sharedOf = (rows) => { const c = {}; rows.forEach(([l]) => { if (l.hold_reason) c[l.hold_reason] = (c[l.hold_reason] || 0) + 1; }); return new Set(Object.keys(c).filter(k => c[k] >= 3)); };
@@ -2498,17 +2588,20 @@ function dueCard(s, i) {
   const search = (n, id) => n >= 15 ? `<input type="search" placeholder="Find an item…" aria-label="Find an item" style="margin:8px 0" oninput="filterDue('${id}',this.value)">` : "";
   const target = [CHANNEL[s.order_channel] || (s.order_channel ? esc(s.order_channel) : ""), s.order_target ? esc(s.order_target) : ""].filter(Boolean).join(" · ") || '<span class="pill warn">order method not set</span>';
   const min = s.min_order_value != null ? `Minimum ${money(s.min_order_value)}${s.min_order_confirmed ? "" : " (unconfirmed)"}` : "Minimum not known";
-  const basket = s.basket_estimate != null ? ` · basket about ${money(s.basket_estimate)} from ${s.basket_lines} line${s.basket_lines === 1 ? "" : "s"} with a known cost` : "";
-  return `<div class="card due${cls}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3 style="margin:0">${esc(dueName(s))}</h3>
+  const basket = !s.lines.some(l=>l.guide || dueIncoming(l)) && s.basket_estimate != null ? ` · original basket about ${money(s.basket_estimate)} from ${s.basket_lines} line${s.basket_lines === 1 ? "" : "s"} with a known cost` : "";
+  return `<div id="supplier${i}" class="card due${cls}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3 style="margin:0">${esc(dueName(s))}</h3>
     <b id="cd${i}" style="color:${m != null && m <= 60 ? "var(--warn)" : "var(--ink)"}">${untilText(m)}</b></div>
     <p class="muted" style="margin:4px 0">${s.cutoff_local ? "Cut-off " + esc(String(s.cutoff_local).slice(0, 5)) + " · " : ""}${target}</p>
     <p class="muted" style="margin:4px 0">${min}${basket}</p>
+    ${deliveryGuide(s)}
     ${s.standing_order ? `<p style="margin:4px 0"><span class="pill">Standing order</span> ${esc(s.standing_order_note || "")}</p>` : ""}
     ${s.schedule_confirmed_on ? "" : '<span class="pill warn">schedule not confirmed</span>'}
+    <div class="draft-box"><div id="draft${i}" aria-live="polite">${draftSummary(s)}</div><button class="secondary small" onclick="showDraft(${i})">Review draft</button></div>
     ${main.length ? `${notes(shMain)}${search(main.length, "dm" + i)}<table id="dm${i}" class="duet" style="margin-top:8px">${main.map(([l, j]) => lineRow(s, i, l, j, { shared: shMain })).join("")}</table>` : manual.length ? "" : `<p class="muted">Nothing suggested to order.</p>`}
     ${check.length ? `<details style="margin-top:8px"><summary>No suggestion — check these (${check.length})</summary>${notes(shChk)}${search(check.length, "dc" + i)}<table id="dc${i}" class="duet">${check.map(([l, j]) => lineRow(s, i, l, j, { shared: shChk })).join("")}</table></details>` : ""}
     ${manual.length ? `<details style="margin-top:8px"><summary>Check shelves — manual lines (${manual.length})</summary>${shMan.size ? notes(shMan) : '<p class="muted">Recent sales are a guide only.</p>'}${search(manual.length, "dx" + i)}<table id="dx${i}" class="duet">${manual.map(([l, j]) => lineRow(s, i, l, j, { shared: shMan, plain: true })).join("")}</table></details>` : ""}
-    <div class="row"><button class="secondary" onclick="copyOrder(${i})">Copy order</button><span id="cp${i}" class="muted"></span></div></div>`;
+    <details id="review${i}" class="order-review"><summary>Review order text</summary><p class="muted">Check the supplier portal for orders already placed. Copying won’t send an order or mark it as placed.</p><pre id="preview${i}">${esc(orderText(i))}</pre></details>
+    <div class="row"><button class="secondary" onclick="copyOrder(${i})">Copy order</button><button class="secondary small" onclick="jumpTo('supplier${i}')">Back to supplier</button><span id="cp${i}" class="muted"></span></div></div>`;
 }
 // a supplier with no lines at all (no suggestions, no staff requests) is listed in one line under the cards
 const emptyDue = s => !(s.lines || []).length;
@@ -2519,16 +2612,21 @@ function filterDue(id, q) {
   for (const r of t.querySelectorAll("tr.dl")) r.style.display = !q || r.dataset.n.includes(q) ? "" : "none";
 }
 function drawDue(msg = "") {
-  const t = DUE.offset ? 1 : 0;
-  const groups = {};
+  const t = DUE.offset || 0;
+  const label = t>1 ? esc(dday(DUE.date)) : t ? "tomorrow" : "today";
+  const menu = dueOrder(DUE.suppliers).filter(({s})=>!emptyDue(s));
+  const groups = Object.create(null);
   for (const q of DUE.unscheduled || []) (groups[q.supplier || "Supplier not known yet"] ||= []).push(q);
-  $(`<h2>Orders due ${t ? "tomorrow" : "today"} · ${esc(dday(DUE.date))}</h2>
-    <div class="row" style="margin-top:0"><button class="secondary small" onclick="homeScreen()">Back to Josh</button><button class="${t ? "secondary" : "primary"} small" onclick="dueScreen(0)">Today</button><button class="${t ? "primary" : "secondary"} small" onclick="dueScreen(1)">Tomorrow</button></div>
-    <p class="muted">Suggestions only — nothing is ordered from here. Quantity changes stay on this device.</p>${sheetAge()}
+  $(`<h2>Orders due ${label}${t>1?"":" · "+esc(dday(DUE.date))}</h2>
+    <div class="row" style="margin-top:0"><button class="secondary small" onclick="homeScreen()">Back to Josh</button><button class="${t ? "secondary" : "primary"} small" onclick="dueScreen(0)">Today</button><button class="${t===1 ? "primary" : "secondary"} small" onclick="dueScreen(1)">Tomorrow</button>
+      <select aria-label="Preview another order day" onchange="if(this.value)dueScreen(Number(this.value))"><option value="">Next 5 days</option>${[2,3,4,5,6].map(k=>`<option value="${k}" ${t===k?"selected":""}>${esc(dday(melDate(k)))}</option>`).join("")}</select></div>
+    ${t>1?'<p class="note">Schedule preview with current stock and requests. Check again on the order day.</p>':""}
+    ${menu.length>1?`<div class="supplier-jumps">${menu.map(({s,i})=>`<button class="secondary small" onclick="jumpTo('supplier${i}')">${esc(dueName(s))} · ${s.lines.length}</button>`).join("")}</div>`:""}
+    <p class="muted">Suggestions only — nothing is ordered from here. Draft quantities last until you reload this page. Choose produce quantities after checking the shelf.</p>${sheetAge()}
     ${msg ? `<div class="note">${esc(msg)}</div>` : ""}
-    ${DUE.suppliers.length ? dueOrder(DUE.suppliers).filter(({ s }) => !emptyDue(s)).map(({ s, i }) => dueCard(s, i)).join("") : `<p>No supplier has ${t ? "tomorrow" : "today"} as an order day. Set order days in the supplier calendar.</p>`}
-    ${DUE.suppliers.some(emptyDue) ? `<p class="muted">Also ordering ${t ? "tomorrow" : "today"}, nothing suggested: ${dueOrder(DUE.suppliers).map(x => x.s).filter(emptyDue).map(s => esc(dueName(s)) + (s.standing_order ? " (standing order)" : "")).join(", ")}.</p>` : ""}
-    ${Object.keys(groups).length ? `<h3>Running low — suppliers not ordering ${t ? "tomorrow" : "today"}</h3>${Object.keys(groups).sort().map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
+    ${DUE.suppliers.length ? dueOrder(DUE.suppliers).filter(({ s }) => !emptyDue(s)).map(({ s, i }) => dueCard(s, i)).join("") : `<p>No supplier has ${label} as an order day. Set order days in the supplier calendar.</p>`}
+    ${DUE.suppliers.some(emptyDue) ? `<p class="muted">Also ordering ${label}, nothing suggested: ${dueOrder(DUE.suppliers).map(x => x.s).filter(emptyDue).map(s => esc(dueName(s)) + (s.standing_order ? " (standing order)" : "")).join(", ")}.</p>` : ""}
+    ${Object.keys(groups).length ? `<h3>Running low — suppliers not ordering ${label}</h3>${Object.keys(groups).sort().map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
       `<div><span>${esc(q.name)}</span><span class="muted" style="text-align:right">${reqWho(q)} ${reqButtons(q)}</span></div>`).join("")}</div></div>`).join("")}` : ""}
     <div class="row"><button class="secondary" onclick="calScreen()">Supplier calendar</button><button class="secondary" onclick="homeScreen()">Back</button></div>`);
   SCREEN = "due";
@@ -2545,8 +2643,8 @@ function orderText(i) {
   return `Order for ${dueName(s)} — ${dday(DUE.date)}\n${out.join("\n") || "(no lines)"}\n`;
 }
 async function copyOrder(i) {
-  const text = orderText(i), el = document.getElementById("cp" + i);
-  try { await navigator.clipboard.writeText(text); if (el) el.textContent = "Copied."; }
+  const current = DUE, text = orderText(i), el = document.getElementById("cp" + i);
+  try { await navigator.clipboard.writeText(text); if (el && current===DUE && text===orderText(i)) el.textContent = "Copied."; }
   catch (e) { if (el) el.innerHTML = `<textarea style="width:100%;height:140px;font-size:15px" readonly>${esc(text)}</textarea>`; }
 }
 const REQ_OPS = {};
@@ -2569,10 +2667,18 @@ async function reqStatus(id, status) {
       // cancelled and received are final, so a confirmed close applies to whatever board is loaded now (a Today/Tomorrow
       // reload may have read the request before this change committed); the selected day and other edits are kept
       if (q.status === "cancelled" || q.status === "received") return markClosed(id, q.status);
-      if (model !== DUE) return;   // an open/on-order change: a newer load already has the server's state
+      // An on-order reply can arrive after a new board has loaded. Update matching requests there too.
       for (const s of DUE.suppliers) for (const l of s.lines) for (const x of l.requests || []) if (x.id === id) Object.assign(x, q);
       for (const x of DUE.unscheduled || []) if (x.id === id) Object.assign(x, q);
-      box = here && document.getElementById("rq" + id);
+      if (q.status==="on_order" && SCREEN==="due") {
+        for (const [i,s] of DUE.suppliers.entries()) for(const [j,l] of s.lines.entries()) {
+          if(!(l.requests||[]).some(x=>x.id===id)) continue;
+          const input=document.getElementById("q"+i+"_"+j);
+          if(input) input.value=lineQty(s,l,j);
+          updateDraft(i);
+        }
+      }
+      box = SCREEN==="due" && document.getElementById("rq" + id);
       if (box) box.innerHTML = q.status === "on_order" ? '<span class="pill">on order</span>' : `<span class="pill">${esc(q.status.replace("_", " "))}</span>`;
       return;
     }
