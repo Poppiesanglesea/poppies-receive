@@ -29,7 +29,7 @@ test('shift: allowlisted reply, no unlisted fields', async () => {
     low_on_order: [{ id: 3, name: 'Milk', status: 'on_order', op_body: { x: 1 } }], tags_done_today: 2, labels_ready: [], secret: 1 }, error: null });
   const r = await go(rpc, 'GET', '/shift');
   assert.equal(r.status, 200);
-  assert.equal(calls[0].fn, 'shift_handover');
+  assert.equal(calls[0].fn, 'shift_label_board');
   assert.deepEqual(r.body.counts_open, [{ task_id: 1, source_id: null, supplier: null, invoice_date: null, description: 'Kale' }]);
   assert.equal(r.body.low_on_order[0].name, 'Milk');
   assert.ok(!('op_body' in r.body.low_on_order[0]));
@@ -147,4 +147,17 @@ test('parseQty', () => {
   assert.equal(parseQty('2.5'), 2.5);
   assert.equal(parseQty(0), 0);
   for (const v of ['', ' ', null, undefined, -1, 1001, 'abc', NaN, Infinity, {}]) assert.equal(parseQty(v), null);
+});
+
+test('shift labels reject malformed input, stale state and uncertain saves',async()=>{
+ const {rpc,calls}=rpcStub({data:{ok:true,secret:true},error:null});
+ const b={receipt_id:OP,revision:0,printed:true};
+ for(const bad of [{revision:-1},{revision:null},{receipt_id:"bad"},{printed:1}]){
+   assert.equal((await go(rpc,"POST","/shift/label",{...b,...bad})).status,400);
+ }
+ assert.equal(calls.length,0);
+ assert.deepEqual((await go(rpc,"POST","/shift/label",b)).body,{ok:true});
+ assert.deepEqual(calls[0],{fn:"shift_label_set",args:{p_receipt:OP,p_revision:0,p_printed:true}});
+ assert.equal((await go(rpcStub({data:{ok:false}}).rpc,"POST","/shift/label",b)).status,409);
+ assert.equal((await go(rpcStub({error:{message:"error"}}).rpc,"POST","/shift/label",b)).status,503);
 });
