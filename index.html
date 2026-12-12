@@ -245,6 +245,18 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
  .cgrid .cd .ct:nth-child(n+6){display:none}
  .cgrid .dow{padding-inline:0}
 }
+#grocer-inbox:not(:empty){background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:16px}
+.inbox-title,#grocer-inbox summary{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.inbox-title{font-size:18px;letter-spacing:-.02em;font-weight:600;padding-bottom:10px}
+.inbox-title span{font-size:14px;font-weight:500;color:var(--brand-2)}
+#grocer-inbox summary{font-size:15px;cursor:pointer;min-height:48px;border-top:1px solid var(--line-2);font-weight:500}
+#grocer-inbox summary::-webkit-details-marker{display:none}
+#grocer-inbox summary b{margin-left:auto;background:var(--brand-soft);border-radius:12px;color:var(--brand-2);padding:2px 9px;font-variant-numeric:tabular-nums}
+#grocer-inbox summary:after{content:"";height:7px;width:7px;border-right:2px solid var(--brand);border-bottom:2px solid var(--brand);transform:rotate(45deg);margin-right:3px}
+#grocer-inbox details[open] summary:after{transform:rotate(225deg)}
+.inbox-row{padding:12px 0;overflow-wrap:anywhere;border-top:1px solid var(--line-2);font-size:15px}
+.inbox-row .muted{margin:5px 0 8px}
+.inbox-selected{background:var(--brand-soft);outline:2px solid var(--brand);padding:10px!important;border-radius:8px}
 </style>
 </head>
 <body>
@@ -526,7 +538,91 @@ function drawJoshButtons() {
   syncOwnerHints();
   if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row"><button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
+// Read-only owner exceptions. No contacts, invoice contents or cached inbox data on shared devices.
+let inboxRows = null;
+const inboxGroups = [
+  ["Check first",["held","gap","job"]],
+  ["Check before ordering",["earlier","expected"]],
+  ["Invoice lines to match",["line"]],
+  ["Stock and customers",["supplier","age","enquiry"]]
+];
+function inboxHint(x) {
+  const day = x.day ? dday(x.day) : "";
+  switch(x.kind) {
+    case "expected": return "Dated "+day+" · Check the incoming delivery before ordering more.";
+    case "earlier": return "Older invoice · "+day+". Check the shelf before marking this received.";
+    case "supplier": return "Supplier missing · Check the product in Square before ordering.";
+    case "age": return "Open for at least 7 days · Check whether it arrived.";
+    case "line": return day+" · Check the product and pack against the invoice.";
+    case "held": return "Held since "+day+" · Check the original invoice before retrying. Avoid duplicate entry.";
+    case "gap": return day+" · Check Xero and the invoice inbox before adding a copy.";
+    case "job": return day+" · Check the run log and last successful sync before retrying.";
+    case "enquiry": return "Check availability and follow up with the customer.";
+    default: return "Review this item.";
+  }
+}
+function inboxLink(x,i) {
+  if (Number.isSafeInteger(x.request_id)) return '<button class="secondary small" onclick="inboxRequest('+x.request_id+')">Check request</button>';
+  if(x.kind==="enquiry") return '<button class="secondary small" onclick="openEnquiries()">View enquiries</button>';
+  if(x.kind==="line" || x.kind==="gap" || x.kind==="held") return '<button class="secondary small" onclick="inboxDelivery('+i+')">Find delivery</button>';
+  return "";
+}
+async function inboxRequest(id) {
+  if(!OWNER_OK) return;
+  TAB="stock";
+  const load = lowScreen(), v = VIEW;
+  await load;
+  if(v!==VIEW || !LOW.owner || !OWNER_OK) return;
+  const row = document.getElementById("request-"+id);
+  if(row) { row.classList.add("inbox-selected"); jumpTo(row.id); }
+  else {
+    const head=document.getElementById("stock-head");
+    if(head) head.textContent="Request no longer on this list · check the latest entries";
+    jumpTo("stock-head");
+  }
+}
+async function inboxDelivery(i) {
+  if(!OWNER_OK || !inboxRows?.[i]) return;
+  const item=inboxRows[i];
+  CLAIM_PICK=false; TAB="deliveries"; RD.dept="All";
+  const load=deliveriesTab(),v=VIEW;
+  await load;
+  if(v!==VIEW || !OWNER_OK) return;
+  const head=document.getElementById("rd-head");
+  if(!head) return;
+  head.insertAdjacentHTML("afterend",`<div class="note"><b>${esc(item.title)}</b> · ${esc(item.detail)}<br>${esc(inboxHint(item))} <button class="secondary small" onclick="goTab('josh')">Back to Josh</button></div>`);
+  jumpTo("rd-head");
+}
+function inboxDraw() {
+  const el=document.getElementById("grocer-inbox");
+  if(!OWNER_OK || !el || !inboxRows) return;
+  const rows=inboxRows;
+  const sections=inboxGroups.map(([name,kinds])=>{
+    const matches=rows.map((x,i)=>({x,i})).filter(({x})=>kinds.includes(x.kind));
+    if(!matches.length) return "";
+    return `<details><summary>${esc(name)} <b>${matches.length}</b></summary>${matches.map(({x,i})=>
+      `<div class="inbox-row"><strong>${esc(x.title)}</strong><div>${esc(x.detail)}</div><div class="muted">${esc(inboxHint(x))}</div>${inboxLink(x,i)}</div>`).join("")}</details>`;
+  }).join("");
+  el.innerHTML=`<div class="inbox-title">Owner inbox <span>${rows.length ? rows.length+" to check" : "No exceptions"}</span></div>
+    ${sections}<div class="muted">Prices, orders and claims are below.</div>`;
+}
+async function inboxLoad(v=VIEW) {
+  if(!OWNER_OK || v!==VIEW) return;
+  const box=document.getElementById("grocer-inbox");
+  if(!box) return;
+  inboxRows=null;
+  box.innerHTML='<span class="muted">Checking stock and invoices…</span>';
+  const r=await api("/owner/grocer-inbox",{inline:true});
+  if(v!==VIEW || !OWNER_OK) return;
+  if(!r.ok || !Array.isArray(r.body?.items) || !r.body.items.every(x=>x && inboxGroups.some(g=>g[1].includes(x.kind)))) {
+    box.innerHTML=loadErr(r,"the owner inbox","inboxLoad()");
+    return;
+  }
+  inboxRows=r.body.items;
+  inboxDraw();
+}
 function joshCounts(v) {
+  inboxLoad(v);
   watchCount(v,"setup",setupCount(v));
   watchCount(v,"square",squareCount(v));
   watchCount(v,"due",dueCount(v));
@@ -552,7 +648,7 @@ async function joshTab() {
   const ready = OWNER_OK === true;
   for (const key of Object.keys(JOSH_N)) JOSH_N[key]=null;
   JOSH_N.square=null;
-  $(`<div class="shift-head"><h2>Josh only</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
+  $(`<div class="shift-head"><h2>Josh only</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div><section id="grocer-inbox" aria-label="Owner inbox"></section><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
   RETRY = homeScreen;
   const v = VIEW;
   if (ready) { drawJoshButtons(); joshCounts(v); }
@@ -2019,7 +2115,7 @@ function untilText(mins) {
   const h = Math.floor(mins / 60), m = mins % 60;
   return "closes in " + (h ? h + "h " : "") + m + "m";
 }
-const reqWho = (q) => `${esc(q.requested_by)} · ${esc(melTime(q.requested_at))}${q.qty_hint ? " · " + esc(q.qty_hint) : ""}${q.note ? " · " + esc(q.note) : ""}`;
+const reqWho = (q) => `${q.expected_day ? '<span class="pill warn">Expected '+esc(dday(q.expected_day))+' · check delivery</span> ' : ""}${esc(q.requested_by)} · ${esc(melTime(q.requested_at))}${q.qty_hint ? " · " + esc(q.qty_hint) : ""}${q.note ? " · " + esc(q.note) : ""}`;
 
 // ---------- staff: Running low
 let LOW = { staff: [], requests: [], owner: false }, LOWF = null, lowT, LOW_SEQ = 0;
@@ -2071,7 +2167,7 @@ function drawLowList() {
   for (const q of list) (groups[q.supplier || "Supplier not known yet"] ||= []).push(q);
   const names = Object.keys(groups).sort((a, b) => a.localeCompare(b));
   box.innerHTML = names.length ? names.map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
-    `<div><span>${esc(q.name)}${q.status === "on_order" ? ' <span class="pill">on order</span>' : ""}</span><span class="muted" style="text-align:right">${reqWho(q)}${LOW.owner === true && Date.now()-Date.parse(q.requested_at)>=7*86400000 ? ' <span class="pill warn">'+Math.floor((Date.now()-Date.parse(q.requested_at))/86400000)+' days</span>' : ""}${LOW.owner === true ? ` <span id="lw${Number(q.id)}"><button class="secondary small" onclick="lowStatus(${Number(q.id)},'received')">Got it</button> <button class="secondary small" onclick="lowStatus(${Number(q.id)},'cancelled')">Cancel</button></span>` : ""}</span></div>`).join("")}</div></div>`).join("")
+    `<div id="request-${Number(q.id)}"><span>${esc(q.name)}${q.status === "on_order" ? ' <span class="pill">on order</span>' : ""}</span><span class="muted" style="text-align:right">${reqWho(q)}${LOW.owner === true && Date.now()-Date.parse(q.requested_at)>=7*86400000 ? ' <span class="pill warn">'+Math.floor((Date.now()-Date.parse(q.requested_at))/86400000)+' days</span>' : ""}${LOW.owner === true ? ` <span id="lw${Number(q.id)}"><button class="secondary small" onclick="lowStatus(${Number(q.id)},'received')">Got it</button> <button class="secondary small" onclick="lowStatus(${Number(q.id)},'cancelled')">Cancel</button></span>` : ""}</span></div>`).join("")}</div></div>`).join("")
     : `<p class="muted">${term || mode ? "No matching requests." : "Nothing on the list."}</p>`;
 }
 // ---------- Customer enquiries (v39, 7 Dec 2026), under Running low on the Stock tab. A customer wants an item we
@@ -2366,7 +2462,8 @@ function dueOrder(list) {
 // keyed by product, or by the staff request for a typed item, so removing a closed line never shifts another line's quantity
 const qtyKey = (s, l, j) => `${DUE.date}|${s.schedule_key || s.supplier}|${l.stock_item_id ?? "r" + (((l.requests || [])[0] || {}).id ?? j)}`;
 const activeReqs = (l) => (l.requests || []).filter(q => q.status === "open" || q.status === "on_order");
-function lineQty(s, l, j) { const k = qtyKey(s, l, j); return k in QTY ? QTY[k] : (l.needs_order && l.order_packs != null ? Number(l.order_packs) : 0); }
+const dueIncoming = l => activeReqs(l).some(q=>q.expected_day);
+function lineQty(s, l, j) { const k = qtyKey(s, l, j); return k in QTY ? QTY[k] : (!dueIncoming(l) && l.needs_order && l.order_packs != null ? Number(l.order_packs) : 0); }
 function nudge(i, j, d) {
   const s = DUE.suppliers[i], l = s.lines[j], k = qtyKey(s, l, j);
   QTY[k] = Math.max(0, lineQty(s, l, j) + d);
@@ -2380,7 +2477,7 @@ function reqButtons(q) {
 function lineRow(s, i, l, j, opt = {}) {
   const src = l.source === "staff" ? '<span class="pill staff">Staff</span>' : l.source === "both" ? '<span class="pill staff">Staff</span><span class="pill">Suggested</span>' : opt.plain ? "" : '<span class="pill">Suggested</span>';
   const hold = l.hold_reason && !(opt.shared && opt.shared.has(l.hold_reason)) ? `<div class="note" style="margin:4px 0;padding:6px 10px">${esc(l.hold_reason)}</div>` : l.check_count && l.source !== "staff" ? `<span class="pill warn">check the count</span>` : "";
-  const reqs = (l.requests || []).map(q => `<div class="muted">${reqWho(q)} ${reqButtons(q)}</div>`).join("");
+  const reqs = (dueIncoming(l) ? '<div class="note">Delivery expected. Left out of the copied order unless you choose a quantity.</div>' : "") + (l.requests || []).map(q => `<div class="muted">${reqWho(q)} ${reqButtons(q)}</div>`).join("");
   const info = [l.pack_label, l.on_hand != null ? "on hand " + num(l.on_hand) : "", l.last_delivery ? "last in " + dday(l.last_delivery) : ""].filter(Boolean).map(esc).join(" · ");
   return `<tr class="dl" data-n="${esc(String(l.name || "").toLowerCase())}" style="border-top:1px solid var(--line)"><td><b>${esc(l.name)}</b> ${src}${info ? `<div class="muted">${info}</div>` : ""}${hold}${reqs}</td>
     <td style="text-align:right;white-space:nowrap"><span class="qty"><button class="secondary" onclick="nudge(${i},${j},-1)">−</button><input id="q${i}_${j}" inputmode="numeric" value="${esc(lineQty(s, l, j))}" onchange="setQty(${i},${j},this.value)"><button class="secondary" onclick="nudge(${i},${j},1)">+</button></span></td></tr>`;
@@ -2443,7 +2540,7 @@ function orderText(i) {
     // merged with a held suggestion alike); a quantity Josh set to 0 on purpose leaves the line out
     const n = lineQty(s, l, j), chosen = qtyKey(s, l, j) in QTY;
     if (n > 0) out.push(`- ${num(n)} x ${l.pack_label ? l.pack_label + " " : ""}${l.name}`);
-    else if (!chosen && activeReqs(l).length) out.push(`- ${l.name} (qty to confirm)`);
+    else if (!chosen && !dueIncoming(l) && activeReqs(l).length) out.push(`- ${l.name} (qty to confirm)`);
   });
   return `Order for ${dueName(s)} — ${dday(DUE.date)}\n${out.join("\n") || "(no lines)"}\n`;
 }

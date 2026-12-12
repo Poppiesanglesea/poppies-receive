@@ -88,9 +88,9 @@ import { enquiryRoute } from "./enquiries.ts";
 // v39 (7 Dec 2026): Customer enquiries on the Stock tab (enquiries.ts). GET/POST /enquiries, POST /enquiries/:id/status
 //   and /enquiries/:id/remove. Needs migration 20261217_customer_enquiries (before it, /enquiries answers "Couldn't load
 //   the customer enquiries." and Running low still works).
-export const BUILD = "delivery-app v39 2026-12-07 customer-enquiries";
+export const BUILD = "delivery-app v40 2026-12-12 grocer-inbox";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "ce16e0c4a9f84c9dfd088064b9eae6715d4cded201a610123ca613029868cb00", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca", notes: "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710" };
+export const SOURCE_SHA = { index: "319597c011f708f8b04c8afa84f631955b4c8081db3b966a4f40f9a630553d7d", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca", notes: "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -291,6 +291,12 @@ const handle = async (req: Request): Promise<Response> => {
 
     if (path.startsWith("/owner")) {
       if (!w.owner) return json({ error: "owner only" }, 403);
+      // Read only. Keep this behind the server's owner check, even on a staff device.
+      if (req.method === "GET" && path === "/owner/grocer-inbox") {
+        const { data, error } = await SB.rpc("grocer_owner_inbox");
+        if (error || !data || !Array.isArray(data.items)) return json({ error: "Could not check Grocer exceptions." }, 503);
+        return json(data);
+      }
       if (req.method === "GET" && path === "/owner/needs") {
         const { data, error } = await SB.from("new_stock_lines").select("id, input, decision, price, note, status, receipt_id, delivery_receipts!inner(supplier, department, created_at, is_fixture)").eq("delivery_receipts.is_fixture", false).in("status", ["needs_josh", "failed", "square_created"]).order("id", { ascending: false }).limit(100);
         if (error) return json({ error: "Couldn't load products waiting for a price." }, 500);

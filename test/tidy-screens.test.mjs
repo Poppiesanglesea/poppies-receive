@@ -423,3 +423,38 @@ test('tab and idle navigation protect shift forms while explicit discard still w
   a.run('confirm=()=>true;goTab("find")');
   assert.equal(a.run('TAB'),'find');
 });
+
+test("owner inbox is gated, escaped, actionable and never clears on failure",async()=>{
+  const staff=tabsPage();await tick();
+  await staff.run("inboxLoad()");
+  assert.ok(!staff.calls.some(c=>c.path==="/owner/grocer-inbox"));
+  const a=tabsPage({owner:true});await tick();
+  a.run(`const beforeInbox=api; api=async(path,...args)=>path==="/owner/grocer-inbox"?{ok:true,body:{items:[
+    {kind:"earlier",day:"2026-10-01",title:"<b>Honey</b>",detail:"A&B",request_id:4},
+    {kind:"expected",day:"2026-12-14",title:"Quark",request_id:9},
+    {kind:"held",title:"Held invoice",detail:"Check original"}]}}:beforeInbox(path,...args);
+    goTab("josh")`);await tick();
+  const html=a.el("grocer-inbox").innerHTML;
+  assert.match(html,/3 to check/);
+  assert.match(html,/&lt;b&gt;Honey&lt;\/b&gt;/);
+  assert.match(html,/inboxRequest\(4\)/);
+  assert.match(html,/incoming delivery/);
+  assert.match(html,/inboxDelivery\(2\)/);
+  await a.run('api=async()=>({ok:false,status:500});inboxLoad()');
+  assert.match(a.el("grocer-inbox").innerHTML,/Try again/);
+  assert.doesNotMatch(a.el("grocer-inbox").innerHTML,/No exceptions/);
+});
+test("owner inbox ignores late replies after leaving Josh",async()=>{
+  const a=tabsPage({owner:true});await tick();
+  a.run('let respond;api=()=>new Promise(r=>respond=r);inboxLoad();VIEW++;respond({ok:true,body:{items:[{kind:"age",title:"late item"}]}})');
+  await tick();assert.doesNotMatch(a.el("grocer-inbox").innerHTML,/late item/);
+});
+test("expected deliveries need an explicit quantity before copying an order",async()=>{
+  const a=tabsPage({owner:true});await tick();
+  a.run(`DUE={date:"2026-12-12",suppliers:[{supplier:"Dairy",lines:[{name:"Quark",stock_item_id:1,needs_order:true,order_packs:6,requests:[{id:2,status:"open",expected_day:"2026-12-14"}]}]}]}`);
+  assert.doesNotMatch(a.run("orderText(0)"),/Quark/);
+  a.run('setQty(0,0,"3")');
+  assert.match(a.run("orderText(0)"),/3 x Quark/);
+  a.run('setQty(0,0,"0")');
+  assert.doesNotMatch(a.run("orderText(0)"),/Quark/);
+});

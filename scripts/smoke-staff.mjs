@@ -62,6 +62,7 @@ function deliveryApp(method, path, body, owner = false) {
     lines: [{ line_no: 1, description: 'Milk', qty: 6, unit: 'L', department: 'Cafe', status: 'booked', stock_name: 'Milk' }] }];
   if (path.startsWith('/order-items/search')) return [200, []];
   if (path === '/garden/catalogue') return [200, { ok: true, owner, staff: ['Fern', 'Rach'], products: [] }];   // Find > Garden (v30); empty synthetic list
+  if (method === 'GET' && path === '/owner/grocer-inbox') return [200, { items: [] }];
   if (method === 'GET' && path === '/shift') return [200, { labels_ready: [], counts_done: [], low_arrived_today: [], tags_done_today: 0 }];
   if (method === 'GET' && path === '/enquiries') return [200, { open: [], finished: [], staff: ['Fern','Rach'] }];
   if (method === 'GET' && ['/owner/needs','/owner/awaiting','/owner/awaiting-retail'].includes(path)) return [200, []];
