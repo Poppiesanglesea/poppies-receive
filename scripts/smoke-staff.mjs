@@ -43,6 +43,12 @@ function deliveryApp(method, path, body, owner = false) {
     if (mode === 'lost' || mode === 'unsaved') return [503, { error: 'Synthetic: no reply.' }];
     return [200, { ok: true, ...(body.stock_item_id ? {} : { setup: 'automatic' }) }];
   }
+  if (path.startsWith('/today')) return [200, {ok:true,parts:{}}];
+  if (path === '/notes') return [200,{owner,staff:['Fern','Rach'],open:[],done_today:[]}];
+  if (path.startsWith('/calendar?')) return [200,{owner,notes:[],use_by:[],deliveries:{},suppliers:[]}];
+  if (path === '/claims') return [200,{owner,claims:[]}];
+  if (path === '/garden/unmatched') return [200,{reports:[]}];
+  if (path.startsWith('/owner/due-today')) return [200,{suppliers:[]}];
   if (path === '/deliveries') return [200, { owner, staff: ['Fern', 'Rach'], cards: [card()] }];
   if (path === '/prices/all') return [200, { ok: true, checked_at: '2026-12-05T00:00:00Z', rows: [{ d: 'Grocer', s: 'Fruit', i: 'Apples Pink Lady', p: 6.9, u: 'kg' }] }];
   if (path === '/order-requests' && method === 'GET') return [200, { owner: false, staff: ['Fern', 'Rach'], requests: [] }];
@@ -56,6 +62,9 @@ function deliveryApp(method, path, body, owner = false) {
     lines: [{ line_no: 1, description: 'Milk', qty: 6, unit: 'L', department: 'Cafe', status: 'booked', stock_name: 'Milk' }] }];
   if (path.startsWith('/order-items/search')) return [200, []];
   if (path === '/garden/catalogue') return [200, { ok: true, owner, staff: ['Fern', 'Rach'], products: [] }];   // Find > Garden (v30); empty synthetic list
+  if (method === 'GET' && path === '/shift') return [200, { labels_ready: [], counts_done: [], low_arrived_today: [], tags_done_today: 0 }];
+  if (method === 'GET' && path === '/enquiries') return [200, { open: [], finished: [], staff: ['Fern','Rach'] }];
+  if (method === 'GET' && ['/owner/needs','/owner/awaiting','/owner/awaiting-retail'].includes(path)) return [200, []];
   if (path === '/recent') return [200, { owner, items: [] }];
   return [200, { owner: false, staff: ['Fern', 'Rach'], cards: [], recent: [], months: [] }];
 }
@@ -165,7 +174,7 @@ await step('one-off "None of these": confirm first, then automatic set-up guidan
 });
 await step('Recent: set-up status under the invoice; Café tab filters; detail and back keeps the tab', async () => {
   await p.getByRole('button', { name: 'Done for now' }).tap();
-  await p.getByRole('button', { name: 'This shift' }).waitFor();   // back to Today, where the delivery was opened
+  await p.getByRole('button', { name: /Tags & counts/ }).waitFor();   // back to Today, where the delivery was opened
   await p.getByRole('button', { name: 'Deliveries', exact: true }).tap();
   await p.getByText(/New product: Sundry Fruit Sundry — being set up/).waitFor();
   await p.locator('#rd-Cafe').tap();
@@ -194,7 +203,7 @@ await step('tab bar: Today, Deliveries, Find (Produce / Garden), Stock; no Josh 
   await p.locator('#gg-Pots').waitFor();   // remembers the last chip
   await p.locator('#fc-produce').tap();
   await p.getByRole('button', { name: 'Today', exact: true }).tap();
-  await p.getByRole('button', { name: 'This shift' }).waitFor();
+  await p.getByRole('button', { name: /Tags & counts/ }).waitFor();
 });
 await step('Running low: uncertain save shows one inline message naming the name; same name saves', async () => {
   await p.getByRole('button', { name: 'Stock', exact: true }).tap();
