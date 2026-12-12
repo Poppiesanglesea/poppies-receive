@@ -188,18 +188,18 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 .shift-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 12px}
 .shift-head h2{margin:0;font-size:23px;letter-spacing:-.04em}
 .shift-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 14px}
-.shift-links button,#own button{background:white;border:1px solid var(--line);border-radius:14px;min-width:0;text-align:left;padding:14px;color:var(--ink);font-size:16px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
-.shift-links button{background:var(--brand-soft);color:var(--brand-2);border-color:transparent}
-.shift-links span,#own button:after{display:block;font-size:14px;line-height:1.35;font-weight:400;margin-top:5px;color:var(--quiet)}
-.shift-links span{font-size:22px;font-weight:600;color:var(--brand-2);font-variant-numeric:tabular-nums}
-.shift-links .attention{background:var(--warn-soft);color:var(--warn)}
-.shift-links .attention span{color:inherit}
+#own button{background:white;border:1px solid var(--line);border-radius:14px;min-width:0;text-align:left;padding:14px;color:var(--ink);font-size:16px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+
+#own button:after{display:block;font-size:14px;line-height:1.35;font-weight:400;margin-top:5px;color:var(--quiet)}
+
+
+
 .shift-actions{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 20px}
 .shift-actions button{min-height:46px;font-size:15px;padding:9px 13px}
 #own button:after{content:attr(data-help)}
 #own button.active-work{border-color:#93b59c;background:var(--brand-soft)}
 #own button.unavailable{border-color:#d3a066;background:#fffbf3}
-#own button:active,.shift-links button:active{border-color:var(--brand)}
+#own button:active{border-color:var(--brand)}
 #own button{font-size:17px;min-height:80px}
 #own-more .row{gap:8px}
 #lowlist .list>div{flex-wrap:wrap;gap:6px}
@@ -211,7 +211,7 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
  main{padding:16px 14px calc(98px + env(safe-area-inset-bottom))}
  header{padding:calc(8px + env(safe-area-inset-top)) 14px 8px}
  .shift-links{grid-template-columns:1fr 1fr}
- .shift-links button{padding:11px 12px;font-size:15px}
+
  .shift-actions{display:grid;grid-template-columns:1fr 1fr}
  .shift-actions button{padding:9px 7px}
  #tabs{gap:2px;padding-inline:4px}
@@ -277,6 +277,14 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
  .due .qty input{width:70px;height:44px}
  .due button{white-space:normal}
 }
+.date-action{margin-top:10px;padding:10px 12px;font-size:15px;line-height:1.4;border-radius:10px;background:var(--warn-soft);color:var(--warn)}
+.date-action strong{display:block}.date-action.due{background:var(--bad-soft);color:var(--bad)}
+.work-fold,.week-fold{border-top:1px solid var(--line);margin-top:12px}
+.work-fold summary,.week-fold summary{cursor:pointer;font-weight:650;padding:15px 0;color:var(--brand-2)}
+.print-row,.print-buttons{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.print-row{justify-content:space-between;padding:12px 0}.print-buttons button{min-height:44px}
+#notes-head{margin-top:8px;flex-wrap:wrap}#notes-head .row{flex-wrap:wrap}
+@media(max-width:550px){#notes-head h2{font-size:18px}#notes-head .row{width:100%}#notes-head button{flex:1}}
 </style>
 </head>
 <body>
@@ -413,30 +421,15 @@ function jumpTo(id) {
   target.focus({preventScroll:true});
   target.scrollIntoView({block:"start"});
 }
-function shiftMetric(id, value, urgent=false) {
-  const el = document.getElementById("metric-"+id);
-  if (!el) return;
-  el.textContent = value;
-  el.parentElement?.classList.toggle("attention",urgent);
-  if(el.parentElement) el.parentElement.disabled = value === 0 && id !== "notes";
-}
 function shiftStart() {
-  return `<div class="shift-head"><h2>Today</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div>
-    <div class="shift-links" role="group" aria-label="Shift tasks">
-    <button onclick="jumpTo('notes-head')">Shift notes<span id="metric-notes">…</span></button>
-    <button onclick="jumpTo('dlv')">Tags &amp; counts<span id="metric-dlv">…</span></button>
-    <button onclick="jumpTo('retail')">Invoice lines<span id="metric-retail">…</span></button>
-    <button onclick="jumpTo(document.getElementById('labels').innerHTML ? 'labels' : 'donetoday')">Print labels<span id="metric-labels">…</span></button></div>
-    <div class="shift-actions"><button class="primary" onclick="goTab('deliveries')">Receive delivery</button>
-    <button class="secondary" onclick="goTab('stock')">Low stock</button>
-    <button class="secondary" onclick="findPick('produce')">Produce prices</button>
-    <button class="secondary" onclick="openEnquiries()">Customer enquiries</button></div>`;
+  return `<div class="shift-head"><h2>Today</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div>`;
 }
 function openEnquiries() { goTab("stock"); jumpTo("enquiry-head"); }
 function todayTab() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div id="calstrip"></div><div class="nhead" id="notes-head"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
-  <div id="dlv"></div><div id="retail"></div><div id="labels"></div><div id="donetoday"></div>`);
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div class="nhead" id="notes-head"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
+  <div id="labels"></div><div id="dlv"></div><div id="retail"></div><div id="donetoday"></div>
+  <details class="week-fold" ontoggle="if(this.open)calStripScroll(0,true)"><summary>Coming up</summary><div id="calstrip"></div></details>`);
   RETAIL = { cards: [], staff: [] };
   retailForm = null;
   NOTEF = null; NOTEA = null;
@@ -1021,16 +1014,14 @@ async function loadRetail() {
   if (v !== VIEW) return;
   const box = document.getElementById("retail");
   if (!r.ok || !Array.isArray(r.body.cards)) {
-    if (box) shiftMetric("retail","Retry",true);
     if (box) box.innerHTML = loadErr(r, "waiting invoice lines", "loadRetail()");
     return;
   }
   RETAIL = r.body;
   if (!box) return drawRecent();   // Deliveries tab: only the "Review waiting lines" buttons need it
   const cards = RETAIL.cards.filter(c => c.open > 0 || c.lines?.some(l => ["setting_up", "with_josh"].includes(l.status)));
-  shiftMetric("retail",cards.reduce((sum,c)=>sum+Number(c.open||0),0));
-  box.innerHTML = cards.length ? `<h2>Retail deliveries to finish</h2><div class="grid">${cards.map(c =>
-    `<button class="big" onclick="retailScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br>${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}<br>${c.open ? esc(c.open) + " waiting" : "View progress"}</button>`).join("")}</div>` : "";
+  box.innerHTML = cards.length ? `<details class="work-fold"><summary>Retail deliveries to finish (${cards.length})</summary><div class="grid">${cards.map(c =>
+    `<button class="big" onclick="retailScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br>${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}<br>${c.open ? esc(c.open) + " waiting" : "View progress"}</button>`).join("")}</div></details>` : "";
   drawRecent();
 }
 // 5 Dec 2026: the "Ask Josh" button was removed from these lines (Josh's call; never used). Lines already sent to Josh
@@ -1347,20 +1338,19 @@ async function fetchDeliveries() {
 async function loadDeliveries() {
   const v = VIEW, box0 = document.getElementById("dlv"); if (!box0) return;
   if (!(await fetchDeliveries())) {
-    if(v === VIEW) { shiftMetric("dlv","Retry",true); box0.innerHTML = loadErr({}, "tags and counts", "loadDeliveries()"); }
+    if(v === VIEW) { box0.innerHTML = loadErr({}, "tags and counts", "loadDeliveries()"); }
     return;
   }
   if (v !== VIEW) return; // navigated away while loading
   const box = document.getElementById("dlv"); if (!box) return;
   const open = DLV.cards.filter(c => openJobs(c, ["tag", "count"]).length);
-  shiftMetric("dlv",open.reduce((sum,c)=>sum+openJobs(c,["tag","count"]).length,0));
   const others = DLV.cards.filter(c => !openJobs(c, ["tag", "count"]).length && (c.boxes || []).length);
-  box.innerHTML = (open.length ? `<h2>Deliveries to finish</h2><div class="grid" style="margin-bottom:${others.length ? 10 : 24}px">${open.map(c => {
+  box.innerHTML = (open.length ? `<details class="work-fold"${open.length<=2?" open":""}><summary>Deliveries to finish · Tags &amp; counts (${open.reduce((s,c)=>s+openJobs(c,["tag","count"]).length,0)})</summary><div class="grid" style="margin-bottom:${others.length ? 10 : 24}px">${open.map(c => {
       const t = openJobs(c, ["tag"]).length, n = openJobs(c, ["count"]).length;
       return `<button class="big" onclick="deliveryScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b><br><span class="muted">${esc(dday(c.invoice_date))}</span><br>${[t ? t + " tag" + (t > 1 ? "s" : "") : "", n ? n + " to count" : ""].filter(Boolean).join(" · ")}</button>`;
-    }).join("")}</div>` : "")
-    + (others.length ? `<p class="muted" style="margin:0 0 6px">Other recent deliveries — open one if a box wasn't the usual size:</p><div class="row" style="margin:0 0 24px">${others.map(c =>
-      `<button class="secondary small" onclick="deliveryScreen(${ja(c.source_id)})">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</button>`).join("")}</div>` : "");
+    }).join("")}</div></details>` : "")
+    + (others.length ? `<details class="ndone"><summary>Report an unusual box size</summary><div class="row" style="margin:0 0 24px">${others.map(c =>
+      `<button class="secondary small" onclick="deliveryScreen(${ja(c.source_id)})">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</button>`).join("")}</div></details>` : "");
 }
 const num = (v) => String(Number(v));
 function boxRow(b) {
@@ -2879,18 +2869,29 @@ function noteDay(d) {
 const noteNames = () => { const s = (NOTES.staff && NOTES.staff.length ? NOTES.staff : DLV.staff && DLV.staff.length ? DLV.staff : CALN.staff) || []; return OWNER ? ["Josh", ...s.filter(n => n !== "Josh")] : s; };
 // The note's main line. A Use soon note may have no text (v32): its item is the main line instead.
 const noteTitle = (n) => n.body || (n.kind === "use_soon" && n.item ? n.item : "") || NOTE_KIND[n.kind] || "Note";
+function dateAction(n, today=melDate(0)) {
+  if(n.kind!=="use_soon" || !n.use_by || !/^\d{4}-\d{2}-\d{2}$/.test(n.use_by)) return "";
+  const days=(Date.parse(n.use_by)-Date.parse(today))/86400000;
+  if(!Number.isInteger(days) || days>3) return "";
+  const title=days<0?"Past use-by · remove from sale":days===0?"Use by today · check now":
+    n.department!=="Grocer"?"Rotate stock":days===3?"Check stock · 3 days left":days===2?"Review markdown · 2 days left":"Review markdown · 1 day left";
+  const tip=days<0?"Do not sell or discount.":days===0?"Check the pack date. Remove any remaining stock by close.":
+    days===3||n.department!=="Grocer"?"Count remaining stock and bring the earliest dates forward.":
+    "Check the pack date and quantity. Ask Josh before changing the price. Keep this open until the stock is gone.";
+  return `<div class="date-action${days<=0?" due":""}"><strong>${title}</strong> ${tip}</div>`;
+}
 function noteCard(n, done) {
   const urgent = n.urgent === true && !done;
   const itemIsTitle = !n.body && n.kind === "use_soon" && !!n.item;
   const kindPill = typePill(n.kind, urgent);
   const extra = n.kind === "use_soon" ? [n.item && !itemIsTitle ? esc(n.item) : "", n.qty != null ? "qty " + num(n.qty) : "",
     n.use_by ? `<b${urgent ? ' class="red"' : ""}>use by ${esc(noteDay(n.use_by))}</b>` : ""].filter(Boolean).join(" · ") : "";
-  const btns = done ? "" : `<div class="row" style="margin-top:10px"><button class="secondary small" onclick="noteAct(${Number(n.id)},'done')">Done</button>${n.kind === "heads_up"
+  const btns = done ? "" : `<div class="row" style="margin-top:10px"><button class="secondary small" onclick="noteAct(${Number(n.id)},'done')">${n.kind==="use_soon" && n.department==="Grocer"?"Stock gone":"Done"}</button>${n.kind === "heads_up"
     ? `<button class="secondary small" onclick="noteAct(${Number(n.id)},'${n.pinned ? "unpin" : "pin"}')">${n.pinned ? "Unpin" : "Pin"}</button>` : ""}${rmBtn("note", n.id, "today")}</div>`;
   return `<div class="card nnote${urgent ? " urgent" : ""}${done ? " done" : ""}" id="note${Number(n.id)}">${n.photo_url ? `<img class="nthumb" src="${esc(n.photo_url)}" alt="Photo" onclick="notePhoto(${Number(n.id)})">` : ""}
     <div>${kindPill}${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}${n.pinned ? `<span class="pill">Pinned</span>` : ""}</div>
     <div class="nbody">${esc(noteTitle(n))}</div>${extra ? `<div class="muted">${extra}</div>` : ""}
-    <div class="muted">${esc(n.created_by)}, ${esc(noteWhen(n.created_at))}${done && n.done_by ? ` — done by ${esc(n.done_by)}, ${esc(noteWhen(n.done_at))}` : ""}${n.has_photo && !n.photo_url ? " · photo not loaded" : ""}</div>${btns}</div>`;
+    <div class="muted">${esc(n.created_by)}, ${esc(noteWhen(n.created_at))}${done && n.done_by ? ` — done by ${esc(n.done_by)}, ${esc(noteWhen(n.done_at))}` : ""}${n.has_photo && !n.photo_url ? " · photo not loaded" : ""}</div>${done?"":dateAction(n)}${btns}</div>`;
 }
 // One /notes read at a time: Today's load and the add form's name list share it.
 var NOTES_P;   // no initialiser: the start-up homeScreen() above this line may already have set it
@@ -2911,15 +2912,13 @@ async function loadNotes() {
   if (ok && v !== VIEW) return noteFormNamesArrived();
   const box = document.getElementById("notes");
   if (v !== VIEW || !box) return;
-  if (!ok) { shiftMetric("notes","Retry",true); box.innerHTML = loadErr(r, "the notes", "loadNotes()"); return; }
+  if (!ok) { box.innerHTML = loadErr(r, "the notes", "loadNotes()"); return; }
   drawNotes();
 }
 function drawNotes() {
   const box = document.getElementById("notes"); if (!box) return;
   const flash = NOTE_FLASH; NOTE_FLASH = "";
   const done = NOTES.done_today || [];
-  const dates = NOTES.open.filter(n => n.kind === "use_soon" && n.use_by && n.use_by <= melDate(0));
-  shiftMetric("notes", dates.length ? dates.length+" due · "+NOTES.open.length+" notes" : NOTES.open.length, dates.length > 0);
   box.innerHTML = `${flash ? `<div class="note ok">${esc(flash)}</div>` : ""}${NOTES.open.length ? NOTES.open.map(n => noteCard(n, false)).join("") : `<p class="muted" style="margin:0 0 12px">No notes. Add one if the next shift needs to know something.</p>`}
     ${done.length ? `<details class="ndone"><summary>Done today (${done.length})</summary>${done.map(n => noteCard(n, true)).join("")}</details>` : ""}`;
 }
@@ -3205,12 +3204,12 @@ async function loadCalStrip() {
   if (v !== VIEW) return;
   const box = document.getElementById("calstrip"), tb = document.getElementById("caltoday");
   if (!box || !tb) return;
-  if (!calKeepData(r)) { box.innerHTML = `<div class="nhead"><h2>Coming up</h2></div>${loadErr(r, "the calendar", "loadCalStrip()")}`; return; }
+  if (!calKeepData(r)) { tb.innerHTML = `${loadErr(r, "the calendar", "loadCalStrip()")}`; return; }
   CALSTRIP = CALN;
   const days = [...Array(DAYS)].map((_, i) => calAdd(from, i));
   const label = (d) => d === today ? `Today · ${calFmt(d, { weekday: "short", day: "numeric" })}`
     : calFmt(d, d.slice(8) === "01" || d === from ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "short", day: "numeric" });
-  box.innerHTML = `<div class="nhead"><h2>Coming up</h2><div class="row" style="margin:0;gap:8px"><button class="secondary small" onclick="calStripScroll(-1)" aria-label="Earlier days">‹</button><button class="secondary small" onclick="calStripScroll(0)">Today</button><button class="secondary small" onclick="calStripScroll(1)" aria-label="Later days">›</button></div></div>
+  box.innerHTML = `<div class="nhead"><h2>Calendar preview</h2><div class="row" style="margin:0;gap:8px"><button class="secondary small" onclick="calStripScroll(-1)" aria-label="Earlier days">‹</button><button class="secondary small" onclick="calStripScroll(0)">Today</button><button class="secondary small" onclick="calStripScroll(1)" aria-label="Later days">›</button></div></div>
     <div class="cstrip" id="cstrip">${days.map(d => `<button class="${d === today ? "today" : d < today ? "past" : ""}" data-day="${d}" onclick="calendarScreen({ sel: '${d}' })"><div class="h">${esc(label(d))}</div>${calChips(CALN, d, 4)}</button>`).join("")}</div>`;
   calStripScroll(0, true);
   tb.innerHTML = calTodayCards(CALN, today);
@@ -3633,22 +3632,51 @@ const tm = (iso) => { try { return new Date(iso).toLocaleTimeString("en-AU", { t
 const mday = (iso) => { try { return new Date(iso).toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short" }); } catch (e) { return ""; } };
 const plural = (n, w) => `${n} ${n === 1 ? w : /[^aeiou]y$/.test(w) ? w.slice(0, -1) + "ies" : w + "s"}`;
 const SETUP_DONE = { automatic: "being set up automatically", manual: "Josh will set it up" };
-const SETUP_DONE_STATE = { needs_josh: "waiting on Josh to check it", failed: "set-up problem, Josh told", ready: "in Square, print the label", awaiting_price: "in Square, waiting for a price" };
+const SETUP_DONE_STATE = { needs_josh: "waiting on Josh to check it", failed: "set-up problem, Josh told", ready: "set up in Square", awaiting_price: "in Square, waiting for a price" };
 const setupDone = (t) => (t.setup === "automatic" && SETUP_DONE_STATE[t.setup_status]) || SETUP_DONE[t.setup] || "sent for checking";
-async function loadShiftBits() {
-  const v = VIEW, r = await api("/shift");
-  if (v !== VIEW) return;   // left Today while loading
+// Confirm work already done in Square. Never infer printing from opening a receipt.
+function labelRow(x, printed) {
+  const name = x.kind === "count" ? (x.description || "New product") : [x.supplier,deptLabel(x.department||"")].filter(Boolean).join(" · ");
+  const action = printed ? "Undo" : x.kind==="photo" ? "Mark all printed" : "Mark printed";
+  const ready = typeof x.receipt_id==="string" && Number.isSafeInteger(x.revision) && x.revision>=0;
+  return `<div class="print-row"><span><b>${esc(name)}</b><br><span class="muted">${printed?"Marked printed":"In Square — print the label"} · set up ${esc(tm(x.at))}</span></span>
+    <div class="print-buttons">${x.kind==="photo" ? `<button class="secondary small" onclick="itemsScreen(${ja(x.receipt_id)})">View items</button>` : ""}
+    ${ready ? `<button class="${printed?"secondary":"primary"} small" onclick="saveLabel(${ja(x.receipt_id)},${!printed},${x.revision},this)">${action}</button>` : ""}</div></div>`;
+}
+async function saveLabel(id, printed, revision, button) {
+  return once("printed:"+id, async()=>{
+    const v=VIEW;
+    button.disabled=true;
+    const r=await api("/shift/label",{method:"POST",inline:true,body:JSON.stringify({receipt_id:id,printed,revision})});
+    try { localStorage.removeItem("pd_today"); } catch {}
+    if(v!==VIEW) return;
+    const msg=document.getElementById("print-result");
+    if(!r.ok || r.body?.ok!==true) {
+      button.disabled=false;
+      if(msg) msg.innerHTML='<div class="note err">Refresh Today to check the latest label status before trying again. <button class="secondary small" onclick="homeScreen()">Refresh</button></div>';
+      return;
+    }
+    await loadShiftBits(printed?"Marked printed. Undo under Printed labels.":"Back on the print list.");
+  });
+}
+var shiftRead;
+async function loadShiftBits(message="") {
+  const token=shiftRead={}, v=VIEW, r=await api("/shift");
+  if (v !== VIEW || token!==shiftRead) return;   // left Today while loading
   const lb = document.getElementById("labels"), dn = document.getElementById("donetoday");
   if (!lb || !dn) return;
-  if (!r.ok || !r.body || !Array.isArray(r.body.labels_ready)) { shiftMetric("labels","Retry",true); lb.innerHTML = ""; dn.innerHTML = loadErr(r, "labels and Done today", "loadShiftBits()"); return; }
+  if (!r.ok || !r.body || !Array.isArray(r.body.labels_ready)) { lb.innerHTML = ""; dn.innerHTML = loadErr(r, "labels and Done today", "loadShiftBits()"); return; }
   const h = r.body, a = (x) => Array.isArray(x) ? x : [];
-  const labels = a(h.labels_ready).map(x => `<div><span>${esc(x.kind === "count" ? (x.description || "New product") : `${x.supplier || ""} · ${deptLabel(x.department || "")}`)}<br><span class="muted">In Square — print the label · set up ${esc(tm(x.at))}</span></span>${x.kind === "photo" ? `<button class="secondary small" onclick="itemsScreen(${ja(x.receipt_id)})">Labels</button>` : ""}</div>`);
-  shiftMetric("labels",labels.length);
-  lb.innerHTML = labels.length ? `<h2>Labels to print <span class="muted">(${labels.length})</span></h2><div class="list" style="margin-bottom:24px">${labels.join("")}</div>` : "";
+  const labels=a(h.labels_ready), printed=a(h.labels_printed);
+  lb.innerHTML = !labels.length && !printed.length && !message ? "" : `<div id="print-result" role="status">${message?`<p class="note ok">${esc(message)}</p>`:""}</div>
+    ${labels.length ? `<h2>Labels to print <span class="muted">(${labels.length})</span></h2>
+    <p class="muted">Print in Square under Items. Once every label in a row is printed, tick it off here for the whole team.</p>
+    <div class="list">${labels.map(x=>labelRow(x,false)).join("")}</div>`:""}
+    ${printed.length ? `<details class="ndone"><summary>Printed labels (${printed.length})</summary>${printed.map(x=>labelRow(x,true)).join("")}</details>`:""}`;
   const counts = a(h.counts_done), arrived = a(h.low_arrived_today), tags = Number(h.tags_done_today) || 0;
   const sum = [counts.length ? plural(counts.length, "count") : "", tags ? plural(tags, "shelf tag") : "", arrived.length ? `${arrived.length} arrived from Running low` : ""].filter(Boolean).join(", ");
   dn.innerHTML = sum ? `<details class="ndone" id="done-details"><summary>Done today: ${esc(sum)}</summary><ul style="margin:0 0 12px">${counts.map(t => `<li>${esc(t.description || "")}: ${t.count != null ? num(t.count) : "—"} counted by ${esc(t.by || "")} at ${esc(tm(t.at))}${t.status === "escalated" ? ` — new product, ${esc(setupDone(t))}` : ""}</li>`).join("")}${tags ? `<li>${plural(tags, "shelf tag")} changed</li>` : ""}${arrived.map(x => `<li>${esc(x.name || "")} arrived (was on Running low)</li>`).join("")}</ul></details>`
-    : `<p class="muted" style="margin:8px 0 0">Done today: nothing saved yet.</p>`;
+    : "";
 }
 
 // ---------- Short / damaged supplier claims (pilot 5–18 Dec 2026, Melbourne). One claim per invoice line and kind.
