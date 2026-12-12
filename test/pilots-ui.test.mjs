@@ -82,7 +82,7 @@ test('Today: empty day hides Labels to print; a failed /shift leaves the rest of
   const a = page(async p => p === '/shift' ? [200, empty] : DEFAULT);
   await a.run('homeScreen()'); await flush();
   assert.equal(a.el('labels').innerHTML, '');
-  assert.match(a.el('donetoday').innerHTML, /Done today: nothing saved yet/);
+  assert.equal(a.el('donetoday').innerHTML, '');
   const b = page(async p => p === '/shift' ? [500, { error: 'x' }] : DEFAULT);
   await b.run('homeScreen()'); await flush();
   assert.match(b.el('donetoday').innerHTML, /Couldn&#39;t load labels and Done today[\s\S]*loadShiftBits\(\)">Try again/);
@@ -239,4 +239,43 @@ test('claim photo: a photo that could not be signed says "photo not loaded"', as
   await a.run('claimsScreen()'); await flush();
   assert.match(a.app(), /photo not loaded/);
   assert.doesNotMatch(a.app(), /nthumb/);
+});
+
+test('Shared printed check leaves the queue only on confirmation, with undo and stale-save recovery',async()=>{
+  let rev=0;
+  const item={receipt_id:"ee2b8e4c-233f-40bb-822a-827ef8ef982e",kind:"count",description:"Soap <A>"};
+  const a=page(async(p,b)=>{
+    if(p==="/shift/label"){
+      if(b.revision!==rev)return [409,{}];
+      assert.equal(b.receipt_id,item.receipt_id);
+      assert.equal(b.printed,rev===0);
+      rev++;return [200,{ok:true}];
+    }
+    if(p==="/shift")return [200,{labels_ready:rev===1?[]:[{...item,revision:rev}],labels_printed:rev===1?[{...item,revision:rev}]:[]}];
+    return DEFAULT;
+  });
+  await a.run("homeScreen()");await flush();
+  assert.match(a.el("labels").innerHTML,/Soap &lt;A&gt;[\s\S]*Mark printed/);
+  const save=(on,v)=>a.run("saveLabel('"+item.receipt_id+"',"+on+","+v+",{})");
+  await save(true,0);
+  assert.doesNotMatch(a.el("labels").innerHTML,/Labels to print/);
+  assert.match(a.el("labels").innerHTML,/Printed labels[\s\S]*Undo/);
+  await save(false,1);
+  await save(true,0);
+  assert.match(a.el("print-result").innerHTML,/Refresh Today/);
+  assert.match(a.el("labels").innerHTML,/Labels to print/);
+  assert.equal(rev,2);
+});
+test('Grocer use-by reviews follow Melbourne calendar days without writing prices',async()=>{
+  const a=page(async()=>DEFAULT);
+  const hint=(d,dept="Grocer")=>a.run('dateAction({kind:"use_soon",department:"'+dept+'",use_by:melDate('+d+')})');
+  assert.equal(hint(4),"");
+  assert.match(hint(3),/Check stock/);
+  assert.match(hint(2),/Review markdown · 2 days/);
+  assert.match(hint(1),/Review markdown · 1 day/);
+  assert.doesNotMatch(hint(1,"Cafe"),/markdown/);
+  assert.match(hint(0),/Use by today/);
+  assert.match(hint(-1),/remove from sale/);
+  assert.doesNotMatch(hint(-1),/Review markdown/);
+  assert.equal(a.posts().length,0);
 });
