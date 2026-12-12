@@ -27,6 +27,9 @@ const due = () => ({ date: '2026-12-07', unscheduled: [], suppliers: [
       ...state.requests.filter(r => !r.stock_item_id && r.status === 'open').map(r => ({ source: 'staff', stock_item_id: null, name: r.name, requests: [r] })) ] } ] });
 
 function api(method, path, body) {
+  if (method === 'GET' && path === '/shift') return [200, { labels_ready: [], counts_done: [], low_arrived_today: [], tags_done_today: 0 }];
+  if (method === 'GET' && path === '/enquiries') return [200, { open: [], finished: [], staff: ['Fern','Rach'] }];
+  if (method === 'GET' && ['/owner/needs','/owner/awaiting','/owner/awaiting-retail'].includes(path)) return [200, []];
   if (path === '/recent') return [200, { owner: true, items: [] }];
   if (path.startsWith('/recent-deliveries')) return [200, { recent: [], months: [] }];
   if (path === '/deliveries' || path === '/retail-lines') return [200, { owner: true, staff: ['Fern', 'Rach'], cards: [] }];

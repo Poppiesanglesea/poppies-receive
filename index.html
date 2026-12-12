@@ -182,6 +182,69 @@ main:has(#cal){max-width:1160px}
 .gbar svg{max-width:100%;height:auto}
 .gskuprice{font-size:32px;font-weight:700;margin:8px 0 20px}
 .gun.done{opacity:.6}.gunrow{display:flex;gap:14px}.gunrow img,.gunrow .gnoimg{width:120px;height:120px;object-fit:cover;border-radius:var(--r-sm);flex:none}
+/* Shift navigation and owner review */
+html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bottom:110px}
+:focus-visible{outline:3px solid var(--brand);outline-offset:3px}
+.shift-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 12px}
+.shift-head h2{margin:0;font-size:23px;letter-spacing:-.04em}
+.shift-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 14px}
+.shift-links button,#own button{background:white;border:1px solid var(--line);border-radius:14px;min-width:0;text-align:left;padding:14px;color:var(--ink);font-size:16px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.shift-links button{background:var(--brand-soft);color:var(--brand-2);border-color:transparent}
+.shift-links span,#own button:after{display:block;font-size:14px;line-height:1.35;font-weight:400;margin-top:5px;color:var(--quiet)}
+.shift-links span{font-size:22px;font-weight:600;color:var(--brand-2);font-variant-numeric:tabular-nums}
+.shift-links .attention{background:var(--warn-soft);color:var(--warn)}
+.shift-links .attention span{color:inherit}
+.shift-actions{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 20px}
+.shift-actions button{min-height:46px;font-size:15px;padding:9px 13px}
+#own button:after{content:attr(data-help)}
+#own button.active-work{border-color:#93b59c;background:var(--brand-soft)}
+#own button.unavailable{border-color:#d3a066;background:#fffbf3}
+#own button:active,.shift-links button:active{border-color:var(--brand)}
+#own button{font-size:17px;min-height:80px}
+#own-more .row{gap:8px}
+#lowlist .list>div{flex-wrap:wrap;gap:6px}
+#lowlist .list span{overflow-wrap:anywhere;min-width:0}
+#lowlist .list .muted{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+#lowlist .list button{margin-top:4px}
+#stock-filter{width:100%;margin:0 0 12px}
+@media(max-width:600px){
+ main{padding:16px 14px calc(98px + env(safe-area-inset-bottom))}
+ header{padding:calc(8px + env(safe-area-inset-top)) 14px 8px}
+ .shift-links{grid-template-columns:1fr 1fr}
+ .shift-links button{padding:11px 12px;font-size:15px}
+ .shift-actions{display:grid;grid-template-columns:1fr 1fr}
+ .shift-actions button{padding:9px 7px}
+ #tabs{gap:2px;padding-inline:4px}
+ #tabs button{min-width:0;padding-inline:0;font-size:12px}
+ #own{gap:8px}
+ #own button{min-height:68px;padding:12px 14px}
+ .card{padding:14px;overflow-wrap:anywhere;min-width:0}
+ .card:has(>table){overflow-x:auto}
+ .card>table{min-width:440px}
+ main button.small,main summary{min-height:44px}
+ main input:not([type=checkbox]):not([type=radio]),main select,main textarea{font-size:16px;max-width:100%}
+ .row>*{max-width:100%;min-width:0}
+}
+#due-btn{order:-4}#price-btn{order:-3}#claims-btn{order:-2}#cafe-btn{order:-1}
+#own #setup-btn,#own #square-btn{min-height:54px;font-size:15px;padding:10px 14px}
+#own #setup-btn.active-work,#own #square-btn.active-work{order:-2}
+@media(max-width:600px){
+ .supplier-days table,.supplier-days tbody,.supplier-days tr{display:block;width:100%;min-width:0!important}
+ .supplier-days thead{display:none}
+ .supplier-days tr{padding:10px 0}
+ .supplier-days td{display:flex;justify-content:space-between;gap:10px;white-space:normal;text-align:right;padding:6px 4px}
+ .supplier-days td:first-child{flex-wrap:wrap;text-align:left;color:var(--brand)}
+ .supplier-days td:before{color:var(--quiet);font-weight:500;flex-shrink:0}
+ .supplier-days td:nth-child(2):before{content:"Order days"}
+ .supplier-days td:nth-child(3):before{content:"Cut-off"}
+ .supplier-days td:nth-child(4):before{content:"Method"}
+ .supplier-days td:nth-child(5):before{content:"Delivers"}
+ .supplier-days td:nth-child(6):before{content:"Confirmed"}
+ .cgrid button.cd,.cgrid.week button.cd{display:block;min-height:56px;height:auto;padding:4px 1px;text-align:center}
+ .cgrid .cd .ct{display:inline-block;vertical-align:middle;width:7px;height:7px;margin:1px;padding:0;border-radius:50%;font-size:0;overflow:hidden;background:currentColor}
+ .cgrid .cd .ct:nth-child(n+6){display:none}
+ .cgrid .dow{padding-inline:0}
+}
 </style>
 </head>
 <body>
@@ -285,9 +348,15 @@ function tabsShow(show, home = !show) {
   if (h) h.className = home ? "" : "hidden";
   drawTabs();
 }
-function goTab(t) { CLAIM_PICK = false; TAB = TABS.includes(t) ? t : "today"; homeScreen(); }
+function editingShift() {
+  if (SCREEN === "use-by") return !!UBF && Object.keys(UBF.picks).some(k=>!UBF.saved[k]);
+  return ["note-form","claim-form","enq-form","cal-form","cal-edit"].includes(SCREEN);
+}
+function goTab(t) {
+  if (editingShift() && typeof confirm === "function" && !confirm("Leave this form? Unsaved changes will be lost.")) return;
+  CLAIM_PICK = false; TAB = TABS.includes(t) ? t : "today"; homeScreen(); }
 // 15 minutes idle: back to Today (never during the line check)
-let idleT; function idle(){ clearTimeout(idleT); idleT = setTimeout(() => { if (!S.receipt) { TAB = "today"; homeScreen(); } }, 15*60*1000); }
+let idleT; function idle(){ clearTimeout(idleT); idleT = setTimeout(() => { if (!S.receipt && !editingShift()) { TAB = "today"; homeScreen(); } }, 15*60*1000); }
 async function homeScreen() {
   if (!KEY && !OWNER) return noKey();
   // Leaving the line check: the delivery can be reopened from Recent deliveries, but edits made here are lost.
@@ -305,9 +374,36 @@ async function homeScreen() {
 }
 // Today: Coming up (next 7 days from the calendar, v35), Notes for next shift (v29) with today's calendar notes, Deliveries to finish, retail cards waiting on staff, Labels to print, Done today, and the
 // unsent-photos note. The "This shift" button was removed 5 Dec 2026: its two unique parts (labels, done today) are drawn here.
+function jumpTo(id) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  target.setAttribute("tabindex","-1");
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:"start"});
+}
+function shiftMetric(id, value, urgent=false) {
+  const el = document.getElementById("metric-"+id);
+  if (!el) return;
+  el.textContent = value;
+  el.parentElement?.classList.toggle("attention",urgent);
+  if(el.parentElement) el.parentElement.disabled = value === 0 && id !== "notes";
+}
+function shiftStart() {
+  return `<div class="shift-head"><h2>Today</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div>
+    <div class="shift-links" role="group" aria-label="Shift tasks">
+    <button onclick="jumpTo('notes-head')">Shift notes<span id="metric-notes">…</span></button>
+    <button onclick="jumpTo('dlv')">Tags &amp; counts<span id="metric-dlv">…</span></button>
+    <button onclick="jumpTo('retail')">Invoice lines<span id="metric-retail">…</span></button>
+    <button onclick="jumpTo(document.getElementById('labels').innerHTML ? 'labels' : 'donetoday')">Print labels<span id="metric-labels">…</span></button></div>
+    <div class="shift-actions"><button class="primary" onclick="goTab('deliveries')">Receive delivery</button>
+    <button class="secondary" onclick="goTab('stock')">Low stock</button>
+    <button class="secondary" onclick="findPick('produce')">Produce prices</button>
+    <button class="secondary" onclick="openEnquiries()">Customer enquiries</button></div>`;
+}
+function openEnquiries() { goTab("stock"); jumpTo("enquiry-head"); }
 function todayTab() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div><div id="calstrip"></div><div class="nhead"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div id="calstrip"></div><div class="nhead" id="notes-head"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
   <div id="dlv"></div><div id="retail"></div><div id="labels"></div><div id="donetoday"></div>`);
   RETAIL = { cards: [], staff: [] };
   retailForm = null;
@@ -353,9 +449,9 @@ async function todayLoad() {
 async function deliveriesTab() {
   const pick = CLAIM_PICK && claimPilotOpen();
   $(`${pick ? `<div class="note" id="claim-pick" style="margin:0 0 14px"><b>Report a short or damaged delivery.</b> In <b>Recent deliveries</b> below, tap the delivery it came on, then tap <b>Short/damaged</b> on that line. Josh then tracks the credit or replacement with the supplier.
-  <div class="row" style="margin-top:8px"><button class="secondary small" onclick="claimPickOff()">Cancel</button></div></div>` : ""}<h2>New delivery</h2><p class="q">Which department is it for?</p>
+  <div class="row" style="margin-top:8px"><button class="secondary small" onclick="claimPickOff()">Cancel</button></div></div>` : ""}<h2>New delivery</h2><p class="q">Check Recent deliveries below first. If the invoice is missing, choose a department to take photos.</p>
   <div class="grid">${DEPTS.map(d=>`<button class="big dept" data-d="${d}" onclick="S.dept='${d}';supplierScreen()">${d}</button>`).join("")}</div>
-  <div class="row" style="margin-top:12px"><button class="secondary" id="claims-top" onclick="claimsScreen()">Supplier claims</button></div>
+  <div class="row" style="margin-top:12px">${claimPilotOpen() && !pick ? '<button class="secondary" onclick="claimReport()">Report short or damaged stock</button>' : ""}<button class="secondary" id="claims-top" onclick="claimsScreen()">Supplier claims</button></div>
   <h2 id="rd-head">Recent deliveries</h2><p class="muted" style="margin:-6px 0 10px">Deliveries from the last 14 days — retail and café. Tap one to see what came in; tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
   <div class="row seg">${RD_TABS.map(d => `<button id="rd-${d.replace(" ","")}" class="secondary small" onclick="RD.dept='${d}';drawRecent()">${esc(deptLabel(d))}</button>`).join("")}</div>
   <div class="list" id="recent"><span class="muted">Loading…</span></div><div id="months"></div>`);
@@ -394,34 +490,83 @@ function findTab() {
 // after /deliveries confirms it, as before. Owner routes are never called before that confirmation.
 const JOSH_N = { price: null, cafe: null, due: null, claims: null, garden: null, setup: null };
 const jn = (label, n) => n ? `${label} (${n})` : label;
+// Counts describe separate queues. Never treat a missing reply as zero.
+function ownerHint(id, hint, count) {
+  const b = document.getElementById(id);
+  if (!b) return;
+  const help = count === null ? "Checking…" : count === false ? "Count unavailable · tap to open" : count === 0 && id !== "due-btn" ? "None waiting" : hint;
+  b.setAttribute?.("data-help",help);
+  b.classList?.toggle("active-work",Number(count)>0);
+  b.classList?.toggle("unavailable",count === false);
+}
+function syncOwnerHints() {
+  const n = JOSH_N;
+  ownerHint("price-btn","Review changes, register checks and pack sizes",n.price);
+  ownerHint("due-btn", n.deadline || "Check suppliers and cut-offs", n.due);
+  ownerHint("claims-btn","Follow up credits and replacements",n.claims);
+  ownerHint("cafe-btn","Match purchases to café stock",n.cafe);
+  ownerHint("setup-btn","Check stopped product set-ups",n.setup);
+  ownerHint("square-btn",n.squareHelp || "Review products missing a fixed price",n.square);
+}
+async function squareCount(v) {
+  const [a,b] = await Promise.all([api("/owner/awaiting"),api("/owner/awaiting-retail")]);
+  if (v !== VIEW) return;
+  if (!a.ok || !b.ok || !Array.isArray(a.body) || !Array.isArray(b.body)) { JOSH_N.square=false; return; }
+  const oldest = Math.max(0,...a.body.map(x=>Number(x.days_waiting)||0));
+  JOSH_N.square = a.body.length+b.body.length;
+  JOSH_N.squareHelp = a.body.length+" photo lines · "+b.body.length+" retail items"+(oldest ? " · oldest photo "+oldest+"d" : "");
+  const el = document.getElementById("square-btn");
+  if(el) el.textContent = jn("Square prices",JOSH_N.square);
+}
 function drawJoshButtons() {
   const a = document.getElementById("own-josh"), b = document.getElementById("own-needs"), m = document.getElementById("own-more");
   if (!a || !b) return;
-  a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", priceN())}</button>`;
-  b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button><button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button><button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button>`;
-  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row"><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
+  a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", JOSH_N.price)}</button><button class="big" id="setup-btn" onclick="needsScreen('setup')">${jn("Product set-up",JOSH_N.setup)}</button>`;
+  b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button><button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button><button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button><button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
+  syncOwnerHints();
+  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row"><button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
-function joshCounts(v) { cafeCount(v); gReviewCount(v); dueCount(v); claimCount(v); setupCount(v); }
-// Price decisions also counts new products the automatic set-up stopped on (10 Dec 2026: these sat unseen for hours).
-const priceN = () => (JOSH_N.price || 0) + (JOSH_N.setup || 0);
+function joshCounts(v) {
+  watchCount(v,"setup",setupCount(v));
+  watchCount(v,"square",squareCount(v));
+  watchCount(v,"due",dueCount(v));
+  watchCount(v,"claims",claimCount(v));
+  watchCount(v,"cafe",cafeCount(v));
+  watchCount(v,"garden",gReviewCount(v));
+}
+async function watchCount(v,key,read) {
+  try { await read; }
+  catch (err) { if (v === VIEW) console.error("Count unavailable",key); }
+  if (v !== VIEW) return;
+  if (JOSH_N[key] === null) JOSH_N[key] = false;
+  syncOwnerHints();
+}
+// Product setup has its own direct route.
 async function setupCount(v) {
   const r = await api("/owner/needs");
   if (v !== VIEW || !r.ok || !Array.isArray(r.body)) return;
   JOSH_N.setup = r.body.length;
-  const b = document.getElementById("price-btn"); if (b) b.textContent = jn("price decisions", priceN());
+  const b = document.getElementById("setup-btn"); if (b) b.textContent = jn("Product set-up", JOSH_N.setup);
 }
 async function joshTab() {
   const ready = OWNER_OK === true;
-  $(`<h2>Josh only</h2><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
+  for (const key of Object.keys(JOSH_N)) JOSH_N[key]=null;
+  JOSH_N.square=null;
+  $(`<div class="shift-head"><h2>Josh only</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
   RETRY = homeScreen;
   const v = VIEW;
   if (ready) { drawJoshButtons(); joshCounts(v); }
   const ok = await fetchDeliveries();
   if (v !== VIEW || !document.getElementById("own")) return;   // navigated away while loading
   const w = document.getElementById("own-wait"); if (w) w.className = "hidden";
-  if (!ok) { if (!ready) document.getElementById("own-josh").innerHTML = loadErr({}, "Josh's buttons", "homeScreen()"); return; }
+  if (!ok) {
+    DLV_AT=0;
+    document.getElementById("own-josh").innerHTML = loadErr({}, "price decisions", "homeScreen()") + (ready ? '<button class="big" id="setup-btn" onclick="needsScreen(\'setup\')">Product set-up</button>' : "");
+    if(ready) syncOwnerHints();
+    return;
+  }
   if (DLV.owner !== true) { TAB = "today"; return homeScreen(); }
-  JOSH_N.price = DLV.cards.reduce((n, c) => n + openJobs(c, ["hold", "noprice", "boxsize"]).length, 0);
+  JOSH_N.price = DLV.cards.reduce((n,c) => n + openJobs(c, ["hold","noprice","boxsize"]).length + openJobs(c,["tag"]).filter(t=>t.price_mode==="apply_on_confirm").flatMap(opsToCheck).length + jobs(c,["count"]).filter(t=>t.status==="escalated" && setupOf(t.answer)==="manual").length,0);
   drawJoshButtons();
   if (!ready) joshCounts(v);
 }
@@ -430,6 +575,9 @@ async function dueCount(v) {
   const r = await api("/owner/due-today?date=" + melDate(0));
   if (v !== VIEW || !r.ok || !Array.isArray(r.body.suppliers)) return;
   JOSH_N.due = r.body.suppliers.filter(s => { const m = minsLeft(s); return m == null || m > 0; }).length;
+  const deadlines = r.body.suppliers.filter(s=>s.cutoff_at && minsLeft(s)>0).sort((a,b)=>minsLeft(a)-minsLeft(b));
+  const next = deadlines[0], late = r.body.suppliers.filter(s=>s.cutoff_at && minsLeft(s)<=0).length;
+  JOSH_N.deadline = [next ? "Next: "+dueName(next)+" · "+new Date(next.cutoff_at).toLocaleTimeString("en-AU",{timeZone:"Australia/Melbourne",hour:"numeric",minute:"2-digit"}) : "", late ? late+" cut-offs passed" : ""].filter(Boolean).join(" · ");
   const b = document.getElementById("due-btn"); if (b) b.textContent = jn("orders due today", JOSH_N.due);
 }
 // Supplier claims: open (not closed) claims.
@@ -698,7 +846,7 @@ async function itemsScreen(id) {
 // 10 Dec 2026: new-stock-setup v8 names the one thing to check when it is under 0.8 sure (decision.doubt).
 const DOUBT_TEXT = { product: "what the product is", tile: "which Square tile it goes on", name: "the name", pack: "the pack size or weight",
   cost: "the cost", duplicate: "whether it's already in Square", price: "the shelf price", other: "see the note" };
-async function needsScreen() {
+async function needsScreen(section = "") {
   $(`<h2>Waiting for a price</h2><div class="spinner"></div>`);
   RETRY = needsScreen;
   const v = VIEW;
@@ -709,10 +857,10 @@ async function needsScreen() {
   const rows = r.body, aw = a.body;
   // retail list is separate: if it fails (e.g. older back end), the rest of the screen still shows
   const rtOk = rt.ok && Array.isArray(rt.body), ret = rtOk ? rt.body : [];
-  $(`<h2>Waiting for a price</h2>
+  $(`<h2>Waiting for a price</h2><button class="secondary small" onclick="homeScreen()">Back to Josh</button>
    ${aw.length ? `<h3>In Square at variable price — set the price in Square</h3><p class="muted">They're already selling (staff type the price at the register). Once you set a price in Square, it comes back to Supabase overnight and staff can print labels.</p><div class="card"><table><thead><tr><th>Product</th><th>Supplier</th><th>Cost ex GST</th><th>Days</th></tr></thead><tbody>${aw.map(x => `<tr><td>${esc(x.item || "")}${x.variation && x.variation !== "Regular" ? " — " + esc(x.variation) : ""}${x.sku ? `<div class="muted">${esc(x.sku)}</div>` : ""}</td><td>${esc(x.supplier)}</td><td>${x.unit_cost_ex != null ? "$" + Number(x.unit_cost_ex).toFixed(2) : "unknown"}</td><td>${esc(String(x.days_waiting ?? ""))}</td></tr>`).join("")}</tbody></table></div>` : ""}
    ${retailSection(rtOk, ret)}
-   ${rows.length ? `<h3>Needs checking</h3>` : aw.length || ret.length || !rtOk ? "" : `<p>Nothing waiting.</p>`}
+   ${rows.length ? `<h3 id="setup-target">Needs checking</h3>` : aw.length || ret.length || !rtOk ? "" : `<p>Nothing waiting.</p>`}
    ${rows.map(x => { const d = x.decision || {}, i = x.input || {}, dr = x.delivery_receipts || {};
      return `<div class="card"><b>${esc(d.item_name || i.description)}${d.variation_name && d.variation_name!=="Regular" ? " — " + esc(d.variation_name) : ""}</b>
      <div class="muted">${esc(dr.supplier)} · ${esc(dr.department)} · cost ex GST ${d.unit_cost_ex != null ? "$" + Number(d.unit_cost_ex).toFixed(2) : "unknown"}</div>
@@ -720,6 +868,7 @@ async function needsScreen() {
      <div class="note">${esc(x.note || "")}</div>
      ${x.status === "needs_josh" && d.action && d.action !== "unsure" ? `${Number(d.confidence) < 0.8 ? `<p class="muted">Typing a price approves this set-up as shown (name, tile and cost above).</p>` : ""}<div class="row"><input id="p${x.id}" inputmode="decimal" placeholder="Shelf price incl. GST${d.sold_by_kg ? " per kg" : ""}" style="max-width:220px"><button class="primary" id="sp${x.id}" onclick="setPrice(${x.id})">Set price and create</button></div><div id="m${x.id}"></div>` : `<p class="muted">Needs checking in a chat with Claude.</p>`}</div>`; }).join("")}
    <button class="secondary" onclick="joshScreen()">Back</button>`);
+  if(section === "setup" && rows.length) jumpTo("setup-target");
 }
 // Retail products booked from invoices (last 60 days) with no price in Square, or not linked to a Square product.
 function retailSection(ok, ret) {
@@ -752,12 +901,14 @@ async function loadRetail() {
   if (v !== VIEW) return;
   const box = document.getElementById("retail");
   if (!r.ok || !Array.isArray(r.body.cards)) {
-    if (box) box.innerHTML = r.status === 404 ? "" : loadErr(r, "waiting invoice lines", "loadRetail()");
+    if (box) shiftMetric("retail","Retry",true);
+    if (box) box.innerHTML = loadErr(r, "waiting invoice lines", "loadRetail()");
     return;
   }
   RETAIL = r.body;
   if (!box) return drawRecent();   // Deliveries tab: only the "Review waiting lines" buttons need it
   const cards = RETAIL.cards.filter(c => c.open > 0 || c.lines?.some(l => ["setting_up", "with_josh"].includes(l.status)));
+  shiftMetric("retail",cards.reduce((sum,c)=>sum+Number(c.open||0),0));
   box.innerHTML = cards.length ? `<h2>Retail deliveries to finish</h2><div class="grid">${cards.map(c =>
     `<button class="big" onclick="retailScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br>${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}<br>${c.open ? esc(c.open) + " waiting" : "View progress"}</button>`).join("")}</div>` : "";
   drawRecent();
@@ -1075,10 +1226,14 @@ async function fetchDeliveries() {
 }
 async function loadDeliveries() {
   const v = VIEW, box0 = document.getElementById("dlv"); if (!box0) return;
-  if (!(await fetchDeliveries())) return;
+  if (!(await fetchDeliveries())) {
+    if(v === VIEW) { shiftMetric("dlv","Retry",true); box0.innerHTML = loadErr({}, "tags and counts", "loadDeliveries()"); }
+    return;
+  }
   if (v !== VIEW) return; // navigated away while loading
   const box = document.getElementById("dlv"); if (!box) return;
   const open = DLV.cards.filter(c => openJobs(c, ["tag", "count"]).length);
+  shiftMetric("dlv",open.reduce((sum,c)=>sum+openJobs(c,["tag","count"]).length,0));
   const others = DLV.cards.filter(c => !openJobs(c, ["tag", "count"]).length && (c.boxes || []).length);
   box.innerHTML = (open.length ? `<h2>Deliveries to finish</h2><div class="grid" style="margin-bottom:${others.length ? 10 : 24}px">${open.map(c => {
       const t = openJobs(c, ["tag"]).length, n = openJobs(c, ["count"]).length;
@@ -1551,7 +1706,12 @@ async function afterAction(res, okText, v0) {
 async function refreshDelivery() { await fetchDeliveries(); deliveryScreen(S.delivery); }
 async function joshScreen(msg) {
   S.view = "josh";
-  if (!msg && !(DLV_AT && Date.now() - DLV_AT < 30000)) await fetchDeliveries();
+  const view = VIEW;
+  if (!msg && !(DLV_AT && Date.now() - DLV_AT < 30000)) {
+    const ok = await fetchDeliveries();
+    if (view !== VIEW) return;
+    if (!ok || !DLV.owner) return homeScreen();
+  }
   const rows = DLV.cards.flatMap(c => jobs(c, ["hold", "noprice"]).filter(t => t.status === "open").map(t => ({ c, t })));
   const boxq = DLV.cards.flatMap(c => jobs(c, ["boxsize"]).filter(t => t.status === "open").map(t => ({ c, t })));
   // New products counted by staff. Automatic set-ups need nothing from Josh, so they are left out; manual ones are his
@@ -1560,7 +1720,7 @@ async function joshScreen(msg) {
   const newsManual = news.filter(x => setupOf(x.t.answer) === "manual"), newsUnknown = news.filter(x => !setupOf(x.t.answer));
   const newsCard = ({ c, t }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${countRow(t)}</div>`;
   const regs = DLV.cards.flatMap(c => jobs(c, ["tag"]).filter(t => t.status === "open" && t.price_mode === "apply_on_confirm").flatMap(t => opsToCheck(t).map(o => ({ c, t, o }))));
-  $(`<h2>Price decisions</h2>${msg ? `<div class="note ${msg.ok ? "ok" : "err"}">${esc(msg.text)}</div>` : ""}
+  $(`<h2>Price decisions</h2><button class="secondary small" onclick="S.view=null;homeScreen()">Back to Josh</button>${msg ? `<div class="note ${msg.ok ? "ok" : "err"}">${esc(msg.text)}</div>` : ""}
    ${JOSH_N.setup ? `<div class="note"><b>${esc(plural(JOSH_N.setup, "new product"))} waiting for you to check.</b> The automatic set-up stopped on ${JOSH_N.setup === 1 ? "it" : "them"}. <a href="#" onclick="S.view=null;needsScreen();return false">Check now</a></div>` : ""}
    ${rows.length ? [...new Set(rows.map(x => x.c))].map(c => { const ts = rows.filter(x => x.c === c).map(x => x.t), nw = ts.filter(newInSquare).length;
      return `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${nw >= 2 ? `<div class="row" style="margin:6px 0"><button class="secondary small" onclick="keepAll(${ja(c.source_id)})">Keep all ${nw} new prices</button></div>` : ""}${ts.map(holdRow).join("")}</div>`; }).join("") : `<p>No price decisions waiting.</p>`}
@@ -1870,10 +2030,14 @@ async function lowScreen(msg = "") {
     <div class="row" style="margin-top:0"><input id="lowq" type="search" placeholder="Product name or barcode" autocomplete="off" style="flex:1;min-width:220px"
       oninput="clearTimeout(lowT);lowT=setTimeout(lowSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('lowq');if(i){i.value=v;lowSearch();}})">Scan barcode</button></div>
     <div id="lowres" style="margin-top:12px"></div>
-    <h3 style="margin-top:24px">On the list</h3><div id="lowlist"><span class="muted">Loading…</span></div>
-    <h2 style="margin-top:32px">Customer enquiries</h2><p class="q">A customer wants us to order something, or find something we don't stock.</p>
+    <div class="shift-actions"><button class="secondary" onclick="jumpTo('stock-head')">View stock requests</button><button class="secondary" onclick="jumpTo('enquiry-head')">View enquiries</button></div>
+    <h2 id="enquiry-head">Customer enquiries</h2><p class="q">A customer wants us to order something, or find something we don't stock.</p>
     <div class="row" style="margin-top:0"><button class="primary" onclick="enqForm()">Add customer enquiry</button></div>
-    <div id="enqlist" style="margin-top:12px"><span class="muted">Loading…</span></div>`);
+    <div id="enqlist" style="margin-top:12px"><span class="muted">Loading…</span></div>
+    <h3 id="stock-head" style="margin-top:24px">On the list</h3>
+    <div id="request-tools"></div>
+    <input type="search" id="stock-filter" disabled placeholder="Filter by product or supplier" aria-label="Filter stock requests" oninput="drawLowList()">
+    <div id="lowlist"><span class="muted">Loading…</span></div>`);
   SCREEN = "low";
   RETRY = () => lowScreen();
   enqLoad();
@@ -1881,17 +2045,34 @@ async function lowScreen(msg = "") {
   if (v !== VIEW) return;
   if (!r.ok || !Array.isArray(r.body.requests)) { document.getElementById("lowlist").innerHTML = loadErr(r, "the running-low list", "lowScreen()"); return; }
   LOW = r.body;
+  const tools = document.getElementById("request-tools");
+  if (tools && LOW.owner === true) tools.innerHTML = `<label>Review requests
+    <select id="request-view" onchange="drawLowList()" style="width:100%;margin-bottom:12px">
+      <option value="">All requests</option><option value="missing">Missing supplier</option>
+      <option value="old">Open for 7 days or more</option><option value="ordered">On order</option>
+    </select></label>`;
+  const filter = document.getElementById("stock-filter"); if (filter) filter.disabled = false;
   LOW.requests = (LOW.requests || []).filter(x => !CLOSED.has(x.id));
   drawLowList();
 }
 function drawLowList() {
   const box = document.getElementById("lowlist"); if (!box) return;
-  const groups = {};
-  for (const q of LOW.requests || []) (groups[q.supplier || "Supplier not known yet"] ||= []).push(q);
+  const groups = Object.create(null);
+  const term = (document.getElementById("stock-filter")?.value || "").trim().toLowerCase();
+  const mode = LOW.owner === true ? document.getElementById("request-view")?.value : "";
+  const list = (LOW.requests || []).filter(q => {
+    if (mode === "missing" && q.supplier) return false;
+    if (mode === "ordered" && q.status !== "on_order") return false;
+    if (mode === "old" && (q.status !== "open" || !(Date.now()-Date.parse(q.requested_at)>=7*86400000))) return false;
+    return !term || [q.name,q.supplier].join(" ").toLowerCase().includes(term);
+  });
+  const heading = document.getElementById("stock-head");
+  if (heading) heading.textContent = "On the list ("+list.length+")";
+  for (const q of list) (groups[q.supplier || "Supplier not known yet"] ||= []).push(q);
   const names = Object.keys(groups).sort((a, b) => a.localeCompare(b));
   box.innerHTML = names.length ? names.map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
-    `<div><span>${esc(q.name)}${q.status === "on_order" ? ' <span class="pill">on order</span>' : ""}</span><span class="muted" style="text-align:right">${reqWho(q)}${LOW.owner === true ? ` <span id="lw${Number(q.id)}"><button class="secondary small" onclick="lowStatus(${Number(q.id)},'received')">Got it</button> <button class="secondary small" onclick="lowStatus(${Number(q.id)},'cancelled')">Cancel</button></span>` : ""}</span></div>`).join("")}</div></div>`).join("")
-    : `<p class="muted">Nothing on the list.</p>`;
+    `<div><span>${esc(q.name)}${q.status === "on_order" ? ' <span class="pill">on order</span>' : ""}</span><span class="muted" style="text-align:right">${reqWho(q)}${LOW.owner === true && Date.now()-Date.parse(q.requested_at)>=7*86400000 ? ' <span class="pill warn">'+Math.floor((Date.now()-Date.parse(q.requested_at))/86400000)+' days</span>' : ""}${LOW.owner === true ? ` <span id="lw${Number(q.id)}"><button class="secondary small" onclick="lowStatus(${Number(q.id)},'received')">Got it</button> <button class="secondary small" onclick="lowStatus(${Number(q.id)},'cancelled')">Cancel</button></span>` : ""}</span></div>`).join("")}</div></div>`).join("")
+    : `<p class="muted">${term || mode ? "No matching requests." : "Nothing on the list."}</p>`;
 }
 // ---------- Customer enquiries (v39, 7 Dec 2026), under Running low on the Stock tab. A customer wants an item we
 // stock (search or scan, optional quantity; it also goes on Running low with "Customer order", never their details) or
@@ -1933,6 +2114,8 @@ function enqCard(e, finished, bare) {
 function drawEnqList() {
   const box = document.getElementById("enqlist"); if (!box) return;
   const open = ENQ.open || [], fin = ENQ.finished || [];
+  const heading = document.getElementById("enquiry-head");
+  if (heading) heading.textContent = "Customer enquiries ("+open.length+" open)";
   box.innerHTML = (open.length ? open.map(e => enqCard(e, false)).join("") : `<p class="muted">No customer enquiries open.</p>`)
     + (fin.length ? `<details style="margin-top:10px"><summary>Finished in the last 2 weeks (${fin.length})</summary>${fin.map(e => enqCard(e, true)).join("")}</details>` : "");
 }
@@ -2243,8 +2426,8 @@ function drawDue(msg = "") {
   const groups = {};
   for (const q of DUE.unscheduled || []) (groups[q.supplier || "Supplier not known yet"] ||= []).push(q);
   $(`<h2>Orders due ${t ? "tomorrow" : "today"} · ${esc(dday(DUE.date))}</h2>
-    <div class="row" style="margin-top:0"><button class="${t ? "secondary" : "primary"} small" onclick="dueScreen(0)">Today</button><button class="${t ? "primary" : "secondary"} small" onclick="dueScreen(1)">Tomorrow</button></div>
-    <p class="muted">Suggestions only — nothing is ordered from here. Quantity changes stay on this iPad.</p>${sheetAge()}
+    <div class="row" style="margin-top:0"><button class="secondary small" onclick="homeScreen()">Back to Josh</button><button class="${t ? "secondary" : "primary"} small" onclick="dueScreen(0)">Today</button><button class="${t ? "primary" : "secondary"} small" onclick="dueScreen(1)">Tomorrow</button></div>
+    <p class="muted">Suggestions only — nothing is ordered from here. Quantity changes stay on this device.</p>${sheetAge()}
     ${msg ? `<div class="note">${esc(msg)}</div>` : ""}
     ${DUE.suppliers.length ? dueOrder(DUE.suppliers).filter(({ s }) => !emptyDue(s)).map(({ s, i }) => dueCard(s, i)).join("") : `<p>No supplier has ${t ? "tomorrow" : "today"} as an order day. Set order days in the supplier calendar.</p>`}
     ${DUE.suppliers.some(emptyDue) ? `<p class="muted">Also ordering ${t ? "tomorrow" : "today"}, nothing suggested: ${dueOrder(DUE.suppliers).map(x => x.s).filter(emptyDue).map(s => esc(dueName(s)) + (s.standing_order ? " (standing order)" : "")).join(", ")}.</p>` : ""}
@@ -2366,8 +2549,8 @@ function drawCal(msg = "") {
   const cell = (x, f, v) => `<td class="${(x.missing || []).includes(f) ? "miss" : ""}">${v || '<span class="muted">—</span>'}</td>`;
   $(`<h2>Supplier calendar</h2><p class="q">${done} of ${total} regular suppliers complete. Orange = missing. Tap a supplier to edit.</p>
     ${msg ? `<div class="note ok">${esc(msg)}</div>` : ""}
-    <div class="row" style="margin-top:0"><button class="${CAL.missingOnly ? "primary" : "secondary"} small" onclick="CAL.missingOnly=!CAL.missingOnly;drawCal()">Missing only</button></div>
-    <div class="card" style="padding:8px 12px;overflow-x:auto"><table><thead><tr><th>Supplier</th><th>Order days</th><th>Cut-off</th><th>Method</th><th>Delivers</th><th>Confirmed</th></tr></thead><tbody>
+    <div class="row" style="margin-top:0"><button class="${CAL.missingOnly ? "primary" : "secondary"} small" onclick="CAL.missingOnly=!CAL.missingOnly;drawCal()">Missing only</button><button class="secondary small" onclick="homeScreen()">Back to Josh</button></div>
+    <div class="card supplier-days" style="padding:8px 12px;overflow-x:auto"><table><thead><tr><th>Supplier</th><th>Order days</th><th>Cut-off</th><th>Method</th><th>Delivers</th><th>Confirmed</th></tr></thead><tbody>
     ${rows.map(x => { const i = CAL.rows.indexOf(x); return `<tr style="border-top:1px solid var(--line);cursor:pointer" onclick="calEdit(${i})"><td><b>${esc(dueName(x))}</b>${x.orphan ? ' <span class="pill bad">no supplier match</span>' : ""}${x.standing_order ? ' <span class="pill">standing</span>' : ""}</td>
       ${cell(x, "order_days", esc((x.order_days || []).join(" ")))}${cell(x, "cutoff_local", esc(x.cutoff_local || ""))}${cell(x, "order_channel", esc(CHANNEL[x.order_channel] || ""))}
       ${cell(x, "delivery_days", esc((x.delivery_days || []).join(" ")))}${cell(x, "schedule_confirmed_on", x.schedule_confirmed_on ? esc(dday(x.schedule_confirmed_on)) : "")}</tr>`; }).join("")}
@@ -2515,13 +2698,15 @@ async function loadNotes() {
   if (ok && v !== VIEW) return noteFormNamesArrived();
   const box = document.getElementById("notes");
   if (v !== VIEW || !box) return;
-  if (!ok) { box.innerHTML = loadErr(r, "the notes", "loadNotes()"); return; }
+  if (!ok) { shiftMetric("notes","Retry",true); box.innerHTML = loadErr(r, "the notes", "loadNotes()"); return; }
   drawNotes();
 }
 function drawNotes() {
   const box = document.getElementById("notes"); if (!box) return;
   const flash = NOTE_FLASH; NOTE_FLASH = "";
   const done = NOTES.done_today || [];
+  const dates = NOTES.open.filter(n => n.kind === "use_soon" && n.use_by && n.use_by <= melDate(0));
+  shiftMetric("notes", dates.length ? dates.length+" due · "+NOTES.open.length+" notes" : NOTES.open.length, dates.length > 0);
   box.innerHTML = `${flash ? `<div class="note ok">${esc(flash)}</div>` : ""}${NOTES.open.length ? NOTES.open.map(n => noteCard(n, false)).join("") : `<p class="muted" style="margin:0 0 12px">No notes. Add one if the next shift needs to know something.</p>`}
     ${done.length ? `<details class="ndone"><summary>Done today (${done.length})</summary>${done.map(n => noteCard(n, true)).join("")}</details>` : ""}`;
 }
@@ -2880,7 +3065,7 @@ function calNav(step) {
 }
 function calView(w) { CALV.view = w; calendarScreen(); }
 // A failed load has nothing to show for the day, so load again rather than draw old data
-function calPick(d) { CALV.sel = d; if (!CALV.loaded) return calendarScreen({ keepMonth: true }); calendarDraw({ ok: true, body: CALN }, true); }
+function calPick(d) { CALV.sel = d; if (!CALV.loaded) return calendarScreen({ keepMonth: true }); calendarDraw({ ok: true, body: CALN }, true); if(window.matchMedia?.("(max-width:600px)").matches) jumpTo("cal-day"); }
 function calendarDraw(r, keepFlash) {
   const today = melDate(0), { grid, from, to, end } = calRange(), v = CALV;
   const flash = v.flash; if (!keepFlash) v.flash = "";
@@ -3242,9 +3427,10 @@ async function loadShiftBits() {
   if (v !== VIEW) return;   // left Today while loading
   const lb = document.getElementById("labels"), dn = document.getElementById("donetoday");
   if (!lb || !dn) return;
-  if (!r.ok || !r.body || !Array.isArray(r.body.labels_ready)) { lb.innerHTML = ""; dn.innerHTML = loadErr(r, "labels and Done today", "loadShiftBits()"); return; }
+  if (!r.ok || !r.body || !Array.isArray(r.body.labels_ready)) { shiftMetric("labels","Retry",true); lb.innerHTML = ""; dn.innerHTML = loadErr(r, "labels and Done today", "loadShiftBits()"); return; }
   const h = r.body, a = (x) => Array.isArray(x) ? x : [];
   const labels = a(h.labels_ready).map(x => `<div><span>${esc(x.kind === "count" ? (x.description || "New product") : `${x.supplier || ""} · ${deptLabel(x.department || "")}`)}<br><span class="muted">In Square — print the label · set up ${esc(tm(x.at))}</span></span>${x.kind === "photo" ? `<button class="secondary small" onclick="itemsScreen(${ja(x.receipt_id)})">Labels</button>` : ""}</div>`);
+  shiftMetric("labels",labels.length);
   lb.innerHTML = labels.length ? `<h2>Labels to print <span class="muted">(${labels.length})</span></h2><div class="list" style="margin-bottom:24px">${labels.join("")}</div>` : "";
   const counts = a(h.counts_done), arrived = a(h.low_arrived_today), tags = Number(h.tags_done_today) || 0;
   const sum = [counts.length ? plural(counts.length, "count") : "", tags ? plural(tags, "shelf tag") : "", arrived.length ? `${arrived.length} arrived from Running low` : ""].filter(Boolean).join(", ");

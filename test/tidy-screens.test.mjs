@@ -362,3 +362,64 @@ test('Today: a saved copy older than 12 hours, or from another key, is not used'
     assert.doesNotMatch(b.el('today-upd').innerHTML, /Updating/);
   }
 });
+
+test('Today shortcuts use existing reads, distinguish errors from zero and highlight due dates', async () => {
+  const a = tabsPage({today:true}); await tick();
+  assert.equal(a.calls.length,1);
+  assert.equal(a.el('metric-dlv').textContent,1);
+  assert.equal(a.el('metric-retail').textContent,2);
+  a.run('NOTES.open=[{id:2,kind:"use_soon",use_by:melDate(-1),item:"Cream",created_by:"Fern",created_at:"2026-12-02T00:00:00Z"}];drawNotes()');
+  assert.match(a.el('metric-notes').textContent,/1 due/);
+  await a.run('fetchDeliveries=async()=>false; loadDeliveries()');
+  assert.equal(a.el('metric-dlv').textContent,'Retry');
+  assert.match(a.el('dlv').innerHTML,/Try again/);
+  await a.run('fetchDeliveries=async()=>{DLV.cards=[];return true}; loadDeliveries()');
+  assert.equal(a.el('metric-dlv').textContent,0);
+});
+test('stock requests filter locally by supplier and product, without hiding enquiries', async () => {
+  const a = tabsPage(); await tick(); a.run('goTab("stock")'); await tick();
+  assert.ok(a.app().indexOf('id="enqlist"') < a.app().indexOf('id="lowlist"'));
+  const calls = a.calls.length;
+  a.run('LOW.requests=[{id:1,name:"Apples",supplier:"Farm",requested_at:"2026-12-04"},{id:2,name:"Bread",requested_at:"2026-12-04"}]');
+  for(const term of ['FARM','ppl']){
+    a.el('stock-filter').value = term; a.run('drawLowList()');
+    assert.match(a.el('lowlist').innerHTML,/Apples/);
+    assert.doesNotMatch(a.el('lowlist').innerHTML,/Bread/);
+  }
+  a.el('stock-filter').value = 'zzz'; a.run('drawLowList()');
+  assert.match(a.el('lowlist').innerHTML,/No matching/);
+  a.el('stock-filter').value = '';
+  a.el('request-view').value = 'missing';
+  a.run('LOW.owner=true;drawLowList()');
+  assert.match(a.el('lowlist').innerHTML,/Bread/);
+  assert.doesNotMatch(a.el('lowlist').innerHTML,/Apples/);
+  a.el('request-view').value = 'old';
+  a.run('LOW.requests[0].status="open";LOW.requests[0].requested_at=new Date(Date.now()-8*86400000).toISOString();drawLowList()');
+  assert.match(a.el('lowlist').innerHTML,/8 days/);
+  assert.doesNotMatch(a.el('lowlist').innerHTML,/Bread/);
+  assert.equal(a.calls.length,calls);
+});
+test('setup and Square queues stay separate, including after a failure or late response', async () => {
+  const a = tabsPage({owner:true}); await tick();
+  a.run(`const realApi=api; api=async(path,...args)=>path==="/owner/needs"?{ok:true,body:[{}]}:path==="/owner/awaiting"?{ok:true,body:[{days_waiting:6},{}]}:path==="/owner/awaiting-retail"?{ok:true,body:[]}:realApi(path,...args);goTab("josh")`);
+  await tick();
+  assert.equal(a.run('JOSH_N.setup'),1);
+  assert.equal(a.run('JOSH_N.square'),2);
+  assert.match(a.run('JOSH_N.squareHelp'),/6d/);
+  assert.equal(a.run('JOSH_N.price'),0);
+  a.run('api=realApi; goTab("josh")'); await tick();
+  assert.equal(a.run('JOSH_N.square'),false);
+  assert.equal(a.run('JOSH_N.setup'),false);
+  await a.run('api=async()=>({ok:true,body:[{}]});squareCount(VIEW-1)');
+  assert.equal(a.run('JOSH_N.square'),false);
+});
+test('tab and idle navigation protect shift forms while explicit discard still works', async () => {
+  const a = tabsPage(); await tick();
+  for (const screen of ['note-form','claim-form','enq-form','cal-form','cal-edit','use-by']){
+    a.run('UBF={picks:{1:"2026-12-12"},saved:{}};confirm=()=>false;SCREEN='+JSON.stringify(screen)+';TAB="stock";goTab("find");idle()');
+    a.timers.at(-1).f();
+    assert.equal(a.run('TAB'),'stock');
+  }
+  a.run('confirm=()=>true;goTab("find")');
+  assert.equal(a.run('TAB'),'find');
+});
