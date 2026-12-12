@@ -440,3 +440,52 @@ test('check_shelves schedule: suggested lines fold under Check shelves; staff re
   assert.ok(html.indexOf('Lemons') < fold && html.indexOf('Kale') > fold, 'request on the card, suggestion folded');
   assert.doesNotMatch(html, /No suggestions or staff requests/);
 });
+
+test('produce evidence is in count units, kept manual, and costed only after an edit',async()=>{
+ const fixture=structuredClone(DUE), s=fixture.suppliers[1];
+ s.lines=[{name:'Beans',stock_item_id:50,count_unit:'kg',pack_label:'5 kg',needs_order:true,order_packs:5,planning_basis:'manual_retail_sales',
+   guide:{cost:21.45,sold7:3.5,sold28:18,through:'2026-12-11'},requests:[]}];
+ s.min_order_confirmed=true;
+ const a=page(async()=>[200,fixture],{owner:true});
+ await a.run('dueScreen(0)');
+ assert.match(a.app(),/Sold 3.5 kg in 7 days · 18 in 28 days/);
+ assert.match(a.app(),/4-week average 4.5 kg/);
+ assert.doesNotMatch(a.run('orderText(1)'),/Beans/);
+ a.run('setQty(1,0,2)');
+ assert.match(a.el('draft1').innerHTML,/42\.90/);
+ assert.match(a.el('draft1').innerHTML,/57\.10 below/);
+ assert.match(a.el('preview1').textContent,/2 x 5 kg Beans/);
+ a.run('nudge(1,0,-1)');
+ assert.match(a.el('draft1').innerHTML,/21\.45/);
+ assert.equal(a.calls.filter(c=>c.method==='POST').length,0);
+});
+test('incoming invoice without a staff request and uncertain packs stay out by default',async()=>{
+ const fixture=structuredClone(DUE),s=fixture.suppliers[1];
+ s.lines[0].expected_day='2026-12-14';
+ s.lines[2].needs_order=true; s.lines[2].order_packs=6; s.lines[2].guide={cost:12,verify_pack:true};
+ const a=page(async()=>[200,fixture],{owner:true});await a.run('dueScreen(1)');
+ assert.doesNotMatch(a.run('orderText(1)'),/Honey jar|Shelf thing/);
+ assert.match(a.app(),/Invoiced for Mon, 14 Dec/);
+ a.run('setQty(1,2,2)');
+ assert.match(a.el('draft1').innerHTML,/1 without cost/);
+ assert.doesNotMatch(a.el('draft1').innerHTML,/below|reach the stated|24\.00/);
+ a.run('setQty(1,0,1)');
+ assert.match(a.run('orderText(1)'),/Honey jar/);
+});
+test('marking a staff request on order excludes prior edits and allows a deliberate new quantity',async()=>{
+ const a=page(async(p,b)=>b?[200,{ok:true,request:{id:11,status:'on_order'}}]:[200,structuredClone(DUE)],{owner:true});
+ await a.run('dueScreen(0)');a.run('setQty(1,1,3)');
+ await a.run('reqStatus(11,"on_order")');
+ assert.doesNotMatch(a.run('orderText(1)'),/Granola/);
+ assert.equal(a.run('lineQty(DUE.suppliers[1],DUE.suppliers[1].lines[1],1)'),0);
+ a.run('setQty(1,1,1)');assert.match(a.run('orderText(1)'),/1 x Granola/);
+});
+test('later dates read only the requested Melbourne day and keep uncertain timing separate',async()=>{
+ const a=page(async(p)=>[200,{...structuredClone(DUE),date:p.split('date=')[1]}],{owner:true});
+ await a.run('dueScreen(5)');
+ assert.equal(a.run('DUE.date===melDate(5)'),true);
+ assert.match(a.app(),/Schedule preview with current stock/);
+ assert.equal(a.run('salesGuide({guide:{sold7:0,sold28:0}})'),"");
+ assert.match(a.run('lineGuide({guide:{cover:1},planning_basis:"stock",on_hand:2},{lead_days:3,schedule_confirmed_on:"2026-12-01"})'),/less than lead time/);
+ assert.doesNotMatch(a.run('lineGuide({guide:{cover:1},planning_basis:"stock",on_hand:2},{lead_days:3})'),/less than lead time/);
+});
