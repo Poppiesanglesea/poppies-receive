@@ -367,18 +367,18 @@ test('Today: a saved copy older than 12 hours, or from another key, is not used'
   }
 });
 
-test('Today shortcuts use existing reads, distinguish errors from zero and highlight due dates', async () => {
+test('Today task sections use existing reads, distinguish errors from zero and highlight due dates', async () => {
   const a = tabsPage({today:true}); await tick();
   assert.equal(a.calls.length,1);
-  assert.equal(a.el('metric-dlv').textContent,1);
-  assert.equal(a.el('metric-retail').textContent,2);
+  assert.doesNotMatch(a.app(),/shift-links|Receive delivery|Low stock|Produce prices|Customer enquiries/);
+  assert.match(a.el('dlv').innerHTML,/Tags &amp; counts \(1\)/);
+  assert.match(a.el('retail').innerHTML,/2 waiting/);
   a.run('NOTES.open=[{id:2,kind:"use_soon",use_by:melDate(-1),item:"Cream",created_by:"Fern",created_at:"2026-12-02T00:00:00Z"}];drawNotes()');
-  assert.match(a.el('metric-notes').textContent,/1 due/);
+  assert.match(a.el('notes').innerHTML,/Past use-by/);
   await a.run('fetchDeliveries=async()=>false; loadDeliveries()');
-  assert.equal(a.el('metric-dlv').textContent,'Retry');
   assert.match(a.el('dlv').innerHTML,/Try again/);
   await a.run('fetchDeliveries=async()=>{DLV.cards=[];return true}; loadDeliveries()');
-  assert.equal(a.el('metric-dlv').textContent,0);
+  assert.equal(a.el('dlv').innerHTML,'');
 });
 test('stock requests filter locally by supplier and product, without hiding enquiries', async () => {
   const a = tabsPage(); await tick(); a.run('goTab("stock")'); await tick();

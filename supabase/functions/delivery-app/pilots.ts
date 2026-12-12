@@ -20,7 +20,7 @@ type Out = { status: number; body: unknown };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SOURCE_ID = /^[A-Za-z0-9_:.-]{1,120}$/;
-export const PILOT_ROUTE = /^\/(shift|claims|claims\/(\d{1,12}))$/;
+export const PILOT_ROUTE = /^\/(shift|shift\/label|claims|claims\/(\d{1,12}))$/;
 export const PILOT_UNCERTAIN = { ok: false, code: "uncertain", retry: true,
   error: "The app couldn't confirm whether this was saved. Tap again — it won't be saved twice." };
 const ACTIONS = ["note", "replacement_due", "credit_received", "closed"];
@@ -80,6 +80,8 @@ const pick = (o: any, keys: [string, number | "num" | "any"][]) =>
   Object.fromEntries(keys.map(([k, t]) => [k, t === "num" ? num(o?.[k]) : t === "any" ? (o?.[k] ?? null) : str(o?.[k], t as number)]));
 const REQ: [string, number | "num" | "any"][] = [["id", "num"], ["name", 200], ["supplier", 200], ["department", 40], ["qty_hint", 60],
   ["note", 300], ["requested_by", 40], ["requested_at", 40], ["status", 20], ["closed_at", 40], ["closed_by", 40]];
+const labelFields = (x: unknown) => pick(x, [["receipt_id", 60], ["kind", 10], ["supplier", 200], ["department", 40],
+  ["at", 40], ["description", 300], ["revision","num"]]);
 export function shapeShift(d: any) {
   return {
     today: str(d?.today, 10), since: str(d?.since, 40), now: str(d?.now, 40),
@@ -88,8 +90,8 @@ export function shapeShift(d: any) {
       ["status", 20], ["setup", 20], ["by", 40], ["at", 40]])),
     tags_open: arr(d?.tags_open).map((x: any) => pick(x, [["task_id", "num"], ["source_id", 120], ["supplier", 200], ["name", 200]])),
     tags_done_today: num(d?.tags_done_today) ?? 0,
-    labels_ready: arr(d?.labels_ready).map((x: any) => pick(x, [["receipt_id", 60], ["kind", 10], ["supplier", 200], ["department", 40],
-      ["at", 40], ["description", 300]])),
+    labels_ready: arr(d?.labels_ready).map(labelFields),
+    labels_printed: arr(d?.labels_printed).map(labelFields),
     low_on_order: arr(d?.low_on_order).map((x: any) => pick(x, REQ)),
     low_open: arr(d?.low_open).map((x: any) => pick(x, REQ)),
     low_arrived_today: arr(d?.low_arrived_today).map((x: any) => pick(x, REQ)),
@@ -102,9 +104,22 @@ export async function pilotRoute(rpc: Rpc, method: string, path: string, readBod
                                  staff: () => Promise<string[]>, owner: boolean, store?: ClaimStore): Promise<Out | null> {
   const m = path.match(PILOT_ROUTE);
   if (!m) return null;
+  if (m[1] === "shift/label") {
+    if (method !== "POST") return { status: 405, body: { error: "POST only" } };
+    const b = await readBody().catch(() => null);
+    if (!isObj(b) || typeof b.receipt_id !== "string" || !UUID.test(b.receipt_id)
+      || typeof b.printed !== "boolean" || typeof b.revision !== "number" || !Number.isSafeInteger(b.revision)
+      || b.revision < 0 || b.revision >= 2147483647) return invalid("Refresh Today and check the label.");
+    const { data, error } = await call(rpc, "shift_label_set", {
+      p_receipt: b.receipt_id, p_printed: b.printed, p_revision: b.revision
+    });
+    if (error || !isObj(data)) return { status: 503, body: { error: "Refresh Today to check whether this saved." } };
+    if (data.ok !== true) return { status: 409, body: { error: "The label list changed. Refresh Today." } };
+    return { status: 200, body: { ok: true } };
+  }
   if (m[1] === "shift") {
     if (method !== "GET") return { status: 405, body: { error: "GET only" } };
-    const { data, error } = await call(rpc, "shift_handover", {});
+    const { data, error } = await call(rpc, "shift_label_board", {});
     if (error || !isObj(data)) return { status: 500, body: { error: "Couldn't load this shift." } };
     return { status: 200, body: { ...shapeShift(data), owner } };
   }
