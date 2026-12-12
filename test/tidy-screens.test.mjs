@@ -29,7 +29,8 @@ function page(routes, { owner = false } = {}) {
     },
   });
   const run = s => vm.runInContext(s, ctx);
-  run(script);
+  // Keep archived ordering scenarios covered in this isolated fixture only.
+  run(script.replace('const ORDER_GUIDE_ENABLED = false;', 'const ORDER_GUIDE_ENABLED = true;'));
   return { run, el, calls, copied: () => copied, app: () => el('app').innerHTML };
 }
 
@@ -213,7 +214,7 @@ test('tabs: Josh tab is hidden without the owner flag, and opening it anyway goe
   assert.ok(!a.calls.some(c => c.path.startsWith('/owner')), 'no owner route called');
 });
 
-test('tabs: Josh tab is shown once the server confirms the owner key, with the four Josh-only buttons', async () => {
+test('tabs: Josh tab is shown once the server confirms the owner key, with verified Josh tools', async () => {
   const a = tabsPage({ owner: true }); await tick();
   assert.doesNotMatch(a.el('tab-josh').className, /hidden/);
   await a.run('goTab("josh")'); await tick();
@@ -221,7 +222,7 @@ test('tabs: Josh tab is shown once the server confirms the owner key, with the f
   assert.match(a.el('own-josh').innerHTML, /onclick="joshScreen\(\)">price decisions/);
   const n = a.el('own-needs').innerHTML;
   assert.match(n, /onclick="cafeScreen\(\)">café lines/);
-  assert.match(n, /onclick="dueScreen\(\)">orders due today/);
+  assert.match(n, /Check stock requests/);
   assert.match(n, /onclick="claimsScreen\(\)">supplier claims/);
 });
 
@@ -273,15 +274,18 @@ test('tabs: the 15-minute idle return goes to Today, never during the line check
 });
 
 // ---------- 5 Dec 2026 review: Josh tab counts and instant buttons; Supplier claims at the top of Deliveries
-test('Josh tab: buttons show at once on a confirmed owner device, with counts on orders due and claims, and a More row', async () => {
+test('Josh tab: buttons show at once on a confirmed owner device, with stock requests and claim counts, and a More row', async () => {
   const a = tabsPage({ owner: true }); await tick();
   a.run('goTab("josh")');   // no tick: the buttons must already be there before /deliveries answers
   assert.match(a.el('own-josh').innerHTML, /onclick="joshScreen\(\)">price decisions/);
-  assert.match(a.el('own-needs').innerHTML, /id="due-btn" onclick="dueScreen\(\)">orders due today/);
+  assert.match(a.el('own-needs').innerHTML, /Check stock requests/);
   assert.match(a.el('own-more').innerHTML, /More[\s\S]*notesHistory\(\)">Shift notes history[\s\S]*id="g-review-btn"/);
   assert.doesNotMatch(a.el('own-needs').innerHTML, /notesHistory|gardenReview/, 'the two newer buttons sit in More, not the main four');
   await tick();
-  assert.equal(a.el('due-btn').textContent, 'orders due today (2)', 'cut-off still open or no cut-off');
+  assert.doesNotMatch(a.el('own-needs').innerHTML+a.el('own-more').innerHTML,/dueScreen|calScreen|orders due|Supplier calendar/i);
+  await a.run('Promise.all([dueScreen(),calScreen(),dueCount(VIEW),copyOrder(0)])');
+  assert.ok(!a.calls.some(c=>/due-today|supplier-schedules/.test(c.path)));
+  assert.doesNotMatch(a.run('reqWho({expected_day:"2026-12-14",requested_by:"Pat"})'),/Expected|check delivery/);
   assert.equal(a.el('claims-btn').textContent, 'supplier claims (2)', 'claims not closed');
 });
 
@@ -435,11 +439,11 @@ test("owner inbox is gated, escaped, actionable and never clears on failure",asy
     {kind:"held",title:"Held invoice",detail:"Check original"}]}}:beforeInbox(path,...args);
     goTab("josh")`);await tick();
   const html=a.el("grocer-inbox").innerHTML;
-  assert.match(html,/3 to check/);
+  assert.match(html,/2 to check/);
   assert.match(html,/&lt;b&gt;Honey&lt;\/b&gt;/);
   assert.match(html,/inboxRequest\(4\)/);
-  assert.match(html,/incoming delivery/);
-  assert.match(html,/inboxDelivery\(2\)/);
+  assert.doesNotMatch(html,/incoming delivery|Quark/);
+  assert.match(html,/inboxDelivery\(1\)/);
   await a.run('api=async()=>({ok:false,status:500});inboxLoad()');
   assert.match(a.el("grocer-inbox").innerHTML,/Try again/);
   assert.doesNotMatch(a.el("grocer-inbox").innerHTML,/No exceptions/);

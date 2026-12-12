@@ -225,7 +225,7 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
  main input:not([type=checkbox]):not([type=radio]),main select,main textarea{font-size:16px;max-width:100%}
  .row>*{max-width:100%;min-width:0}
 }
-#due-btn{order:-4}#price-btn{order:-3}#claims-btn{order:-2}#cafe-btn{order:-1}
+#due-btn,#requests-btn{order:-4}#price-btn{order:-3}#claims-btn{order:-2}#cafe-btn{order:-1}
 #own #setup-btn,#own #square-btn{min-height:54px;font-size:15px;padding:10px 14px}
 #own #setup-btn.active-work,#own #square-btn.active-work{order:-2}
 @media(max-width:600px){
@@ -520,6 +520,8 @@ function findTab() {
 // Josh: the four Josh-only buttons, each with a count, then a quieter "More" row (5 Dec 2026 review).
 // Drawn straight away when this device's owner key was already confirmed this session (OWNER_OK); otherwise only
 // after /deliveries confirms it, as before. Owner routes are never called before that confirmation.
+// Ordering guidance is parked until supplier schedules and stock data are verified.
+const ORDER_GUIDE_ENABLED = false;
 const JOSH_N = { price: null, cafe: null, due: null, claims: null, garden: null, setup: null };
 const jn = (label, n) => n ? `${label} (${n})` : label;
 // Counts describe separate queues. Never treat a missing reply as zero.
@@ -534,7 +536,8 @@ function ownerHint(id, hint, count) {
 function syncOwnerHints() {
   const n = JOSH_N;
   ownerHint("price-btn","Review changes, register checks and pack sizes",n.price);
-  ownerHint("due-btn", n.deadline || "Check suppliers and cut-offs", n.due);
+  if (ORDER_GUIDE_ENABLED) ownerHint("due-btn", n.deadline || "Check suppliers and cut-offs", n.due);
+  else ownerHint("requests-btn","Review staff reports by product or supplier");
   ownerHint("claims-btn","Follow up credits and replacements",n.claims);
   ownerHint("cafe-btn","Match purchases to café stock",n.cafe);
   ownerHint("setup-btn","Check stopped product set-ups",n.setup);
@@ -554,15 +557,15 @@ function drawJoshButtons() {
   const a = document.getElementById("own-josh"), b = document.getElementById("own-needs"), m = document.getElementById("own-more");
   if (!a || !b) return;
   a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", JOSH_N.price)}</button><button class="big" id="setup-btn" onclick="needsScreen('setup')">${jn("Product set-up",JOSH_N.setup)}</button>`;
-  b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button><button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button><button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button><button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
+  b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button>${ORDER_GUIDE_ENABLED ? `<button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button>` : `<button class="big" id="requests-btn" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button>`}<button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button><button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
   syncOwnerHints();
-  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row"><button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
+  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}<button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
 // Read-only owner exceptions. No contacts, invoice contents or cached inbox data on shared devices.
 let inboxRows = null;
 const inboxGroups = [
   ["Check first",["held","gap","job"]],
-  ["Check before ordering",["earlier","expected"]],
+  [ORDER_GUIDE_ENABLED ? "Check before ordering" : "Check older invoices",["earlier","expected"]],
   ["Invoice lines to match",["line"]],
   ["Stock and customers",["supplier","age","enquiry"]]
 ];
@@ -624,7 +627,7 @@ function inboxDraw() {
       `<div class="inbox-row"><strong>${esc(x.title)}</strong><div>${esc(x.detail)}</div><div class="muted">${esc(inboxHint(x))}</div>${inboxLink(x,i)}</div>`).join("")}</details>`;
   }).join("");
   el.innerHTML=`<div class="inbox-title">Owner inbox <span>${rows.length ? rows.length+" to check" : "No exceptions"}</span></div>
-    ${sections}<div class="muted">Prices, orders and claims are below.</div>`;
+    ${sections}<div class="muted">Prices, stock requests and claims are below.</div>`;
 }
 async function inboxLoad(v=VIEW) {
   if(!OWNER_OK || v!==VIEW) return;
@@ -638,14 +641,14 @@ async function inboxLoad(v=VIEW) {
     box.innerHTML=loadErr(r,"the owner inbox","inboxLoad()");
     return;
   }
-  inboxRows=r.body.items;
+  inboxRows=r.body.items.filter(x=>ORDER_GUIDE_ENABLED || x.kind!=="expected");
   inboxDraw();
 }
 function joshCounts(v) {
   inboxLoad(v);
   watchCount(v,"setup",setupCount(v));
   watchCount(v,"square",squareCount(v));
-  watchCount(v,"due",dueCount(v));
+  if (ORDER_GUIDE_ENABLED) watchCount(v,"due",dueCount(v));
   watchCount(v,"claims",claimCount(v));
   watchCount(v,"cafe",cafeCount(v));
   watchCount(v,"garden",gReviewCount(v));
@@ -688,6 +691,7 @@ async function joshTab() {
 }
 // Orders due today: suppliers on today's board whose cut-off has not passed yet.
 async function dueCount(v) {
+  if (!ORDER_GUIDE_ENABLED) return;
   const r = await api("/owner/due-today?date=" + melDate(0));
   if (v !== VIEW || !r.ok || !Array.isArray(r.body.suppliers)) return;
   JOSH_N.due = r.body.suppliers.filter(s => { const m = minsLeft(s); return m == null || m > 0; }).length;
@@ -2135,13 +2139,13 @@ function untilText(mins) {
   const h = Math.floor(mins / 60), m = mins % 60;
   return "closes in " + (h ? h + "h " : "") + m + "m";
 }
-const reqWho = (q) => `${q.expected_day ? '<span class="pill warn">Expected '+esc(dday(q.expected_day))+' · check delivery</span> ' : ""}${esc(q.requested_by)} · ${esc(melTime(q.requested_at))}${q.qty_hint ? " · " + esc(q.qty_hint) : ""}${q.note ? " · " + esc(q.note) : ""}`;
+const reqWho = (q) => `${ORDER_GUIDE_ENABLED && q.expected_day ? '<span class="pill warn">Expected '+esc(dday(q.expected_day))+' · check delivery</span> ' : ""}${esc(q.requested_by)} · ${esc(melTime(q.requested_at))}${q.qty_hint ? " · " + esc(q.qty_hint) : ""}${q.note ? " · " + esc(q.note) : ""}`;
 
 // ---------- staff: Running low
 let LOW = { staff: [], requests: [], owner: false }, LOWF = null, lowT, LOW_SEQ = 0;
 async function lowScreen(msg = "") {
   LOWF = null;
-  $(`<h2>Running low</h2><p class="q">Type or scan what's running low, then tap it. Josh sees it on his ordering list.</p>
+  $(`<h2>Running low</h2><p class="q">Type or scan what's running low, then tap it. Josh sees it in stock requests.</p>
     ${msg ? `<div class="note ok">${msg}</div>` : ""}
     <div class="row" style="margin-top:0"><input id="lowq" type="search" placeholder="Product name or barcode" autocomplete="off" style="flex:1;min-width:220px"
       oninput="clearTimeout(lowT);lowT=setTimeout(lowSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('lowq');if(i){i.value=v;lowSearch();}})">Scan barcode</button></div>
@@ -2451,6 +2455,7 @@ function lowDone(b) {
 // ---------- Josh: orders due today
 let DUE = { date: null, suppliers: [], unscheduled: [] }, QTY = {}, dueTick = null;
 async function dueScreen(offset = 0, msg = "") {
+  if (!ORDER_GUIDE_ENABLED) return;
   const date = melDate(offset);
   $(`<h2>Orders due ${offset>1 ? esc(dday(date)) : offset ? "tomorrow" : "today"}</h2><div class="spinner"></div>`);
   RETRY = () => dueScreen(offset);
@@ -2612,6 +2617,7 @@ function filterDue(id, q) {
   for (const r of t.querySelectorAll("tr.dl")) r.style.display = !q || r.dataset.n.includes(q) ? "" : "none";
 }
 function drawDue(msg = "") {
+  if (!ORDER_GUIDE_ENABLED) return;
   const t = DUE.offset || 0;
   const label = t>1 ? esc(dday(DUE.date)) : t ? "tomorrow" : "today";
   const menu = dueOrder(DUE.suppliers).filter(({s})=>!emptyDue(s));
@@ -2643,6 +2649,7 @@ function orderText(i) {
   return `Order for ${dueName(s)} — ${dday(DUE.date)}\n${out.join("\n") || "(no lines)"}\n`;
 }
 async function copyOrder(i) {
+  if (!ORDER_GUIDE_ENABLED) return;
   const current = DUE, text = orderText(i), el = document.getElementById("cp" + i);
   try { await navigator.clipboard.writeText(text); if (el && current===DUE && text===orderText(i)) el.textContent = "Copied."; }
   catch (e) { if (el) el.innerHTML = `<textarea style="width:100%;height:140px;font-size:15px" readonly>${esc(text)}</textarea>`; }
@@ -2737,6 +2744,7 @@ function sheetAge() {
 let CAL = { rows: [], missingOnly: false }, CALF = null;
 const FIELD_LABEL = { order_days: "order days", cutoff_local: "cut-off", order_channel: "method", delivery_days: "delivery days", departments: "departments", schedule_confirmed_on: "confirmed" };
 async function calScreen(msg = "") {
+  if (!ORDER_GUIDE_ENABLED) return;
   $(`<h2>Supplier calendar</h2><div class="spinner"></div>`);
   RETRY = () => calScreen();
   const v = VIEW, r = await api("/owner/supplier-schedules");
@@ -2746,6 +2754,7 @@ async function calScreen(msg = "") {
   drawCal(msg);
 }
 function drawCal(msg = "") {
+  if (!ORDER_GUIDE_ENABLED) return;
   CALF = null;   // leaving the editor (Back or after a save): a late reply to its save must not reopen or redraw it
   const rows = CAL.rows.filter(x => !CAL.missingOnly || (x.missing || []).length);
   const done = CAL.rows.filter(x => !x.orphan && !(x.missing || []).length).length, total = CAL.rows.filter(x => !x.orphan).length;
@@ -2783,6 +2792,7 @@ function calToggle(f, d) {
   const b = document.getElementById(f + "-" + d.replace(" ", "")); if (b) b.className = "secondary small" + (a.includes(d) ? " on" : "");
 }
 async function calSave() {
+  if (!ORDER_GUIDE_ENABLED) return;
   const f = CALF; if (!f || f.pending) return;
   const x = CAL.rows[f.i], val = id => document.getElementById(id).value.trim();
   const sort = (a, ref) => [...a].sort((p, q) => ref.indexOf(p) - ref.indexOf(q));
