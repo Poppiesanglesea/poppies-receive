@@ -175,7 +175,7 @@ await step('one-off "None of these": confirm first, then automatic set-up guidan
 });
 await step('Recent: set-up status under the invoice; Café tab filters; detail and back keeps the tab', async () => {
   await p.getByRole('button', { name: 'Done for now' }).tap();
-  await p.getByRole('button', { name: /Tags & counts/ }).waitFor();   // back to Today, where the delivery was opened
+  await p.getByRole('heading', { name: 'Notes for next shift' }).waitFor();   // back to Today, where the delivery was opened
   await p.getByRole('button', { name: 'Deliveries', exact: true }).tap();
   await p.getByText(/New product: Sundry Fruit Sundry — being set up/).waitFor();
   await p.locator('#rd-Cafe').tap();
@@ -204,7 +204,7 @@ await step('tab bar: Today, Deliveries, Find (Produce / Garden), Stock; no Josh 
   await p.locator('#gg-Pots').waitFor();   // remembers the last chip
   await p.locator('#fc-produce').tap();
   await p.getByRole('button', { name: 'Today', exact: true }).tap();
-  await p.getByRole('button', { name: /Tags & counts/ }).waitFor();
+  await p.getByRole('heading', { name: 'Notes for next shift' }).waitFor();
 });
 await step('Running low: uncertain save shows one inline message naming the name; same name saves', async () => {
   await p.getByRole('button', { name: 'Stock', exact: true }).tap();
