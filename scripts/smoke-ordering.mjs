@@ -92,10 +92,16 @@ await ctx.route('**/*', async (route) => {
 await page.goto('file://' + page_ + '#key=' + 'd'.repeat(48) + '&owner=' + 'e'.repeat(48));
 const text = () => page.locator('#app').innerText();
 
-await step('Stock tab and the owner ordering buttons on the Josh tab (5 Dec tab bar)', async () => {
+const guide = await page.evaluate(() => ORDER_GUIDE_ENABLED);
+await step('Stock requests remain available on Josh', async () => {
   await page.getByRole('button', { name: 'Stock', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Josh', exact: true }).tap();
-  await page.getByRole('button', { name: /orders due today/ }).waitFor();
+  if (guide) await page.getByRole('button', { name: /orders due today/ }).waitFor();
+  else {
+    expect(!await page.locator('#due-btn,button[onclick="calScreen()"]').count(), 'unverified tools visible');
+    await page.locator('#requests-btn').tap();
+    await page.locator('#stock-head').waitFor();
+  }
 });
 await step('Running low: type, tap the product, tap a name -> saved (2 taps after search)', async () => {
   await page.getByRole('button', { name: 'Stock', exact: true }).tap();
@@ -126,6 +132,7 @@ await step('Running low: "Not listed?" free text with a department', async () =>
   const p = state.posts.at(-1);
   expect(p.free_text === 'Paper bags' && p.department === 'Grocer', 'posted ' + JSON.stringify(p));
 });
+if (guide) {
 await step('board: countdown, hold reason, who asked, snapshot age', async () => {
   await page.evaluate(() => dueScreen(0));
   await page.getByText(/closes in 2h 1\dm/).waitFor();
@@ -167,6 +174,13 @@ await step('calendar: missing fields highlighted, edit and save', async () => {
   expect(p.supplier === 'Supplier B' && p.order_days.join() === 'Wed' && p.cutoff_local === '16:00' && p.order_channel === 'email', JSON.stringify(p));
   if (shots) await page.screenshot({ path: shots + '/smoke-calendar.png', fullPage: true });
 });
+ } else {
+  await step('Parked ordering tools cannot open or copy a draft', async () => {
+    const before=await text();
+    await page.evaluate(()=>Promise.all([dueScreen(),calScreen(),copyOrder(0)]));
+    expect(before===await text(),'parked tools changed the screen');
+  });
+}
 await step('no page errors or console errors', async () => expect(!errors.length, errors.join(' | ')));
 await step('no request reached a production service (all answered locally)', async () => expect(!offPage.production.length, offPage.production.join(' | ')));
 await browser.close();
