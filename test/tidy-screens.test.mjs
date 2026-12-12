@@ -128,6 +128,7 @@ function tabsPage({ owner = false, store = {}, today = false } = {}) {
     },
   });
   function answer(path) {
+      if (path.startsWith('/calendar?')) return {today:'2026-12-05',use_by:[],notes:[],shift:[]};
       return path === '/deliveries' ? { owner, staff: ['Fern'], cards: [{ source_id: 's1', supplier: 'Veg Co', invoice_date: '2026-12-04', tasks: [{ id: 1, kind: 'count', status: 'open', info: {} }] }] }
         : path === '/recent' ? { owner, items: [] }
         : path === '/recent-deliveries' ? { recent: [{ kind: 'invoice', id: 's1', supplier: 'Veg Co', depts: ['Grocer'], date: '2026-12-04', lines: 2, booked: 1 }], months: [] }
@@ -370,7 +371,10 @@ test('Today: a saved copy older than 12 hours, or from another key, is not used'
 test('Today task sections use existing reads, distinguish errors from zero and highlight due dates', async () => {
   const a = tabsPage({today:true}); await tick();
   assert.equal(a.calls.length,1);
-  assert.doesNotMatch(a.app(),/shift-links|Receive delivery|Low stock|Produce prices|Customer enquiries/);
+  assert.doesNotMatch(a.app(),/shift-links|week-fold|Produce prices|Customer enquiries/);
+  assert.match(a.app(),/id="calstrip"[\s\S]*goTab\('deliveries'\)">Receive delivery[\s\S]*goTab\('stock'\)">Low stock[\s\S]*Notes for next shift/);
+  assert.match(a.el('calstrip').innerHTML,/Coming up[\s\S]*class="mini-day"/);
+  assert.equal((a.el('calstrip').innerHTML.match(/data-day=/g)||[]).length,42);
   assert.match(a.el('dlv').innerHTML,/Tags &amp; counts \(1\)/);
   assert.match(a.el('retail').innerHTML,/2 waiting/);
   a.run('NOTES.open=[{id:2,kind:"use_soon",use_by:melDate(-1),item:"Cream",created_by:"Fern",created_at:"2026-12-02T00:00:00Z"}];drawNotes()');
