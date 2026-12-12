@@ -139,7 +139,26 @@ main:has(#cal){max-width:1160px}
 .cstrip button{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px;min-height:96px;overflow:hidden;color:var(--ink);font-size:13px}
 .cstrip button.today{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
 .cstrip .h{font-weight:600;margin-bottom:4px;white-space:nowrap}
-@media (max-width:700px){.cstrip{grid-auto-columns:calc((100% - 24px) / 4)}}
+#calstrip .nhead{margin:0 0 8px;gap:4px}
+#calstrip h2{font-size:17px}
+#calstrip .small{min-width:42px;min-height:42px;padding:5px 10px}
+.cstrip .mini-day{display:none}
+.cstrip button{min-height:82px;min-width:0}
+.cstrip button.today{background:var(--brand-soft);color:var(--brand-2);box-shadow:inset 0 0 0 1px var(--brand)}
+.today-actions{display:grid;grid-template-columns:1fr 1fr;margin:12px 0 18px}
+.today-actions button{padding:8px 5px}
+@media (max-width:760px){
+  .cstrip{grid-auto-columns:calc((100% - 24px) / 7);gap:4px}
+  .cstrip button{min-height:74px;padding:6px 1px;border-radius:10px;text-align:center}
+  .cstrip .h{display:none}
+  .cstrip .mini-day{display:block;font-size:12px;font-weight:500}
+  .mini-day b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+  .day-events{display:flex;justify-content:center;gap:3px;margin-top:5px}
+  .cstrip .ct{width:7px;height:7px;padding:0;margin:0;color:var(--brand);background:currentColor;font-size:0}
+  .cstrip .ct.ub{color:var(--warn)}.cstrip .ct.red{color:var(--bad)}.cstrip .ct.dl{color:#1d4ed8}
+  .cstrip .ct.off{opacity:.28}
+  .cstrip .ct.more{color:var(--quiet)}
+}
 .ct{display:block;font-size:12px;line-height:1.35;border-radius:6px;padding:2px 6px;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
 .ct.ub{background:var(--warn-soft);color:var(--warn)}.ct.red{background:var(--bad-soft);color:var(--bad)}
 .ct.dl{background:#e0e9ff;color:#1d4ed8}.ct.hu{background:var(--brand);color:#fff}.ct.uf{background:var(--line-2);color:var(--ink)}.ct.rm{background:var(--brand-soft);color:var(--brand)}.ct.sup{background:var(--line-2);color:var(--quiet)}
@@ -279,8 +298,8 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 }
 .date-action{margin-top:10px;padding:10px 12px;font-size:15px;line-height:1.4;border-radius:10px;background:var(--warn-soft);color:var(--warn)}
 .date-action strong{display:block}.date-action.due{background:var(--bad-soft);color:var(--bad)}
-.work-fold,.week-fold{border-top:1px solid var(--line);margin-top:12px}
-.work-fold summary,.week-fold summary{cursor:pointer;font-weight:650;padding:15px 0;color:var(--brand-2)}
+.work-fold{border-top:1px solid var(--line);margin-top:12px}
+.work-fold summary{cursor:pointer;font-weight:650;padding:15px 0;color:var(--brand-2)}
 .print-row,.print-buttons{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .print-row{justify-content:space-between;padding:12px 0}.print-buttons button{min-height:44px}
 #notes-head{margin-top:8px;flex-wrap:wrap}#notes-head .row{flex-wrap:wrap}
@@ -427,9 +446,11 @@ function shiftStart() {
 function openEnquiries() { goTab("stock"); jumpTo("enquiry-head"); }
 function todayTab() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div class="nhead" id="notes-head"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div id="calstrip"><span class="muted">Loading calendar…</span></div>
+  <div class="shift-actions today-actions"><button class="primary" onclick="goTab('deliveries')">Receive delivery</button><button class="secondary" onclick="goTab('stock')">Low stock</button></div>
+  <div class="nhead" id="notes-head"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="calendarScreen()">Open calendar</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
   <div id="labels"></div><div id="dlv"></div><div id="retail"></div><div id="donetoday"></div>
-  <details class="week-fold" ontoggle="if(this.open)calStripScroll(0,true)"><summary>Coming up</summary><div id="calstrip"></div></details>`);
+`);
   RETAIL = { cards: [], staff: [] };
   retailForm = null;
   NOTEF = null; NOTEA = null;
@@ -3198,19 +3219,23 @@ function noteBack() { const b = NOTEF && NOTEF.back; NOTEF = null; return b === 
 
 // ---- Today: Coming up (next 7 days) and today's calendar notes. Fetched after Today is drawn, so it never holds it up.
 // Coming up scrolls sideways: 2 weeks back to 4 weeks ahead (one fetch, the calendar's 42-day limit), opening on today.
+function previewDay(c,d) {
+  const {ub,notes,shift}=calDay(c,d);
+  return [calFmt(d,{weekday:"long",day:"numeric",month:"long"}),...ub.map(n=>"Use by "+calUbLabel(n)),...[...notes,...shift].map(n=>n.body)].filter(Boolean).join(" · ");
+}
 async function loadCalStrip() {
   const BACK = 14, DAYS = 42;   // kept in here: Today is first drawn while the script is still loading
   const v = VIEW, today = melDate(0), from = calAdd(today, -BACK), r = await calFetch(from, calAdd(from, DAYS - 1));
   if (v !== VIEW) return;
   const box = document.getElementById("calstrip"), tb = document.getElementById("caltoday");
   if (!box || !tb) return;
-  if (!calKeepData(r)) { tb.innerHTML = `${loadErr(r, "the calendar", "loadCalStrip()")}`; return; }
+  if (!calKeepData(r)) { box.innerHTML = `${loadErr(r, "the calendar", "loadCalStrip()")}`; return; }
   CALSTRIP = CALN;
   const days = [...Array(DAYS)].map((_, i) => calAdd(from, i));
   const label = (d) => d === today ? `Today · ${calFmt(d, { weekday: "short", day: "numeric" })}`
     : calFmt(d, d.slice(8) === "01" || d === from ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "short", day: "numeric" });
-  box.innerHTML = `<div class="nhead"><h2>Calendar preview</h2><div class="row" style="margin:0;gap:8px"><button class="secondary small" onclick="calStripScroll(-1)" aria-label="Earlier days">‹</button><button class="secondary small" onclick="calStripScroll(0)">Today</button><button class="secondary small" onclick="calStripScroll(1)" aria-label="Later days">›</button></div></div>
-    <div class="cstrip" id="cstrip">${days.map(d => `<button class="${d === today ? "today" : d < today ? "past" : ""}" data-day="${d}" onclick="calendarScreen({ sel: '${d}' })"><div class="h">${esc(label(d))}</div>${calChips(CALN, d, 4)}</button>`).join("")}</div>`;
+  box.innerHTML = `<div class="nhead"><h2>Coming up</h2><div class="row" style="margin:0;gap:8px"><button class="secondary small" onclick="calStripScroll(-1)" aria-label="Earlier days">‹</button><button class="secondary small" onclick="calStripScroll(0)">Today</button><button class="secondary small" onclick="calStripScroll(1)" aria-label="Later days">›</button></div></div>
+    <div class="cstrip" id="cstrip">${days.map(d => `<button class="${d === today ? "today" : d < today ? "past" : ""}" data-day="${d}" aria-label="${esc(previewDay(CALN,d))}" onclick="calendarScreen({ sel: '${d}' })"><div class="h">${esc(label(d))}</div><span class="mini-day" aria-hidden="true">${esc(calFmt(d,{weekday:"short"}))}<b>${Number(d.slice(8))}</b></span><span class="day-events">${calChips(CALN, d, 3)}</span></button>`).join("")}</div>`;
   calStripScroll(0, true);
   tb.innerHTML = calTodayCards(CALN, today);
 }
@@ -3219,7 +3244,11 @@ if (typeof window !== "undefined" && window.addEventListener) window.addEventLis
 // step -1 / 1: a week earlier or later; 0: back to today (first column)
 function calStripScroll(step, instant) {
   const el = document.getElementById("cstrip"); if (!el || !el.querySelector) return;
-  if (step) { if (el.scrollBy) el.scrollBy({ left: step * el.clientWidth, behavior: "smooth" }); return; }
+  if (step) {
+    const days=el.querySelectorAll("button");
+    if (days.length>=8 && el.scrollBy) el.scrollBy({left:step*(days[7].offsetLeft-days[0].offsetLeft),behavior:"smooth"});
+    return;
+  }
   const t = el.querySelector("button.today"); if (!t) return;
   const left = t.offsetLeft - el.offsetLeft;
   if (instant || !el.scrollTo) el.scrollLeft = left; else el.scrollTo({ left, behavior: "smooth" });
