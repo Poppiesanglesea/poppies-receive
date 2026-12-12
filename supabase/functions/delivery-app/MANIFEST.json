@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v39 2026-12-07 customer-enquiries",
+  "build": "delivery-app v40 2026-12-12 grocer-inbox",
   "source_sha": {
-    "index": "ce16e0c4a9f84c9dfd088064b9eae6715d4cded201a610123ca613029868cb00",
+    "index": "319597c011f708f8b04c8afa84f631955b4c8081db3b966a4f40f9a630553d7d",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -15,7 +15,7 @@
     "enquiries": "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710"
   },
   "file_sha256": {
-    "index.ts": "47fb609dd1b8ab495a8e68fddefe85bc2e776835d459aae11787bfb07fd4e4b0",
+    "index.ts": "b8256604a4c8dbcd3f64e3d8a22bc444a48f6c88b8d5607f43e80ef492cd4597",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
