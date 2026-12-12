@@ -126,6 +126,7 @@ const nameBtn = (p, n) => p.locator('#app .grid button.big', { hasText: new RegE
 
 const p = await open(false);
 await step('Today: Coming up strip (scrolls, opens on today), today\'s delivery notes in the notes, use-by window', async () => {
+  await p.locator('.week-fold summary').tap();
   await p.locator('.cstrip button').first().waitFor();
   expect(await p.locator('.cstrip button').count() === 42, 'strip days');
   const xs = async () => [(await p.locator('.cstrip').boundingBox()).x, (await p.locator('.cstrip button.today').boundingBox()).x];
