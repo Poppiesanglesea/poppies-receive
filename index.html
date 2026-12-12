@@ -384,18 +384,18 @@ function shiftMetric(id, value, urgent=false) {
   if (!el) return;
   el.textContent = value;
   el.parentElement?.classList.toggle("attention",urgent);
-  if(el.parentElement) el.parentElement.disabled = value === 0;
+  if(el.parentElement) el.parentElement.disabled = value === 0 && id !== "notes";
 }
 function shiftStart() {
   return `<div class="shift-head"><h2>Today</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div>
-    <div class="shift-links" aria-label="Shift tasks">
+    <div class="shift-links" role="group" aria-label="Shift tasks">
     <button onclick="jumpTo('notes-head')">Shift notes<span id="metric-notes">…</span></button>
     <button onclick="jumpTo('dlv')">Tags &amp; counts<span id="metric-dlv">…</span></button>
     <button onclick="jumpTo('retail')">Invoice lines<span id="metric-retail">…</span></button>
-    <button onclick="jumpTo('labels')">Print labels<span id="metric-labels">…</span></button></div>
+    <button onclick="jumpTo(document.getElementById('labels').innerHTML ? 'labels' : 'donetoday')">Print labels<span id="metric-labels">…</span></button></div>
     <div class="shift-actions"><button class="primary" onclick="goTab('deliveries')">Receive delivery</button>
     <button class="secondary" onclick="goTab('stock')">Low stock</button>
-    <button class="secondary" onclick="findPick('produce')">Check a price</button>
+    <button class="secondary" onclick="findPick('produce')">Produce prices</button>
     <button class="secondary" onclick="openEnquiries()">Customer enquiries</button></div>`;
 }
 function openEnquiries() { goTab("stock"); jumpTo("enquiry-head"); }
@@ -492,7 +492,7 @@ const jn = (label, n) => n ? `${label} (${n})` : label;
 function ownerHint(id, hint, count) {
   const b = document.getElementById(id);
   if (!b) return;
-  const help = count === null ? "Checking…" : count === false ? "Count unavailable · tap to open" : hint;
+  const help = count === null ? "Checking…" : count === false ? "Count unavailable · tap to open" : count === 0 && id !== "due-btn" ? "None waiting" : hint;
   b.setAttribute?.("data-help",help);
   b.classList?.toggle("active-work",Number(count)>0);
   b.classList?.toggle("unavailable",count === false);
@@ -522,7 +522,7 @@ function drawJoshButtons() {
   a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", JOSH_N.price)}</button><button class="big" id="setup-btn" onclick="needsScreen('setup')">${jn("Product set-up",JOSH_N.setup)}</button>`;
   b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button><button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button><button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button><button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
   syncOwnerHints();
-  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row"><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
+  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row"><button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
 function joshCounts(v) {
   for (const [key,load] of Object.entries({cafe:cafeCount,garden:gReviewCount,due:dueCount,claims:claimCount,setup:setupCount,square:squareCount})) {
@@ -2027,6 +2027,7 @@ async function lowScreen(msg = "") {
     <div class="row" style="margin-top:0"><button class="primary" onclick="enqForm()">Add customer enquiry</button></div>
     <div id="enqlist" style="margin-top:12px"><span class="muted">Loading…</span></div>
     <h3 id="stock-head" style="margin-top:24px">On the list</h3>
+    <div id="request-tools"></div>
     <input type="search" id="stock-filter" disabled placeholder="Filter by product or supplier" aria-label="Filter stock requests" oninput="drawLowList()">
     <div id="lowlist"><span class="muted">Loading…</span></div>`);
   SCREEN = "low";
@@ -2036,22 +2037,34 @@ async function lowScreen(msg = "") {
   if (v !== VIEW) return;
   if (!r.ok || !Array.isArray(r.body.requests)) { document.getElementById("lowlist").innerHTML = loadErr(r, "the running-low list", "lowScreen()"); return; }
   LOW = r.body;
+  const tools = document.getElementById("request-tools");
+  if (tools && LOW.owner === true) tools.innerHTML = `<label>Review requests
+    <select id="request-view" onchange="drawLowList()" style="width:100%;margin-bottom:12px">
+      <option value="">All requests</option><option value="missing">Missing supplier</option>
+      <option value="old">Open for 7 days or more</option><option value="ordered">On order</option>
+    </select></label>`;
   const filter = document.getElementById("stock-filter"); if (filter) filter.disabled = false;
   LOW.requests = (LOW.requests || []).filter(x => !CLOSED.has(x.id));
   drawLowList();
 }
 function drawLowList() {
   const box = document.getElementById("lowlist"); if (!box) return;
-  const groups = {};
+  const groups = Object.create(null);
   const term = (document.getElementById("stock-filter")?.value || "").trim().toLowerCase();
-  const list = (LOW.requests || []).filter(q => !term || [q.name,q.supplier||"Supplier not known yet"].join(" ").toLowerCase().includes(term));
+  const mode = LOW.owner === true ? document.getElementById("request-view")?.value : "";
+  const list = (LOW.requests || []).filter(q => {
+    if (mode === "missing" && q.supplier) return false;
+    if (mode === "ordered" && q.status !== "on_order") return false;
+    if (mode === "old" && (q.status !== "open" || !(Date.now()-Date.parse(q.requested_at)>=7*86400000))) return false;
+    return !term || [q.name,q.supplier].join(" ").toLowerCase().includes(term);
+  });
   const heading = document.getElementById("stock-head");
   if (heading) heading.textContent = "On the list ("+list.length+")";
   for (const q of list) (groups[q.supplier || "Supplier not known yet"] ||= []).push(q);
   const names = Object.keys(groups).sort((a, b) => a.localeCompare(b));
   box.innerHTML = names.length ? names.map(n => `<div class="card" style="padding:10px 14px"><b>${esc(n)}</b><div class="list">${groups[n].map(q =>
-    `<div><span>${esc(q.name)}${q.status === "on_order" ? ' <span class="pill">on order</span>' : ""}</span><span class="muted" style="text-align:right">${reqWho(q)}${LOW.owner === true ? ` <span id="lw${Number(q.id)}"><button class="secondary small" onclick="lowStatus(${Number(q.id)},'received')">Got it</button> <button class="secondary small" onclick="lowStatus(${Number(q.id)},'cancelled')">Cancel</button></span>` : ""}</span></div>`).join("")}</div></div>`).join("")
-    : `<p class="muted">${term ? "No matching requests." : "Nothing on the list."}</p>`;
+    `<div><span>${esc(q.name)}${q.status === "on_order" ? ' <span class="pill">on order</span>' : ""}</span><span class="muted" style="text-align:right">${reqWho(q)}${LOW.owner === true && Date.now()-Date.parse(q.requested_at)>=7*86400000 ? ' <span class="pill warn">'+Math.floor((Date.now()-Date.parse(q.requested_at))/86400000)+' days</span>' : ""}${LOW.owner === true ? ` <span id="lw${Number(q.id)}"><button class="secondary small" onclick="lowStatus(${Number(q.id)},'received')">Got it</button> <button class="secondary small" onclick="lowStatus(${Number(q.id)},'cancelled')">Cancel</button></span>` : ""}</span></div>`).join("")}</div></div>`).join("")
+    : `<p class="muted">${term || mode ? "No matching requests." : "Nothing on the list."}</p>`;
 }
 // ---------- Customer enquiries (v39, 7 Dec 2026), under Running low on the Stock tab. A customer wants an item we
 // stock (search or scan, optional quantity; it also goes on Running low with "Customer order", never their details) or
@@ -2685,7 +2698,7 @@ function drawNotes() {
   const flash = NOTE_FLASH; NOTE_FLASH = "";
   const done = NOTES.done_today || [];
   const dates = NOTES.open.filter(n => n.kind === "use_soon" && n.use_by && n.use_by <= melDate(0));
-  shiftMetric("notes", dates.length ? dates.length+" use-by due" : NOTES.open.length, dates.length > 0);
+  shiftMetric("notes", dates.length ? dates.length+" due · "+NOTES.open.length+" notes" : NOTES.open.length, dates.length > 0);
   box.innerHTML = `${flash ? `<div class="note ok">${esc(flash)}</div>` : ""}${NOTES.open.length ? NOTES.open.map(n => noteCard(n, false)).join("") : `<p class="muted" style="margin:0 0 12px">No notes. Add one if the next shift needs to know something.</p>`}
     ${done.length ? `<details class="ndone"><summary>Done today (${done.length})</summary>${done.map(n => noteCard(n, true)).join("")}</details>` : ""}`;
 }
