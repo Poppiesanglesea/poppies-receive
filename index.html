@@ -225,7 +225,9 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
  main input:not([type=checkbox]):not([type=radio]),main select,main textarea{font-size:16px;max-width:100%}
  .row>*{max-width:100%;min-width:0}
 }
-#due-btn{order:-4}#price-btn{order:-3}#setup-btn{order:-2}#square-btn{order:-1}
+#due-btn{order:-4}#price-btn{order:-3}#claims-btn{order:-2}#cafe-btn{order:-1}
+#own #setup-btn,#own #square-btn{min-height:54px;font-size:15px;padding:10px 14px}
+#own #setup-btn.active-work,#own #square-btn.active-work{order:-2}
 @media(max-width:600px){
  .supplier-days table,.supplier-days tbody,.supplier-days tr{display:block;width:100%;min-width:0!important}
  .supplier-days thead{display:none}
@@ -246,7 +248,7 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 </style>
 </head>
 <body>
-<header><div class="brand"><img class="mark" src="icons/icon-192.png" alt="" aria-hidden="true"><h1>Shop floor<small>Poppie's Anglesea</small></h1></div><button id="home-btn" class="hidden" onclick="goTab('today')">Home</button></header>
+<header><div class="brand"><img class="mark" src="icons/icon-192.png" alt="" aria-hidden="true"><h1>New stock<small>Poppie's Anglesea</small></h1></div><button id="home-btn" class="hidden" onclick="goTab('today')">Home</button></header>
 <div id="busy" style="max-width:960px;margin:0 auto;padding:0 24px"></div><main id="app"></main>
 <nav id="tabs" aria-label="Sections"><button id="tab-today" onclick="goTab('today')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="m9 15.5 2 2 4-4"/></svg>Today</button><button id="tab-deliveries" onclick="goTab('deliveries')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v10H2z"/><path d="M14 9h4l4 4v3h-8"/><circle cx="6" cy="17.5" r="2"/><circle cx="18" cy="17.5" r="2"/></svg>Deliveries</button><button id="tab-find" onclick="goTab('find')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Find</button><button id="tab-stock" onclick="goTab('stock')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></svg>Stock</button><button id="tab-josh" class="hidden" onclick="goTab('josh')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>Josh</button></nav>
 <script>
@@ -525,13 +527,19 @@ function drawJoshButtons() {
   if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row"><button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
 function joshCounts(v) {
-  for (const [key,load] of Object.entries({cafe:cafeCount,garden:gReviewCount,due:dueCount,claims:claimCount,setup:setupCount,square:squareCount})) {
-    load(v).finally(()=>{
-      if (v !== VIEW) return;
-      if (JOSH_N[key] === null) JOSH_N[key] = false;
-      syncOwnerHints();
-    });
-  }
+  watchCount(v,"setup",setupCount(v));
+  watchCount(v,"square",squareCount(v));
+  watchCount(v,"due",dueCount(v));
+  watchCount(v,"claims",claimCount(v));
+  watchCount(v,"cafe",cafeCount(v));
+  watchCount(v,"garden",gReviewCount(v));
+}
+async function watchCount(v,key,read) {
+  try { await read; }
+  catch (err) { if (v === VIEW) console.error("Count unavailable",key); }
+  if (v !== VIEW) return;
+  if (JOSH_N[key] === null) JOSH_N[key] = false;
+  syncOwnerHints();
 }
 // Product setup has its own direct route.
 async function setupCount(v) {
@@ -2541,7 +2549,7 @@ function drawCal(msg = "") {
   const cell = (x, f, v) => `<td class="${(x.missing || []).includes(f) ? "miss" : ""}">${v || '<span class="muted">—</span>'}</td>`;
   $(`<h2>Supplier calendar</h2><p class="q">${done} of ${total} regular suppliers complete. Orange = missing. Tap a supplier to edit.</p>
     ${msg ? `<div class="note ok">${esc(msg)}</div>` : ""}
-    <div class="row" style="margin-top:0"><button class="${CAL.missingOnly ? "primary" : "secondary"} small" onclick="CAL.missingOnly=!CAL.missingOnly;drawCal()">Missing only</button></div>
+    <div class="row" style="margin-top:0"><button class="${CAL.missingOnly ? "primary" : "secondary"} small" onclick="CAL.missingOnly=!CAL.missingOnly;drawCal()">Missing only</button><button class="secondary small" onclick="homeScreen()">Back to Josh</button></div>
     <div class="card supplier-days" style="padding:8px 12px;overflow-x:auto"><table><thead><tr><th>Supplier</th><th>Order days</th><th>Cut-off</th><th>Method</th><th>Delivers</th><th>Confirmed</th></tr></thead><tbody>
     ${rows.map(x => { const i = CAL.rows.indexOf(x); return `<tr style="border-top:1px solid var(--line);cursor:pointer" onclick="calEdit(${i})"><td><b>${esc(dueName(x))}</b>${x.orphan ? ' <span class="pill bad">no supplier match</span>' : ""}${x.standing_order ? ' <span class="pill">standing</span>' : ""}</td>
       ${cell(x, "order_days", esc((x.order_days || []).join(" ")))}${cell(x, "cutoff_local", esc(x.cutoff_local || ""))}${cell(x, "order_channel", esc(CHANNEL[x.order_channel] || ""))}
