@@ -88,9 +88,12 @@ import { enquiryRoute } from "./enquiries.ts";
 // v39 (7 Dec 2026): Customer enquiries on the Stock tab (enquiries.ts). GET/POST /enquiries, POST /enquiries/:id/status
 //   and /enquiries/:id/remove. Needs migration 20261217_customer_enquiries (before it, /enquiries answers "Couldn't load
 //   the customer enquiries." and Running low still works).
-export const BUILD = "delivery-app v39 2026-12-07 customer-enquiries";
+// v40 (10 Dec 2026): GET /owner/jobs-health (Josh only) returns rpc jobs_health(): failed background calls and
+//   scheduled jobs in the last 24 hours, for the Josh tab "Background jobs" screen. Needs migration 20261220_jobs_health
+//   (before it, the route answers "Couldn't check background jobs." and nothing else changes).
+export const BUILD = "delivery-app v40 2026-12-10 jobs-health";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "ce16e0c4a9f84c9dfd088064b9eae6715d4cded201a610123ca613029868cb00", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca", notes: "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710" };
+export const SOURCE_SHA = { index: "a9331654647b857d8c58d87ae3f121f617e123a7039f01ed98fbfb4c464d8c5e", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "0ad4a0974231e76dffe0eefb80a9d8ba4a74c9c2ce5c52f830763904fcb603ca", notes: "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -295,6 +298,11 @@ const handle = async (req: Request): Promise<Response> => {
         const { data, error } = await SB.from("new_stock_lines").select("id, input, decision, price, note, status, receipt_id, delivery_receipts!inner(supplier, department, created_at, is_fixture)").eq("delivery_receipts.is_fixture", false).in("status", ["needs_josh", "failed", "square_created"]).order("id", { ascending: false }).limit(100);
         if (error) return json({ error: "Couldn't load products waiting for a price." }, 500);
         return json(data ?? []);
+      }
+      if (req.method === "GET" && path === "/owner/jobs-health") {
+        const { data, error } = await SB.rpc("jobs_health");
+        if (error) return json({ error: "Couldn't check background jobs." }, 500);
+        return json(data ?? { ok: true, count: 0, calls: [], jobs: [] });
       }
       if (req.method === "GET" && path === "/owner/awaiting") {
         const { data, error } = await SB.from("v_new_stock_awaiting_price").select("line_id, supplier, department, item, variation, sku, unit_cost_ex, days_waiting").order("applied_at").limit(200);

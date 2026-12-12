@@ -16,7 +16,7 @@ const KEYS = ['index', 'auth', 'receipts', 'tags', 'retail', 'ordering', 'recent
 const REQUIRED = {
   'index.ts': ['Deno.serve(', 'from "./auth.ts"', 'export const BUILD = "', 'export const SOURCE_SHA = {', '"/health"', '"/deliveries"', 'retailRoute(', 'retailOwnerRoute(', 'from "./retail.ts"',
                '"/recent-deliveries"', '"/prices/all"', '"/recent"', '"/suppliers"', '"/receipts"', 'op_id', 'ConfigUnavailable', 'whoFromHeaders', 'from "./receipts.ts"', 'from "./tags.ts"', 'confirmTag(', 'price_op_resolve',
-               'from "./ordering.ts"', 'orderRoute(', 'orderOwnerRoute(', 'from "./recent.ts"', 'recentLinesRoute(', 'from "./pilots.ts"', 'pilotRoute(', 'CLAIM_STORE', 'CLAIMS_BUCKET', 'from "./notes.ts"', 'noteRoute(', 'NOTES_BUCKET', 'from "./garden.ts"', 'gardenRoute(', '"garden-lookup"', 'from "./calendar.ts"', 'calendarRoute(', 'from "./enquiries.ts"', 'enquiryRoute('],
+               'from "./ordering.ts"', 'orderRoute(', 'orderOwnerRoute(', 'from "./recent.ts"', 'recentLinesRoute(', 'from "./pilots.ts"', 'pilotRoute(', 'CLAIM_STORE', 'CLAIMS_BUCKET', 'from "./notes.ts"', 'noteRoute(', 'NOTES_BUCKET', 'from "./garden.ts"', 'gardenRoute(', '"garden-lookup"', 'from "./calendar.ts"', 'calendarRoute(', 'from "./enquiries.ts"', 'enquiryRoute(', '"/owner/jobs-health"', 'jobs_health'],
   'auth.ts': ['export class ConfigUnavailable', 'export function makeCfg', 'export async function whoFromHeaders'],
   'tags.ts': ['export async function confirmTag', 'delivery_tag_claim', 'delivery_tag_apply', 'missingClaimFunction'],
   'retail.ts': ['export async function retailRoute', 'export async function retailOwnerRoute', 'delivery_retail_answer', 'delivery_retail_lines_list', 'delivery_retail_search', 'delivery_retail_promote', 'uncertain'],
