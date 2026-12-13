@@ -1419,10 +1419,20 @@ function deliveryScreen(sid, msg) {
      </tbody></table></div>` : ""}
    ${counts.length ? `<div class="card"><h3 style="margin-top:0">Count these boxes</h3><p class="muted" style="margin-top:-6px">Pick what each one is. If the invoice gives the weight, it's filled in for you; otherwise count one box.</p>${counts.map(countRow).join("")}</div>` : ""}
    ${holds.length ? `<div class="card"><h3 style="margin-top:0">Leave these tags as they are</h3>${holds.map(holdRow).join("")}</div>` : ""}
+   ${unchangedCard(c)}
    ${(c.boxes || []).length ? `<div class="card"><h3 style="margin-top:0">Boxes on this delivery</h3><p class="muted" style="margin-top:-6px">Only use this if a box wasn't the usual size. Things bought by the kg, each or bunch aren't listed.</p>${c.boxes.map(boxRow).join("")}</div>` : ""}
    <div class="row"><button class="primary" onclick="homeScreen()">Done for now</button><button class="secondary" onclick="refreshDelivery()">Refresh</button>${c.practice ? "" : `<button class="secondary" onclick="ubScreen(${ja(sid)}, 'delivery')">Add use-by dates</button>`}</div>`);
   SCREEN = "delivery:" + sid;
   countDraftRestore();
+}
+// 14 Dec 2026 (Josh): produce booked on this delivery whose price didn't change, so staff can see it's in. No button:
+// the tag stays as it is. The price shown is the register's (Square mirror), from the server's 'unchanged' list.
+function unchangedCard(c) {
+  const u = Array.isArray(c.unchanged) ? c.unchanged : [];
+  if (!u.length) return "";
+  return `<div class="card"><h3 style="margin-top:0">Booked — no price change</h3><p class="muted" style="margin-top:-6px">These came in on this delivery and are in stock. Their price hasn't changed, so leave the tags. Just check each tag shows this price.</p>
+    <table><thead><tr><th>Product</th><th>Price</th></tr></thead><tbody>${u.map(x =>
+      `<tr><td>${esc(x.name)}</td><td><b>${money(x.price)}</b> ${esc(x.per || "")}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function countRow(t) {
   const i = t.info || {}, a = t.answer || {};
