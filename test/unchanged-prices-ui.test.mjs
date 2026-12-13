@@ -43,3 +43,13 @@ test('no section when the list is empty or missing (older server)', () => {
     assert.doesNotMatch(p.app(), /Booked — no price change/);
   }
 });
+
+test('unchanged card sits straight under the shelf tags, above counts (Josh, 14 Dec)', () => {
+  const p = page();
+  const c = CARD([{ name: 'Oranges', price: 6, per: 'per kg', stock_item_id: 1 }]);
+  c.tasks.push({ id: 10, kind: 'count', status: 'open', info: { description: 'Box of something', qty: 1, unit: 'EA', unit_price: 5 }, candidates: [] });
+  p.run(`DLV = ${JSON.stringify({ owner: false, staff: [], cards: [c] })}; deliveryScreen('SRC1')`);
+  const h = p.app();
+  const tags = h.indexOf('Change these shelf tags'), booked = h.indexOf('Booked — no price change'), counts = h.indexOf('Count these boxes');
+  assert.ok(tags >= 0 && tags < booked && booked < counts);
+});

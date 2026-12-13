@@ -1430,9 +1430,9 @@ function deliveryScreen(sid, msg) {
    ${tags.length ? `<div class="card"><h3 style="margin-top:0">Change these shelf tags</h3><table><thead><tr><th>Product</th><th>Was</th><th>Now</th><th></th></tr></thead><tbody>
      ${tags.map(tagRows).join("")}
      </tbody></table></div>` : ""}
+   ${unchangedCard(c)}
    ${counts.length ? `<div class="card"><h3 style="margin-top:0">Count these boxes</h3><p class="muted" style="margin-top:-6px">Pick what each one is. If the invoice gives the weight, it's filled in for you; otherwise count one box.</p>${counts.map(countRow).join("")}</div>` : ""}
    ${holds.length ? `<div class="card"><h3 style="margin-top:0">Leave these tags as they are</h3>${holds.map(holdRow).join("")}</div>` : ""}
-   ${unchangedCard(c)}
    ${(c.boxes || []).length ? `<div class="card"><h3 style="margin-top:0">Boxes on this delivery</h3><p class="muted" style="margin-top:-6px">Only use this if a box wasn't the usual size. Things bought by the kg, each or bunch aren't listed.</p>${c.boxes.map(boxRow).join("")}</div>` : ""}
    <div class="row"><button class="primary" onclick="homeScreen()">Done for now</button><button class="secondary" onclick="refreshDelivery()">Refresh</button>${c.practice ? "" : `<button class="secondary" onclick="ubScreen(${ja(sid)}, 'delivery')">Add use-by dates</button>`}</div>`);
   SCREEN = "delivery:" + sid;
