@@ -298,6 +298,7 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 }
 .date-action{margin-top:10px;padding:10px 12px;font-size:15px;line-height:1.4;border-radius:10px;background:var(--warn-soft);color:var(--warn)}
 .date-action strong{display:block}.date-action.due{background:var(--bad-soft);color:var(--bad)}
+.dlv-bar{display:block;width:100%;min-height:56px;margin:0 0 14px;font-size:17px;font-weight:650}
 .work-fold{border-top:1px solid var(--line);margin-top:12px}
 .work-fold summary{cursor:pointer;font-weight:650;padding:15px 0;color:var(--brand-2)}
 .print-row,.print-buttons{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -446,7 +447,7 @@ function shiftStart() {
 function openEnquiries() { goTab("stock"); jumpTo("enquiry-head"); }
 function todayTab() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div id="calstrip"><span class="muted">Loading calendar…</span></div>
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div id="dlv-bar"></div><div id="calstrip"><span class="muted">Loading calendar…</span></div>
   <div class="shift-actions today-actions"><button class="primary" onclick="calendarScreen()">Open calendar</button><button class="secondary" onclick="goTab('stock')">Low stock</button></div>
   <div class="nhead" id="notes-head"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="noteForm({ kind: 'use_soon' })">Add use-by date</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
   <div id="labels"></div><div id="dlv"></div><div id="retail"></div><div id="donetoday"></div>
@@ -1365,6 +1366,7 @@ async function loadDeliveries() {
   if (v !== VIEW) return; // navigated away while loading
   const box = document.getElementById("dlv"); if (!box) return;
   const open = DLV.cards.filter(c => openJobs(c, ["tag", "count"]).length);
+  dlvBar(open);
   const others = DLV.cards.filter(c => !openJobs(c, ["tag", "count"]).length && (c.boxes || []).length);
   box.innerHTML = (open.length ? `<details class="work-fold"${open.length<=2?" open":""}><summary>Deliveries to finish · Tags &amp; counts (${open.reduce((s,c)=>s+openJobs(c,["tag","count"]).length,0)})</summary><div class="grid" style="margin-bottom:${others.length ? 10 : 24}px">${open.map(c => {
       const t = openJobs(c, ["tag"]).length, n = openJobs(c, ["count"]).length;
@@ -1372,6 +1374,17 @@ async function loadDeliveries() {
     }).join("")}</div></details>` : "")
     + (others.length ? `<details class="ndone"><summary>Report an unusual box size</summary><div class="row" style="margin:0 0 24px">${others.map(c =>
       `<button class="secondary small" onclick="deliveryScreen(${ja(c.source_id)})">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</button>`).join("")}</div></details>` : "");
+}
+// 14 Dec 2026 (Josh): staff missed "Deliveries to finish" lower down Today, so a full-width green bar at the top of
+// Today says how many jobs are waiting and opens the list. Shown only while tag or count jobs are open.
+function dlvBar(open) {
+  const bar = document.getElementById("dlv-bar"); if (!bar) return;
+  const jobs = open.reduce((s, c) => s + openJobs(c, ["tag", "count"]).length, 0);
+  bar.innerHTML = jobs ? `<button class="primary dlv-bar" onclick="openDlvList()">${plural(jobs, "job")} on ${plural(open.length, "delivery")} to finish</button>` : "";
+}
+function openDlvList() {
+  const d = document.querySelector("#dlv details.work-fold"); if (d) d.open = true;
+  jumpTo("dlv");
 }
 const num = (v) => String(Number(v));
 function boxRow(b) {
