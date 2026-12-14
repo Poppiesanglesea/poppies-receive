@@ -1,9 +1,9 @@
 # Guided shifts: Claude's independent assessment and proposed split with Codex (14 Dec 2026)
 
 Public repo: technical findings only. Nothing in this document has been built, deployed or applied.
-Base: `main` ff74f32 (PR 74 merged). Codex's branch `codex/guided-shifts` was not on GitHub when this was written,
-so this is an assessment of the brief against the current app, not a review of Codex's code. Review of that branch
-follows once it is pushed.
+Base: `main` ff74f32 (PR 74 merged). Written before Codex pushed `codex/guided-shifts`; Codex then opened PR 75
+(head 5303fc4, page-only, all nine items in a first form). Claude's review of 5303fc4 is a comment on PR 75. The split
+below was revised after that review.
 
 ## Goal (from Josh)
 Less work for Josh, more independent staff, and an app a new casual can use without training. Square-like simplicity,
@@ -70,29 +70,33 @@ or it will start every shift at "0 of 31" and be ignored.
 - **A9. Single 356 KB `index.html`.** Two assistants restyling and restructuring the same file in parallel will
   conflict. This drives the split below.
 
-## Proposed split (for Codex to accept or amend, then Josh to confirm)
-Principle: Codex owns the page's look and the main staff flows on `codex/guided-shifts`. Claude works where it
-won't touch the same lines: server routes, SQL, test harness and self-contained page modules, on
-`claude/project-thread-brl00c`, rebased onto Codex's branch once its restyle lands.
+## Proposed split (revised after PR 75; for Codex to accept or amend, then Josh to confirm)
+Principle: Codex owns `index.html`'s look and staff/owner flows on `codex/guided-shifts` (PR 75). Claude works where
+it won't touch the same lines: server routes, SQL, tests and one self-contained page module, on
+`claude/project-thread-brl00c`, rebased onto Codex's branch. Page wiring of Claude's back ends is either done by
+Codex, or by Claude in a small commit on top of Codex's head after saying so on PR 75.
 
-**Codex (`codex/guided-shifts`)**
-- Visual system: type scale, spacing, icons, status badges, buttons, palette tokens (1, design direction).
-- Today: progress + priority (1), keeping Josh's Today layout rules.
-- Guided delivery completion (2) and the confirmed/suggested/estimated badges in the UI (3).
-- Use-by/markdown actions in the UI (4).
-- Owner inbox screen on iPhone (9, UI).
+**Codex (`codex/guided-shifts`, PR 75)**
+- Visual system and all screen layout, including the iPhone shelf-tag table (button clipped today).
+- Today progress merged into the green bar; guided delivery; suggestion/estimate badges; markdown UI; owner inbox UI.
+- Fixes from Claude's review of 5303fc4.
 
 **Claude (`claude/project-thread-brl00c`)**
-- Draft persistence module for every form + count answers, with "Carry on where you left off?" (5). Small API
-  (`draftSave/draftLoad/draftClear`) that Codex's screens call; Claude wires it into existing forms after the restyle.
-- Product history by barcode: Edge route + SQL view + one new screen reached from Find and a scan button (8).
-- "Ask Josh" data path: route that stores question + context + optional photo, owner inbox row kind `ask` (6, back end;
-  Codex places the button).
-- Owner inbox back end: one `/owner/inbox` call returning all queues, plus automation failures (9, data).
-- Handover derivation: SQL/route that builds "carried over" from open jobs/notes (7, data; A1 ageing rule once Josh sets numbers).
-- Test harness: iPad 820×1180 + iPhone 390×844 smokes with interruptions, duplicate taps, stale data, lost connection,
-  44 px and no-sideways-scroll checks, run against both branches.
-- Review of every Codex push against the rules above; findings as PR comments.
+1. **Drafts kept on the device** (5): `draftSave/draftLoad/draftClear` in localStorage per device key, for count
+   answers, note, claim, enquiry, use-by and calendar forms; cleared only after a confirmed save; 12-hour expiry.
+   Replaces memory-only `COUNT_DRAFT` and `sessionStorage` resume.
+2. **Ask Josh back end** (6): owner-only close and a reply from Josh, enforced in SQL (`shift_note_done` refuses an
+   Ask note for staff), an explicit `ask` flag instead of the "Ask Josh: " text prefix, and an inbox row kind `ask`.
+   Migration + Edge; needs Josh's yes to release.
+3. **Product history route** (8): one `GET /product-history?stock_item_id=` (or barcode), 90 days of booked lines,
+   shelf price changes, open jobs; costs only with the owner key, filtered server-side. Replaces 1 + 4 calls a tap.
+4. **One owner call** (9): `/owner/inbox` returning the queues and counts the Josh tab now gets from 6 calls, plus
+   automation failures (engine runs, cron, new-stock set-up).
+5. **Carried-over rule** (7, A1): SQL that marks jobs carried over after N days and lists them for Josh after M days,
+   once Josh sets N and M.
+6. **Test harness**: Node Playwright smokes at 820×1180 and 390×844 with interruptions (tab tap, reload, 15-minute
+   idle), double taps, stale replies, lost connection, 44 px and no-sideways-scroll checks, run on both branches.
+7. Review of each Codex push; findings as PR comments.
 
 **Shared rules**
 - Before either of us touches a file area outside this split, say so in the PR first.
