@@ -1,0 +1,79 @@
+From 12efcafa72795b2d63d4c38f0a2d7690cc4324c4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 11:17:19 +0000
+Subject: [PATCH] Keep work in progress on the device: resume target and count
+ answers survive an iOS app reload (12 h, per device key)
+
+---
+ index.html | 28 ++++++++++++++++++++++++----
+ 1 file changed, 24 insertions(+), 4 deletions(-)
+
+diff --git a/index.html b/index.html
+index 8f79c1e..2ee2cde 100644
+--- a/index.html
++++ b/index.html
+@@ -485,12 +485,28 @@ function showMatches(){
+   if(fold) fold.open=true;
+   jumpTo("retail");
+ }
++// Work in progress is kept on this device (localStorage), not only for this tab: iOS reloads a home-screen app after a
++// switch to Square or the camera, which clears sessionStorage and page memory. One entry per device key, 12 hours.
++const WIP_KEEP = 12 * 3600 * 1000;
++function wipRead() {
++  try {
++    const w = JSON.parse(localStorage.getItem("pd_wip"));
++    if (w && w.key === String(KEY || "").slice(-8) && Date.now() - w.at < WIP_KEEP) return w;
++  } catch {}
++  return { counts: {} };
++}
++function wipWrite(patch) {
++  try {
++    const w = { ...wipRead(), ...patch, key: String(KEY || "").slice(-8), at: Date.now() };
++    localStorage.setItem("pd_wip", JSON.stringify(w));
++  } catch {}
++}
+ function rememberWork(type,sid) {
+-  try { sessionStorage.setItem("pd_work",JSON.stringify({type,sid,day:melDate(0)})); } catch {}
++  wipWrite({ work: { type, sid, day: melDate(0) } });
+ }
+ function resumeCandidate(type,cards) {
+   try {
+-    const last=JSON.parse(sessionStorage.getItem("pd_work"));
++    const last=wipRead().work;
+     if(last?.type===type && last.day===melDate(0))
+       return cards.find(c=>c.source_id===last.sid);
+   } catch {}
+@@ -1654,9 +1670,11 @@ function deliveryScreen(sid, msg) {
+   SCREEN = "delivery:" + sid;
+   if(msg?.ok) focusGuide();
+   countDraftRestore();
++  for (const t of counts) if (t.status !== "open") delete COUNT_DRAFT[t.id];   // answered here or elsewhere
++  countDraftKeep();
+   for(const t of counts){
+     const row=document.getElementById("cr"+t.id);
+-    for(const event of ["input","change"]) row?.addEventListener?.(event,()=>countDraftSave(t.id));
++    for(const event of ["input","change"]) row?.addEventListener?.(event,()=>{ countDraftSave(t.id); countDraftKeep(); });
+   }
+ }
+ // 14 Dec 2026 (Josh): produce booked on this delivery whose price didn't change, so staff can see it's in. No button:
+@@ -1783,6 +1801,8 @@ function setupGuidance(setup, state) {
+ }
+ // Staff answers survive a failed or uncertain save and any redraw of the delivery (kept per task until it is saved).
+ const COUNT_DRAFT = {};
++function countDraftKeep() { wipWrite({ counts: { ...COUNT_DRAFT } }); }   // after every change to COUNT_DRAFT
++try { Object.assign(COUNT_DRAFT, wipRead().counts || {}); } catch {}
+ function countDraftSave(id) {
+   const r = document.querySelector(`input[name="c${id}"]:checked`), n = document.getElementById("n" + id), us = document.getElementById("us" + id);
+   if (!r) return null;
+@@ -1876,7 +1896,7 @@ async function sendCount(id, body) {
+   const task = fresh ? countTaskInfo(id).t : null, closed = !!task && task.status !== "open";
+   const ours = closed && countAnswerIsOurs(task, body);
+   if(ok && !fresh && here()){
+-    delete COUNT_DRAFT[id];
++    delete COUNT_DRAFT[id]; countDraftKeep();
+     return $(`<h2>Count saved</h2><p>Couldn’t reload the remaining jobs. Refresh before continuing.</p><button class="primary" onclick="refreshDelivery()">Refresh</button>`);
+   }
+   if (ok || ours) {
+-- 
+2.43.0
+

@@ -54,3 +54,36 @@ export async function recentLinesRoute(rpc: Rpc, method: string, path: string, o
   }
   return { status: 200, body: shapeInvoice(res.data, owner === true) };
 }
+
+// v42 (14 Dec 2026, guided shifts): GET /product-history/:stock_item_id -> delivery_product_history(id, owner).
+// One call instead of reading every recent invoice: booked deliveries of the item (last 90 days, max 30) and its
+// shelf-tag changes (last 90 days, max 20). Rebuilt from an allowlist: costs only when owner; never hold/cost notes.
+export const PRODUCT_HISTORY_ROUTE = /^\/product-history\/(\d{1,12})$/;
+const TAG_STATUSES = ["open", "done", "kept", "superseded"];
+export function shapeHistory(data: any, owner: boolean) {
+  const deliveries = (Array.isArray(data?.deliveries) ? data.deliveries : []).slice(0, 30).map((d: any) => {
+    const row: Record<string, unknown> = {
+      source_id: str(d?.source_id, 120), supplier: str(d?.supplier, 200), invoice_number: str(d?.invoice_number, 60),
+      invoice_date: date(d?.invoice_date), description: str(d?.description, 300), qty: num(d?.qty), unit: str(d?.unit, 40),
+    };
+    if (owner) { row.unit_price_ex_gst = num(d?.unit_price_ex_gst); row.line_total_ex_gst = num(d?.line_total_ex_gst); }
+    return row;
+  });
+  const shelf_changes = (Array.isArray(data?.shelf_changes) ? data.shelf_changes : []).slice(0, 20).map((t: any) => ({
+    at: str(t?.at, 40), old: num(t?.old), new: num(t?.new), per: str(t?.per, 40),
+    status: TAG_STATUSES.includes(t?.status) ? t.status : "done", done_by: str(t?.done_by, 40), done_at: str(t?.done_at, 40),
+  }));
+  return { stock_item_id: num(data?.stock_item_id), name: str(data?.name, 200), department: str(data?.department, 40),
+    since: date(data?.since), owner, deliveries, shelf_changes, open_jobs: num(data?.open_jobs) ?? 0 };
+}
+export async function productHistoryRoute(rpc: Rpc, method: string, path: string, owner: boolean): Promise<Out | null> {
+  const m = path.match(PRODUCT_HISTORY_ROUTE);
+  if (!m) return null;
+  if (method !== "GET") return { status: 405, body: { error: "GET only" } };
+  let res: { data: any; error: RpcErr };
+  try { res = await rpc("delivery_product_history", { p_stock_item_id: Number(m[1]), p_owner: owner === true }); }
+  catch { return { status: 500, body: { error: "Couldn't load this product's history." } }; }
+  if (res.error) return { status: 500, body: { error: "Couldn't load this product's history." } };
+  if (!res.data || typeof res.data !== "object" || Array.isArray(res.data)) return { status: 404, body: { error: "Product not found." } };
+  return { status: 200, body: shapeHistory(res.data, owner === true) };
+}

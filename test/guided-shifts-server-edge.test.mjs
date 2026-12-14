@@ -1,0 +1,75 @@
+// Guided shifts, server half (v42, 14 Dec 2026): POST /notes/:id/check, checked_today on notes, owner_only on a staff
+// Done of an "Ask Josh: " question, and GET /product-history/:id. Stubbed rpc; the database rules are covered by
+// db/tests/run_guided_shifts_server_local.sh.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { noteRoute, shapeNote } from '../supabase/functions/delivery-app/notes.ts';
+import { productHistoryRoute, shapeHistory } from '../supabase/functions/delivery-app/recent.ts';
+
+const OP = '6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a4b';
+const staff = async () => ['Fern', 'Rach'];
+const store = { upload: async () => ({ error: null }), sign: async () => ({}) };
+function rpcStub(reply) { const calls = []; return { calls, rpc: async (fn, args) => { calls.push({ fn, args }); return reply; } }; }
+const go = (s, method, path, body, owner = false) => noteRoute(s.rpc, store, method, path, async () => body, staff, owner);
+const NOTE = { id: 3, kind: 'use_soon', department: 'Grocer', body: '', use_by: '2026-12-15', item: 'Yoghurt', created_by: 'Fern',
+  created_at: '2026-12-14T00:00:00Z', state: 'open', checked_today: { by: 'Rach', at: '2026-12-14T10:00:00Z', text: '2 left', extra: 'x' } };
+
+test('check: needs a name and an op_id; passes text, owner flag and op to the database', async () => {
+  const s = rpcStub({ data: { http: 200, body: { ok: true, note: NOTE } }, error: null });
+  assert.equal((await go(s, 'POST', '/notes/3/check', { by: 'Nobody', op_id: OP })).status, 400);
+  assert.equal((await go(s, 'POST', '/notes/3/check', { by: 'Fern' })).status, 400);
+  assert.equal((await go(s, 'POST', '/notes/3/check', { by: 'Fern', op_id: OP, body: 5 })).status, 400);
+  assert.equal((await go(s, 'POST', '/notes/3/check', { by: 'Fern', op_id: OP, body: 'x'.repeat(201) })).status, 400);
+  assert.equal(s.calls.length, 0);
+  const r = await go(s, 'POST', '/notes/3/check', { by: 'Fern', op_id: OP.toUpperCase(), body: '  2 left  ' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(s.calls[0], { fn: 'shift_note_check', args: { p_id: 3, p_by: 'Fern', p_body: '2 left', p_op: OP, p_owner: false } });
+  assert.deepEqual(r.body.note.checked_today, { by: 'Rach', at: '2026-12-14T10:00:00Z', text: '2 left' });
+  assert.equal((await go(s, 'GET', '/notes/3/check')).status, 405);
+});
+test('check: a second iPad is told already_checked; a lost reply is uncertain (retry with the same op_id)', async () => {
+  const s = rpcStub({ data: { http: 200, body: { ok: true, already_checked: true, note: NOTE } }, error: null });
+  assert.equal((await go(s, 'POST', '/notes/3/check', { by: 'Rach', op_id: OP })).body.already_checked, true);
+  const lost = rpcStub({ data: null, error: { message: 'timeout' } });
+  const r = await go(lost, 'POST', '/notes/3/check', { by: 'Rach', op_id: OP });
+  assert.equal(r.status, 503); assert.equal(r.body.code, 'uncertain');
+});
+test('done: the database refusal of a staff Done on a question reaches the page as 403 owner_only', async () => {
+  const s = rpcStub({ data: { http: 403, body: { ok: false, code: 'owner_only', error: 'Only Josh can close a question. Leave it open for him.' } }, error: null });
+  const r = await go(s, 'POST', '/notes/9/done', { by: 'Fern' });
+  assert.equal(r.status, 403); assert.equal(r.body.code, 'owner_only'); assert.match(r.body.error, /Only Josh/);
+  assert.equal(s.calls[0].args.p_owner, false);
+});
+test('notes without a check carry checked_today null', () => {
+  assert.equal(shapeNote({ ...NOTE, checked_today: null }, {}).checked_today, null);
+  assert.equal(shapeNote({ id: 1, kind: 'heads_up' }, {}).checked_today, null);
+});
+
+const HIST = { stock_item_id: 900, name: 'Carrots (Organic)', department: 'Grocer', since: '2026-09-15', owner: true, open_jobs: 1,
+  deliveries: [{ source_id: 'a', supplier: 'Biodynamic', invoice_number: '1001', invoice_date: '2026-12-04', description: 'Carrots 10KG',
+                 qty: 2, unit: 'Box', unit_price_ex_gst: 30, line_total_ex_gst: 60, raw: { secret: 1 } }],
+  shelf_changes: [{ at: '2026-12-04T00:00:00Z', old: '4.5', new: '4.95', per: 'per kg', status: 'done', done_by: 'Fern', cogs_now: 60 }] };
+test('product history: GET only, numeric id, one rpc with the owner flag', async () => {
+  const s = rpcStub({ data: HIST, error: null });
+  assert.equal(await productHistoryRoute(s.rpc, 'GET', '/product-history/abc', false), null);
+  assert.equal(await productHistoryRoute(s.rpc, 'GET', '/product-history', false), null);
+  assert.equal((await productHistoryRoute(s.rpc, 'POST', '/product-history/900', false)).status, 405);
+  const r = await productHistoryRoute(s.rpc, 'GET', '/product-history/900', false);
+  assert.equal(r.status, 200);
+  assert.deepEqual(s.calls, [{ fn: 'delivery_product_history', args: { p_stock_item_id: 900, p_owner: false } }]);
+});
+test('product history: staff never get costs even if the database sent them; no raw or unlisted fields', () => {
+  const staffBody = shapeHistory(HIST, false), ownerBody = shapeHistory(HIST, true);
+  assert.equal('unit_price_ex_gst' in staffBody.deliveries[0], false);
+  assert.equal('line_total_ex_gst' in staffBody.deliveries[0], false);
+  assert.equal(ownerBody.deliveries[0].unit_price_ex_gst, 30);
+  assert.equal('raw' in ownerBody.deliveries[0], false);
+  assert.equal('cogs_now' in staffBody.shelf_changes[0], false);
+  assert.equal(staffBody.shelf_changes[0].new, 4.95);
+  assert.equal(staffBody.owner, false);
+});
+test('product history: unknown item 404, database error 500 without its message', async () => {
+  assert.equal((await productHistoryRoute(rpcStub({ data: null, error: null }).rpc, 'GET', '/product-history/1', false)).status, 404);
+  const r = await productHistoryRoute(rpcStub({ data: null, error: { message: 'relation secret' } }).rpc, 'GET', '/product-history/1', false);
+  assert.equal(r.status, 500); assert.doesNotMatch(JSON.stringify(r.body), /secret/);
+});
