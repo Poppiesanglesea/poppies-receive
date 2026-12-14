@@ -1,6 +1,9 @@
 // Notes for next shift (v29, 5 Dec 2026). Shared by every iPad; one table (shift_notes), read and written only here.
 // Staff (device key):  GET /notes, POST /notes, POST /notes/:id/done, POST /notes/:id/pin, POST /notes/:id/remove (v38)
 // Owner (owner key):   GET /notes/history (done and expired notes, last 30 days)
+// v42 (14 Dec 2026, guided shifts): POST /notes/:id/check {by, op_id, body?} records today's date/markdown check on a Use
+// soon note (one per note per Melbourne day; a second iPad gets already_checked). Notes carry checked_today. Staff can't
+// tick an "Ask Josh: " question Done (the database answers 403 owner_only); Josh can. Database: 20261223_guided_shifts_server.
 // Pure routing/validation with injected rpc/storage (test/notes-edge.test.mjs). The database functions
 // (db/migrations/20261207_shift_notes.sql) are the authority on every rule and return {http, body}; the checks here
 // only stop malformed requests (and a photo upload) before they reach them. A failed or lost add is "uncertain" (503):
@@ -24,7 +27,7 @@ export type NoteStore = {
 type Out = { status: number; body: unknown };
 
 export const NOTES_BUCKET = "shift-note-photos";
-export const NOTE_ROUTE = /^\/notes(?:\/(history)|\/(\d{1,12})\/(done|pin|remove))?$/;
+export const NOTE_ROUTE = /^\/notes(?:\/(history)|\/(\d{1,12})\/(done|pin|remove|check))?$/;
 export const NOTE_KINDS = ["use_soon", "unfinished", "heads_up"];
 export const NOTE_DEPTS = ["Cafe", "Grocer", "Gift Store", "Garden"];
 export const NOTE_MAX = 280;
@@ -71,6 +74,8 @@ export function shapeNote(n: any, links: Record<string, string>) {
     done_by: str(n?.done_by, 40), done_at: str(n?.done_at, 40), urgent: n?.urgent === true,
     hide_from: str(n?.hide_from, 10), state: ["open", "done_today", "done", "expired", "removed"].includes(n?.state) ? n.state : "open",
     removed_by: str(n?.removed_by, 40), removed_at: str(n?.removed_at, 40),
+    checked_today: isObj(n?.checked_today)   // v42: today's date/markdown check on a Use soon note, or null
+      ? { by: str(n.checked_today.by, 40), at: str(n.checked_today.at, 40), text: str(n.checked_today.text, 200) } : null,
   };
 }
 async function linksFor(store: NoteStore, notes: unknown[]): Promise<Record<string, string>> {
@@ -84,7 +89,7 @@ async function shapeReply(store: NoteStore, data: any): Promise<Out> {
   const b = isObj(data?.body) ? data.body : { error: "unexpected reply" };
   const body: Record<string, unknown> = { ok: b.ok === true };
   for (const k of ["code", "error", "removed_by"]) if (typeof b[k] === "string") body[k] = (b[k] as string).slice(0, 300);
-  for (const k of ["replayed", "unchanged", "already_done", "already_removed"]) if (b[k] === true) body[k] = true;
+  for (const k of ["replayed", "unchanged", "already_done", "already_removed", "already_checked"]) if (b[k] === true) body[k] = true;
   if (isObj(b.note)) body.note = shapeNote(b.note, await linksFor(store, [b.note]));
   return { status: http, body };
 }
@@ -115,8 +120,18 @@ export async function noteRoute(rpc: Rpc, store: NoteStore, method: string, path
   if (!by && owner) by = "Josh";
   if (!(by === "Josh" && owner) && !(await staff()).includes(by)) return invalid("Pick your name first.");
 
-  if (m[2]) {   // POST /notes/:id/done | /notes/:id/pin | /notes/:id/remove
+  if (m[2]) {   // POST /notes/:id/done | /notes/:id/pin | /notes/:id/remove | /notes/:id/check
     const id = Number(m[2]);
+    if (m[3] === "check") {   // v42: one date/markdown check per Use soon note per day; a retry of the same op_id replays
+      const op = typeof b.op_id === "string" && UUID.test(b.op_id) ? b.op_id.toLowerCase() : null;
+      if (!op) return invalid("Missing op_id.");
+      if (b.body != null && typeof b.body !== "string") return invalid("Bad note text.");
+      const text = typeof b.body === "string" ? b.body.trim() : "";
+      if ([...text].length > 200) return invalid("Keep it to 200 characters.");
+      const { data, error } = await call(rpc, "shift_note_check", { p_id: id, p_by: by, p_body: text, p_op: op, p_owner: owner === true });
+      if (error) return { status: 503, body: NOTE_UNCERTAIN };
+      return shapeReply(store, data);
+    }
     if (m[3] === "remove") {   // v38: the person who added it, or Josh (the database checks)
       const { data, error } = await call(rpc, "shift_note_remove", { p_id: id, p_by: by, p_owner: owner === true });
       if (error) return { status: 503, body: NOTE_UNCERTAIN };

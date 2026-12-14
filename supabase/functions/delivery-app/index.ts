@@ -38,7 +38,8 @@ import { createReceipt, reconcileReceipt, type Deps, type Receipt } from "./rece
 import { confirmTag, type RpcErr } from "./tags.ts";
 import { retailOwnerRoute, retailRoute } from "./retail.ts";
 import { orderOwnerRoute, orderRoute } from "./ordering.ts";
-import { recentLinesRoute } from "./recent.ts";
+import { productHistoryRoute, agedJobsRoute, recentLinesRoute } from "./recent.ts";
+import { deliveryCards } from "./cards.ts";
 import { CLAIMS_BUCKET, pilotRoute, type ClaimStore } from "./pilots.ts";
 import { NOTES_BUCKET, noteRoute, type NoteStore } from "./notes.ts";
 import { gardenRoute, type GardenStore } from "./garden.ts";
@@ -88,9 +89,12 @@ import { enquiryRoute } from "./enquiries.ts";
 // v39 (7 Dec 2026): Customer enquiries on the Stock tab (enquiries.ts). GET/POST /enquiries, POST /enquiries/:id/status
 //   and /enquiries/:id/remove. Needs migration 20261217_customer_enquiries (before it, /enquiries answers "Couldn't load
 //   the customer enquiries." and Running low still works).
-export const BUILD = "delivery-app v41 2026-12-12 shared-labels";
+// v42 (14 Dec 2026, guided shifts, Claude): GET /product-history/:stock_item_id (recent.ts), POST /notes/:id/check and
+//   notes' checked_today (notes.ts). Staff can't close an "Ask Josh: " question. Needs migration 20261223_guided_shifts_server
+//   (before it, /product-history answers 500 and /notes/:id/check 503; everything else unchanged).
+export const BUILD = "delivery-app v42 2026-12-14 guided-shifts";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "df775a90e6add78cb132f3624124c0d293000b5ff6e73cdcb1b1f4994983c4fc", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "ced1c739b2a0e56548b74be2d014435580213adc917b98096f1a50921458eb8a", pilots: "c440f15e161de3824d6f517df59f7df8aef08055e9aa2ee8ac2b5fd9f6db7291", notes: "468f7291d2b981a657fb2069d9df2231051bad8ce6dfcb72365beb5a132b3cce", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710" };
+export const SOURCE_SHA = { index: "a4f4e2d1fc3baa031eb44fad88651a8bef106a2bf8ac2acfe2a782f9f5c463af", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "c440f15e161de3824d6f517df59f7df8aef08055e9aa2ee8ac2b5fd9f6db7291", notes: "74c5f16825e22c21ef3392cb27ef6ba21cecbe79a9e3f51b0e30e9ec6bb03b81", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -297,6 +301,9 @@ const handle = async (req: Request): Promise<Response> => {
         if (error || !data || !Array.isArray(data.items)) return json({ error: "Could not check Grocer exceptions." }, 503);
         return json(data);
       }
+      // Old staff jobs (v42): shelf-tag and count jobs still open after 4 days. Read only.
+      const aj = await agedJobsRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>, req.method, path, new URL(req.url).searchParams, w.owner);
+      if (aj) return json(aj.body, aj.status);
       if (req.method === "GET" && path === "/owner/needs") {
         const { data, error } = await SB.from("new_stock_lines").select("id, input, decision, price, note, status, receipt_id, delivery_receipts!inner(supplier, department, created_at, is_fixture)").eq("delivery_receipts.is_fixture", false).in("status", ["needs_josh", "failed", "square_created"]).order("id", { ascending: false }).limit(100);
         if (error) return json({ error: "Couldn't load products waiting for a price." }, 500);
@@ -430,6 +437,10 @@ const handle = async (req: Request): Promise<Response> => {
     // deno-lint-ignore no-explicit-any
     const rl = await recentLinesRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>, req.method, path, w.owner);
     if (rl) return json(rl.body, rl.status);
+    // ---- One product's deliveries and shelf-tag changes (v42). Read-only; costs only for the owner key.
+    // deno-lint-ignore no-explicit-any
+    const ph = await productHistoryRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>, req.method, path, w.owner);
+    if (ph) return json(ph.body, ph.status);
     // ---- Recent retail deliveries (v13): last 14 days + older months folded; ?month=YYYY-MM opens one month
     if (req.method === "GET" && path === "/recent-deliveries") {
       const mo = new URL(req.url).searchParams.get("month");
@@ -460,10 +471,14 @@ const handle = async (req: Request): Promise<Response> => {
 
     // ---- Deliveries (v9)
     if (req.method === "GET" && path === "/deliveries") {
-      const { data, error } = await SB.rpc("delivery_tasks_list");
+      // v42: holds/noprice only with the owner key; age_days on open tag/count jobs (read side by side, never blocks).
+      const [{ data, error }, ages] = await Promise.all([
+        SB.rpc("delivery_tasks_list"),
+        SB.rpc("delivery_open_job_ages").then((r: any) => (r.error || !r.data || typeof r.data !== "object" ? null : r.data), () => null),
+      ]);
       if (error) return json({ error: error.message }, 500);
       const names = (await cfg("delivery_staff_names")).split(",").map((n) => n.trim()).filter(Boolean);
-      return json({ owner: w.owner, staff: names, cards: data ?? [] });
+      return json({ owner: w.owner, staff: names, cards: deliveryCards(data ?? [], ages, w.owner) });
     }
     const bm = path.match(/^\/deliveries\/([A-Za-z0-9_:.-]{1,120})\/boxes\/(\d+)\/report$/);
     if (req.method === "POST" && bm) {
