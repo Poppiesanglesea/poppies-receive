@@ -78,7 +78,7 @@ test('Today: "Notes for next shift" sits at the top of Today, in server order, w
   assert.match(n, /Courier Monday[\s\S]*noteAct\(4,'unpin'\)">Unpin/);
   assert.match(n, /Till 2 sticky[\s\S]*noteAct\(5,'pin'\)">Pin/);
   assert.equal((n.match(/'pin'\)|'unpin'\)/g) || []).length, 2, 'only heads-ups can be pinned');
-  assert.match(n, /<details class="ndone"><summary>Done today \(1\)<\/summary>[\s\S]*Bins out[\s\S]*done by Rach, Sat 3:10pm/);
+  assert.match(n, /<details class="ndone"><summary>Completed notes \(1\)<\/summary>[\s\S]*Bins out[\s\S]*done by Rach, Sat 3:10pm/);
   assert.doesNotMatch(n.slice(n.indexOf('ndone')), /noteAct/, 'done notes have no buttons');
   assert.equal(a.posts().length, 0);
 });

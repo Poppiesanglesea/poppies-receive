@@ -25,7 +25,7 @@ test('guide skips closed lines, separates roles and escapes names',()=>{
   const next=p.run(`nextGuide({tasks:[{id:2,kind:"hold",status:"open"},
     {id:3,kind:"tag",status:"done"},{id:4,kind:"count",status:"open",info:{description:"<bread>"}}]})`);
   assert.match(next,/job-4/);
-  assert.match(next,/1 left/);
+  assert.match(next,/1 job left/);
   assert.match(next,/&lt;bread&gt;/);
   assert.match(p.run('nextGuide({lines:[{unmatched_id:1,status:"with_josh"},{unmatched_id:2,status:"open"}]},true)'),/job-2/);
 });
@@ -40,9 +40,10 @@ test('gross margins use backend percentages only for owner price-only work',()=>
 });
 test('booked history requires exact stock id and both owner checks for cost',()=>{
   const p=page();
-  p.run('var invoice={owner:true, lines:[{status:"waiting",stock_item_id:5},{status:"booked",stock_item_id:6},{status:"booked",stock_item_id:5,unit_price_ex_gst:9}]}');
+  p.run('var invoice={owner:true,stock_item_id:5,deliveries:[{unit_price_ex_gst:9}]}');
   const read='bookedRows(invoice,{stock_item_id:5})';
   assert.equal(p.run(read).length,1);
+  assert.equal(p.run("bookedRows(invoice,{stock_item_id:6})").length,0);
   assert.doesNotMatch(p.run(read)[0],/GST/);
   assert.match(p.run('OWNER_OK=true;'+read)[0],/GST/);
   assert.doesNotMatch(p.run('invoice.owner=false;'+read)[0],/GST/);
@@ -67,4 +68,44 @@ test('questions are distinct from heads-ups and product names render as plain te
   assert.equal(p.run('isQuestion({kind:"heads_up",body:"Ask Josh: Stock"})'),false);
   assert.equal(p.run('isQuestion({kind:"unfinished",body:"Ask Josh: Stock"})'),true);
   assert.match(p.run('NOTES.staff=["Sam"]; askJosh("<item>"); document.getElementById("app").innerHTML'),/&lt;item&gt;/);
+});
+
+test('a check cannot roll past Melbourne midnight while the form is open',async()=>{
+  const p=page();
+  assert.equal(await p.run(`(async()=>{
+    let sent=false, message="";
+    api=()=>{sent=true};
+    await saveReview({review:{day:melDate(-1)},body:"1 left"},"Sam",m=>message=m);
+    return !sent && message.includes("day changed");
+  })()`),true);
+});
+test('another iPad already checked, replay recovers attribution without a second note',async()=>{
+  const p=page();
+  const result=await p.run(`(async()=>{
+    const calls=[], f=NOTEF={op:"same-id",review:{id:19,day:melDate(0)},body:"3 left"};
+    homeScreen=()=>{};
+    api=async(path,o)=>{
+      calls.push([path,JSON.parse(o.body).op_id]);
+      return calls.length===1?{ok:false,status:503,body:{}}:
+        {ok:true,body:{ok:true,already_checked:true,note:{checked_today:{by:"Sam"}}}};
+    };
+    await saveReview(f,"Alex",()=>{});
+    await saveReview(f,"Alex",()=>{});
+    return JSON.stringify([calls,NOTE_FLASH]);
+  })()`);
+  assert.deepEqual(JSON.parse(result),[[["/notes/19/check","same-id"],["/notes/19/check","same-id"]],"Already checked by Sam."]);
+});
+test('age uses job creation in Melbourne, ignoring old invoice dates and closed jobs',()=>{
+  const p=page();
+  assert.equal(p.run('jobAge({invoice_date:"2020-01-01"})'),null);
+  assert.equal(p.run('carried({status:"open",age_days:2})'),true);
+  assert.equal(p.run('carried({status:"done",age_days:20})'),false);
+  assert.equal(p.run('jobAge({created_at:melDate(-2)+"T14:30:00Z"})'),1);
+});
+test('checked use-by never suppresses a same-day warning and escapes staff text',()=>{
+  const p=page();
+  p.run('var checked={kind:"use_soon",department:"Grocer",use_by:melDate(0),checked_today:{by:"Sam",text:"<tag>"}}');
+  assert.match(p.run('dateAction(checked)'),/Use by today/);
+  assert.match(p.run('reviewControl(checked)'),/&lt;tag&gt;/);
+  assert.doesNotMatch(p.run('reviewControl(checked)'),/recordReview/);
 });

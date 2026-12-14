@@ -93,13 +93,13 @@ test('a count of zero or blank is never sent', async () => {
   assert.equal(a.requests.filter(r => r.url.includes('/count')).length, 0);
 });
 
-test('staff see held prices as "keep the tag" with no decision buttons', async () => {
+test('staff see neither held prices nor decision buttons', async () => {
   const a = app({ owner: false });
   await a.run('fetchDeliveries()');
   a.run("deliveryScreen('inv-1')");
   const html = a.el('app').innerHTML;
-  assert.match(html, /keep at \$16\.20/);
-  assert.match(html, /Josh is deciding/);
+  assert.doesNotMatch(html, /keep at \$16\.20/);
+  assert.doesNotMatch(html, /Josh is deciding/);
   assert.doesNotMatch(html, /Change to \$8\.10/);
 });
 
