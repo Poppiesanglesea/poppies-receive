@@ -38,7 +38,7 @@ import { createReceipt, reconcileReceipt, type Deps, type Receipt } from "./rece
 import { confirmTag, type RpcErr } from "./tags.ts";
 import { retailOwnerRoute, retailRoute } from "./retail.ts";
 import { orderOwnerRoute, orderRoute } from "./ordering.ts";
-import { productHistoryRoute, recentLinesRoute } from "./recent.ts";
+import { productHistoryRoute, agedJobsRoute, recentLinesRoute } from "./recent.ts";
 import { CLAIMS_BUCKET, pilotRoute, type ClaimStore } from "./pilots.ts";
 import { NOTES_BUCKET, noteRoute, type NoteStore } from "./notes.ts";
 import { gardenRoute, type GardenStore } from "./garden.ts";
@@ -93,7 +93,7 @@ import { enquiryRoute } from "./enquiries.ts";
 //   (before it, /product-history answers 500 and /notes/:id/check 503; everything else unchanged).
 export const BUILD = "delivery-app v42 2026-12-14 guided-shifts";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "cfc8bc8e7e55b222d8ec46120c93139f469228a68a903576d677e369244da703", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "d6f55bfa72ed7f0f814b460dd63caaa9f0aa8499b58aefb6a8b216755728ce73", pilots: "c440f15e161de3824d6f517df59f7df8aef08055e9aa2ee8ac2b5fd9f6db7291", notes: "74c5f16825e22c21ef3392cb27ef6ba21cecbe79a9e3f51b0e30e9ec6bb03b81", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710" };
+export const SOURCE_SHA = { index: "81342785f02edbf4dad5cd8dfd48ebc93697b0451f3655c5154eac8a2ec935a6", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "c440f15e161de3824d6f517df59f7df8aef08055e9aa2ee8ac2b5fd9f6db7291", notes: "74c5f16825e22c21ef3392cb27ef6ba21cecbe79a9e3f51b0e30e9ec6bb03b81", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -300,6 +300,9 @@ const handle = async (req: Request): Promise<Response> => {
         if (error || !data || !Array.isArray(data.items)) return json({ error: "Could not check Grocer exceptions." }, 503);
         return json(data);
       }
+      // Old staff jobs (v42): shelf-tag and count jobs still open after 4 days. Read only.
+      const aj = await agedJobsRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>, req.method, path, new URL(req.url).searchParams, w.owner);
+      if (aj) return json(aj.body, aj.status);
       if (req.method === "GET" && path === "/owner/needs") {
         const { data, error } = await SB.from("new_stock_lines").select("id, input, decision, price, note, status, receipt_id, delivery_receipts!inner(supplier, department, created_at, is_fixture)").eq("delivery_receipts.is_fixture", false).in("status", ["needs_josh", "failed", "square_created"]).order("id", { ascending: false }).limit(100);
         if (error) return json({ error: "Couldn't load products waiting for a price." }, 500);

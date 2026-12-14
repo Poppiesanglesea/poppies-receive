@@ -13,6 +13,10 @@
 -- 3. Product history in one call (H4). PR 75 reads up to 65 invoices, four per tap. delivery_product_history() returns,
 --    for one stock item, booked invoice lines (last 90 days, newest first, max 30) and shelf-tag changes (last 90 days,
 --    max 20). Costs only when p_owner. Shelf prices are what customers see, so tag rows are for everyone.
+-- 4. Old staff jobs go to Josh (Josh, 14 Dec: "go ahead"). Staff jobs (shelf tags, counts) still open 2 Melbourne days
+--    after they were created show as carried over on the shop iPad (page, from age_days on each job); from 4 days they
+--    also go to Josh's inbox. delivery_aged_jobs(p_days, p_now) lists open tag/count jobs at least p_days old, oldest
+--    first, max 50, with no costs. Price holds are Josh's decisions, never staff jobs, so they are not listed.
 -- Replaced functions are guarded on the md5 of the live body this was written against and backed up first.
 
 do $guard$ begin
@@ -174,3 +178,31 @@ revoke all on function public.delivery_product_history(bigint, boolean, timestam
 grant execute on function public.delivery_product_history(bigint, boolean, timestamptz) to service_role;
 revoke all on function public.shift_note_is_question(shift_notes) from public, anon, authenticated;
 grant execute on function public.shift_note_is_question(shift_notes) to service_role;
+
+create or replace function public.delivery_job_age_days(p_created timestamptz, p_now timestamptz default now())
+ returns integer language sql immutable
+as $function$
+  select ((p_now at time zone 'Australia/Melbourne')::date - (p_created at time zone 'Australia/Melbourne')::date)::int
+$function$;
+
+create or replace function public.delivery_aged_jobs(p_days integer default 4, p_now timestamptz default now())
+ returns jsonb language sql stable
+as $function$
+  with j as (
+    select t.id, t.kind, t.supplier, t.invoice_number, t.invoice_date, t.source_id, t.stock_item_id,
+           coalesce(t.info->>'name', t.info->>'description') as name, t.info->>'old' as old_price,
+           t.info->>'new' as new_price, t.info->>'per' as per, public.delivery_job_age_days(t.created_at, p_now) as age_days
+      from delivery_tasks t
+     where t.status = 'open' and t.kind in ('tag', 'count')
+       and public.delivery_job_age_days(t.created_at, p_now) >= greatest(coalesce(p_days, 4), 0))
+  select jsonb_build_object('days', greatest(coalesce(p_days, 4), 0), 'total', (select count(*) from j),
+    'jobs', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'supplier', supplier,
+        'invoice_number', invoice_number, 'invoice_date', invoice_date, 'source_id', source_id,
+        'stock_item_id', stock_item_id, 'name', name, 'old', old_price, 'new', new_price, 'per', per,
+        'age_days', age_days) order by age_days desc, id)
+      from (select * from j order by age_days desc, id limit 50) x), '[]'::jsonb))
+$function$;
+revoke all on function public.delivery_job_age_days(timestamptz, timestamptz) from public, anon, authenticated;
+grant execute on function public.delivery_job_age_days(timestamptz, timestamptz) to service_role;
+revoke all on function public.delivery_aged_jobs(integer, timestamptz) from public, anon, authenticated;
+grant execute on function public.delivery_aged_jobs(integer, timestamptz) to service_role;

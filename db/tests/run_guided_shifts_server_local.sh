@@ -17,7 +17,7 @@ for f in 20261207_shift_notes 20261208_shift_notes_use_soon_item 20261209_shift_
   $P -1 -d $D -f migrations/$f.sql >/dev/null || { bad "$f"; exit 1; }
 done
 # the live columns this needs on the minimal local delivery_tasks
-q "alter table delivery_tasks add column stock_item_id bigint, add column info jsonb, add column created_at timestamptz default now(), add column done_by text, add column done_at timestamptz" >/dev/null
+q "alter table delivery_tasks add column stock_item_id bigint, add column info jsonb, add column created_at timestamptz default now(), add column done_by text, add column done_at timestamptz, add column if not exists supplier text, add column if not exists invoice_number text, add column if not exists invoice_date date" >/dev/null
 BEFORE=$(q "select string_agg(md5(prosrc), ',' order by proname) from pg_proc where proname in ('shift_note_done','shift_note_json')")
 [ "$BEFORE" = "5ea250a7e6c8bbffa53c56d9bf2475c9,bd2fc6f486873a05989178212009831d" ] && ok "repo bodies = live md5s" || bad "local bodies differ from live ($BEFORE)"
 $P -1 -d $D -f rollback/20261223_guided_shifts_server_rollback.sql >/dev/null 2>&1 && bad "rollback ran before apply" || ok "rollback refused before apply"
@@ -76,8 +76,24 @@ is "holds (cost data) never listed" "select jsonb_array_length($H->'shelf_change
 is "open jobs counts tag/count only" "select $H->>'open_jobs'" 1
 is "unknown item is null" "select delivery_product_history(999, false, $NOW) is null" t
 
+# aged staff jobs (now = $NOW)
+q "insert into delivery_tasks (source_id, kind, status, info, created_at) values
+   ('g','tag','open','{\"name\":\"Old tag\",\"old\":2,\"new\":3}', $NOW::timestamptz - interval '5 days'),
+   ('g','count','open','{\"description\":\"Old count\"}', $NOW::timestamptz - interval '4 days'),
+   ('g','tag','open','{\"name\":\"Young tag\"}', $NOW::timestamptz - interval '2 days'),
+   ('g','hold','open','{\"cogs_now\":60}', $NOW::timestamptz - interval '9 days'),
+   ('g','tag','done','{\"name\":\"Done tag\"}', $NOW::timestamptz - interval '9 days')" >/dev/null
+A="delivery_aged_jobs(4, $NOW)"
+is "aged: only open tag/count >= 4 days (incl. the 10-day-old count above)" "select $A->>'total'" 3
+is "aged: oldest first" "select $A->'jobs'->0->>'kind'" count
+is "aged: names from name or description" "select string_agg(j->>'name', ',' order by j->>'name') from jsonb_array_elements($A->'jobs') j where j->>'name' like 'Old%'" "Old count,Old tag"
+is "aged: holds never listed" "select count(*) from jsonb_array_elements($A->'jobs') j where j->>'kind' = 'hold'" 0
+is "aged: no cost fields" "select count(*) from jsonb_array_elements($A->'jobs') j where j ? 'cogs_now' or j ? 'unit_price'" 0
+is "carried over (2 days) includes the young tag" "select $(echo "delivery_aged_jobs(2, $NOW)")->>'total'" 4
+is "age counts Melbourne days" "select delivery_job_age_days('2026-12-13 23:30+11', '2026-12-14 00:30+11')" 1
+
 # grants
-is "new functions service_role only" "select string_agg(distinct grantee, ',') from information_schema.routine_privileges where routine_name in ('shift_note_check','delivery_product_history','shift_note_is_question') and grantee in ('anon','authenticated','PUBLIC')" ""
+is "new functions service_role only" "select string_agg(distinct grantee, ',') from information_schema.routine_privileges where routine_name in ('shift_note_check','delivery_product_history','shift_note_is_question','delivery_aged_jobs','delivery_job_age_days') and grantee in ('anon','authenticated','PUBLIC')" ""
 is "checks table closed to anon" "select has_table_privilege('anon', 'shift_note_checks', 'select')" f
 
 # rollback

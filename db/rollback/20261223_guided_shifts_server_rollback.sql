@@ -12,6 +12,8 @@ do $guard$ begin
 end $guard$;
 drop function public.shift_note_check(bigint, text, text, uuid, boolean, timestamptz);
 drop function public.delivery_product_history(bigint, boolean, timestamptz);
+drop function public.delivery_aged_jobs(integer, timestamptz);
+drop function public.delivery_job_age_days(timestamptz, timestamptz);
 do $restore$ declare r record; begin
   for r in select definition from function_backup where label = 'pre-guided-shifts-server-2026-12-14'
              and fn_name in ('shift_note_json', 'shift_note_done') order by fn_name desc loop

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { noteRoute, shapeNote } from '../supabase/functions/delivery-app/notes.ts';
-import { productHistoryRoute, shapeHistory } from '../supabase/functions/delivery-app/recent.ts';
+import { productHistoryRoute, shapeHistory, agedJobsRoute } from '../supabase/functions/delivery-app/recent.ts';
 
 const OP = '6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a4b';
 const staff = async () => ['Fern', 'Rach'];
@@ -72,4 +72,28 @@ test('product history: unknown item 404, database error 500 without its message'
   assert.equal((await productHistoryRoute(rpcStub({ data: null, error: null }).rpc, 'GET', '/product-history/1', false)).status, 404);
   const r = await productHistoryRoute(rpcStub({ data: null, error: { message: 'relation secret' } }).rpc, 'GET', '/product-history/1', false);
   assert.equal(r.status, 500); assert.doesNotMatch(JSON.stringify(r.body), /secret/);
+});
+test('aged jobs: owner only, GET only, days 0-30 (default 4), allowlisted, holds dropped, no DB message', async () => {
+  const P = (q = '') => new URLSearchParams(q);
+  const s = rpcStub({ data: { days: 4, total: 2, jobs: [
+    { id: 8, kind: 'count', supplier: 'Biodynamic', invoice_number: '1035493', invoice_date: '2026-11-26', name: 'Boc Choi', age_days: 18, cogs_now: 9 },
+    { id: 9, kind: 'hold', name: 'Pana', age_days: 11 }] }, error: null });
+  assert.equal((await agedJobsRoute(s.rpc, 'GET', '/owner/aged-jobs', P(), false)).status, 403);
+  assert.equal((await agedJobsRoute(s.rpc, 'POST', '/owner/aged-jobs', P(), true)).status, 405);
+  assert.equal((await agedJobsRoute(s.rpc, 'GET', '/owner/aged-jobs', P('days=31'), true)).status, 400);
+  assert.equal((await agedJobsRoute(s.rpc, 'GET', '/owner/aged-jobs', P('days=1.5'), true)).status, 400);
+  assert.equal(s.calls.length, 0);
+  assert.equal(await agedJobsRoute(s.rpc, 'GET', '/owner/other', P(), true), null);
+  const r = await agedJobsRoute(s.rpc, 'GET', '/owner/aged-jobs', P(), true);
+  assert.deepEqual(s.calls[0], { fn: 'delivery_aged_jobs', args: { p_days: 4 } });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.jobs.length, 1);
+  assert.equal(r.body.jobs[0].name, 'Boc Choi');
+  assert.equal('cogs_now' in r.body.jobs[0], false);
+  await agedJobsRoute(s.rpc, 'GET', '/owner/aged-jobs', P('days=2'), true);
+  assert.deepEqual(s.calls[1].args, { p_days: 2 });
+  const e = rpcStub({ data: null, error: { message: 'relation secret does not exist' } });
+  const er = await agedJobsRoute(e.rpc, 'GET', '/owner/aged-jobs', P(), true);
+  assert.equal(er.status, 503);
+  assert.equal(JSON.stringify(er.body).includes('secret'), false);
 });

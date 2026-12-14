@@ -87,3 +87,27 @@ export async function productHistoryRoute(rpc: Rpc, method: string, path: string
   if (!res.data || typeof res.data !== "object" || Array.isArray(res.data)) return { status: 404, body: { error: "Product not found." } };
   return { status: 200, body: shapeHistory(res.data, owner === true) };
 }
+
+// Old staff jobs for Josh (v42, 14 Dec 2026). GET /owner/aged-jobs[?days=N] (owner key only; index.ts checks before
+// calling) -> delivery_aged_jobs(days, now). Open shelf-tag and count jobs at least N Melbourne days old (default 4,
+// allowed 0-30), oldest first. Price holds are never listed. No cost fields; errors never include database messages.
+const KINDS = ["tag", "count"];
+export function shapeAgedJobs(data: any) {
+  const jobs = (Array.isArray(data?.jobs) ? data.jobs : []).filter((j: any) => KINDS.includes(j?.kind)).map((j: any) => ({
+    id: num(j?.id), kind: j.kind, supplier: str(j?.supplier, 200), invoice_number: str(j?.invoice_number, 60),
+    invoice_date: date(j?.invoice_date), source_id: str(j?.source_id, 120), stock_item_id: num(j?.stock_item_id),
+    name: str(j?.name, 200), old: num(j?.old), new: num(j?.new), per: str(j?.per, 20), age_days: num(j?.age_days),
+  }));
+  return { days: num(data?.days) ?? 4, total: num(data?.total) ?? jobs.length, jobs };
+}
+export async function agedJobsRoute(rpc: Rpc, method: string, path: string, params: URLSearchParams, owner: boolean): Promise<Out | null> {
+  if (path !== "/owner/aged-jobs") return null;
+  if (!owner) return { status: 403, body: { error: "owner only" } };
+  if (method !== "GET") return { status: 405, body: { error: "GET only" } };
+  const raw = params.get("days");
+  const days = raw === null || raw === "" ? 4 : Number(raw);
+  if (!Number.isInteger(days) || days < 0 || days > 30) return { status: 400, body: { error: "days must be 0 to 30" } };
+  const { data, error } = await rpc("delivery_aged_jobs", { p_days: days });
+  if (error || !data) return { status: 503, body: { error: "Could not check old jobs." } };
+  return { status: 200, body: shapeAgedJobs(data) };
+}

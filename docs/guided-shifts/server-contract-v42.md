@@ -21,3 +21,11 @@ Before step 1 the page works as today; between 1 and 2 the old Edge still works 
 
 ## Page patch offered to Codex
 `docs/guided-shifts/patches/0001-keep-work-in-progress-on-device.patch` (against 5303fc4): resume target and count answers in `localStorage` (`pd_wip`, per device key, 12 h), cleared once a count is confirmed or the job is closed elsewhere. Checked with `docs/guided-shifts/harness/review-harness.mjs`: after an app relaunch the Resume button shows and the count (11) is still filled in; after a confirmed save nothing is kept. 503/503 tests with the patch.
+
+## Old staff jobs (added 14 Dec, Josh: "go ahead with the unfinished job suggestion")
+
+- Rule: a shelf-tag or count job that's still open is **carried over** from 2 Melbourne days after it was created (page badge on the shop iPad), and goes to **Josh's inbox** from 4 days.
+- `GET /owner/aged-jobs[?days=N]` (owner key only; days 0–30, default 4) → `{days, total, jobs:[{id, kind, supplier, invoice_number, invoice_date, source_id, stock_item_id, name, old, new, per, age_days}]}`, oldest first, max 50. There are no cost fields, and price holds are never listed.
+- SQL: `delivery_aged_jobs(p_days, p_now)` and `delivery_job_age_days(created, now)`, granted to service_role only. Local tests 44/44.
+- Price holds: Josh decided (14 Dec) to take them off staff screens entirely, including the "Leave these tags as they are · Josh is deciding" line. They stay in Josh's own price screen.
+- Live on 15 Dec at release-planning time: 8 staff jobs are 4+ days old (5 tag, 3 count), so Josh's inbox starts with 8.
