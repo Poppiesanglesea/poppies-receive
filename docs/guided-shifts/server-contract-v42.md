@@ -29,3 +29,16 @@ Before step 1 the page works as today; between 1 and 2 the old Edge still works 
 - SQL: `delivery_aged_jobs(p_days, p_now)` and `delivery_job_age_days(created, now)`, granted to service_role only. Local tests 44/44.
 - Price holds: Josh decided (14 Dec) to take them off staff screens entirely, including the "Leave these tags as they are · Josh is deciding" line. They stay in Josh's own price screen.
 - Live on 15 Dec at release-planning time: 8 staff jobs are 4+ days old (5 tag, 3 count), so Josh's inbox starts with 8.
+
+## Codex's review of #76 (14 Dec): added
+
+- **`age_days` on /deliveries and on /today** (the bundle calls /deliveries). Each open `tag` or `count` task has `age_days`, a whole number of Melbourne days since the job was created, from `delivery_open_job_ages()`. It's read alongside `delivery_tasks_list` and never blocks the cards. If it fails, tasks have no `age_days`, so the page should show no mark rather than guess. Done or closed tasks never carry it.
+- **Staff payload:** without the owner key, `hold` and `noprice` tasks are removed from every card and the card's `open` is recounted. The owner key gets everything as before (`cards.ts`).
+- **Other staff counts fixed:**
+  - "Open jobs" on Recent deliveries (`delivery_recent_list`) counts open tag/count only.
+  - "Open jobs" on one invoice's lines (`delivery_invoice_lines`) counts open tag/count only.
+  - Already tag/count only: `shift_handover` (counts only), product history `open_jobs`, and aged jobs.
+  - Owner-only, unchanged: `grocer_owner_inbox`.
+  - Not changed: `boxsize`. Staff report box sizes, so it was left as is.
+- **Removing a question:** the asker can take back an "Ask Josh: " question within 15 minutes, to fix a mistake. After that, removing it is owner only (403 `owner_only`), the same as Done. Other notes keep the old rule (the creator or Josh).
+- Tests: unit 507/507, local Postgres 54/54, check-edge OK.

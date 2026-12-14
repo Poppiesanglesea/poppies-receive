@@ -17,6 +17,14 @@
 --    after they were created show as carried over on the shop iPad (page, from age_days on each job); from 4 days they
 --    also go to Josh's inbox. delivery_aged_jobs(p_days, p_now) lists open tag/count jobs at least p_days old, oldest
 --    first, max 50, with no costs. Price holds are Josh's decisions, never staff jobs, so they are not listed.
+-- 5. (Codex review of #76) Removing a question: the asker can take it back within 15 minutes (a mistake); after that
+--    only Josh removes it, the same as Done. Other notes keep today's rule (the creator or Josh).
+-- 6. Job age for the shop iPad: delivery_open_job_ages() gives {task id: age_days} for open tag/count jobs, so the Edge
+--    can add age_days to each job on /deliveries (and so /today) without replacing delivery_tasks_list.
+-- 7. Staff counts leave out Josh's decisions. The Recent deliveries list (delivery_recent_list) and one invoice's lines
+--    (delivery_invoice_lines) counted every open job, holds included, as "open jobs". They now count open shelf-tag and
+--    count jobs only. That one predicate is the only change, made on the live body (guarded on md5, backed up, and the
+--    resulting body checked against an expected md5) rather than copying the whole function here.
 -- Replaced functions are guarded on the md5 of the live body this was written against and backed up first.
 
 do $guard$ begin
@@ -31,13 +39,18 @@ do $guard$ begin
      is distinct from 'bd2fc6f486873a05989178212009831d' then
     raise exception 'guided_shifts_server refused: shift_note_json is not the version this was written against';
   end if;
+  if (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.shift_note_remove(bigint,text,boolean,timestamp with time zone)'))
+     is distinct from 'c6dfa387b8481d14416e8b9a54a05270' then
+    raise exception 'guided_shifts_server refused: shift_note_remove is not the version this was written against';
+  end if;
 end $guard$;
 
 insert into function_backup (label, fn_name, signature, definition)
 select 'pre-guided-shifts-server-2026-12-14', p.proname, pg_get_function_identity_arguments(p.oid), pg_get_functiondef(p.oid)
   from pg_proc p
  where p.oid in ('public.shift_note_done(bigint,text,boolean,timestamp with time zone)'::regprocedure,
-                 'public.shift_note_json(shift_notes,date)'::regprocedure)
+                 'public.shift_note_json(shift_notes,date)'::regprocedure,
+                 'public.shift_note_remove(bigint,text,boolean,timestamp with time zone)'::regprocedure)
    and not exists (select 1 from function_backup b where b.label = 'pre-guided-shifts-server-2026-12-14' and b.fn_name = p.proname);
 
 -- An Ask Josh question: the page's own marker (PR 75). One place, so a later explicit flag only changes this.
@@ -206,3 +219,68 @@ revoke all on function public.delivery_job_age_days(timestamptz, timestamptz) fr
 grant execute on function public.delivery_job_age_days(timestamptz, timestamptz) to service_role;
 revoke all on function public.delivery_aged_jobs(integer, timestamptz) from public, anon, authenticated;
 grant execute on function public.delivery_aged_jobs(integer, timestamptz) to service_role;
+
+-- 5. Remove: a question stays for Josh. The asker may take it back within 15 minutes; then only Josh removes it.
+create or replace function public.shift_note_remove(p_id bigint, p_by text, p_owner boolean default false, p_now timestamptz default now())
+returns jsonb language plpgsql security definer set search_path = public as $function$
+declare
+  v_by text := left(btrim(coalesce(p_by, '')), 40);
+  v_today date := shift_note_day(p_now);
+  n shift_notes;
+begin
+  if not (order_staff_ok(v_by) or (p_owner and v_by = 'Josh')) then
+    return shift_note_reply(400, jsonb_build_object('ok', false, 'code', 'invalid', 'error', 'Pick your name first.'));
+  end if;
+  select * into n from shift_notes where id = p_id for update;
+  if not found then return shift_note_reply(404, jsonb_build_object('ok', false, 'code', 'not_found', 'error', 'Note not found.')); end if;
+  if n.removed_at is not null then
+    return shift_note_reply(200, jsonb_build_object('ok', true, 'already_removed', true, 'removed_by', n.removed_by));
+  end if;
+  if not p_owner and v_by <> n.created_by then
+    return shift_note_reply(403, jsonb_build_object('ok', false, 'code', 'not_yours',
+      'error', 'Only ' || n.created_by || ' or Josh can remove this.'));
+  end if;
+  if not p_owner and shift_note_is_question(n) and p_now > n.created_at + interval '15 minutes' then
+    return shift_note_reply(403, jsonb_build_object('ok', false, 'code', 'owner_only',
+      'error', 'Josh may already be looking at this question. Leave it for him to close.'));
+  end if;
+  update shift_notes set removed_by = v_by, removed_at = p_now, pinned = false where id = p_id returning * into n;
+  return shift_note_reply(200, jsonb_build_object('ok', true, 'removed_by', v_by, 'note', shift_note_json(n, v_today)));
+end $function$;
+
+-- 6. Age of each open staff job, for the shop iPad's "carried over" mark.
+create or replace function public.delivery_open_job_ages(p_now timestamptz default now())
+ returns jsonb language sql stable set search_path = public
+as $function$
+  select coalesce(jsonb_object_agg(t.id::text, public.delivery_job_age_days(t.created_at, p_now)), '{}'::jsonb)
+    from delivery_tasks t where t.status = 'open' and t.kind in ('tag', 'count')
+$function$;
+revoke all on function public.delivery_open_job_ages(timestamptz) from public, anon, authenticated;
+grant execute on function public.delivery_open_job_ages(timestamptz) to service_role;
+
+-- 7. Open-job counts: shelf tags and counts only (holds/noprice are Josh's, never staff jobs).
+do $counts$
+declare
+  r record; v text; n int;
+  want_old constant jsonb := '{"delivery_invoice_lines":"dd83448ea4841753219276d4fe232cd5","delivery_recent_list":"13b71fe2cdab7aa9ece7d53a368e5cd0"}';
+  want_new constant jsonb := '{"delivery_invoice_lines":"ec4ebaf3cca25deffb3914bb9ee14ef6","delivery_recent_list":"59dd95c7a1729629475dd89111cbcbca"}';
+  pat constant text := 't.status = ''open'')';
+  rep constant text := 't.status = ''open'' and t.kind in (''tag'', ''count''))';
+begin
+  for r in select p.oid, p.proname, p.prosrc from pg_proc p
+            where p.oid in ('public.delivery_invoice_lines(text,boolean)'::regprocedure, 'public.delivery_recent_list(text)'::regprocedure) loop
+    if md5(r.prosrc) is distinct from want_old->>r.proname then
+      raise exception 'guided_shifts_server refused: % is not the version this was written against', r.proname;
+    end if;
+    insert into function_backup (label, fn_name, signature, definition)
+      select 'pre-guided-shifts-server-2026-12-14', r.proname, pg_get_function_identity_arguments(r.oid), pg_get_functiondef(r.oid)
+       where not exists (select 1 from function_backup b where b.label = 'pre-guided-shifts-server-2026-12-14' and b.fn_name = r.proname);
+    v := pg_get_functiondef(r.oid);
+    n := (length(v) - length(replace(v, pat, ''))) / length(pat);
+    if n <> 1 then raise exception 'guided_shifts_server refused: % has % open-job counts, expected 1', r.proname, n; end if;
+    execute replace(v, pat, rep);
+    if (select md5(prosrc) from pg_proc where oid = r.oid) is distinct from want_new->>r.proname then
+      raise exception 'guided_shifts_server refused: % did not come out as expected', r.proname;
+    end if;
+  end loop;
+end $counts$;

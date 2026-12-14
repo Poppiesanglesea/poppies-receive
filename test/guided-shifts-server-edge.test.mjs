@@ -97,3 +97,27 @@ test('aged jobs: owner only, GET only, days 0-30 (default 4), allowlisted, holds
   assert.equal(er.status, 503);
   assert.equal(JSON.stringify(er.body).includes('secret'), false);
 });
+
+import { deliveryCards } from '../supabase/functions/delivery-app/cards.ts';
+const CARDS = [{ source_id: 'a', open: 4, tasks: [
+  { id: 1, kind: 'tag', status: 'open' }, { id: 2, kind: 'count', status: 'open' }, { id: 3, kind: 'hold', status: 'open', info: { cogs_now: 9 } },
+  { id: 4, kind: 'noprice', status: 'open' }, { id: 5, kind: 'tag', status: 'done' }] }, { source_id: 'b', open: 0, tasks: [] }];
+test('delivery cards: staff never get holds/noprice and their open count leaves them out', () => {
+  const s = deliveryCards(CARDS, { 1: 3, 2: 0, 3: 9 }, false);
+  assert.deepEqual(s[0].tasks.map(t => t.id), [1, 2, 5]);
+  assert.equal(s[0].open, 2);
+  assert.equal(JSON.stringify(s).includes('cogs_now'), false);
+  assert.equal(s[0].tasks[0].age_days, 3);
+  assert.equal(s[0].tasks[1].age_days, 0);
+  assert.equal('age_days' in s[0].tasks[2], false); // done job
+  assert.deepEqual(s[1], { source_id: 'b', open: 0, tasks: [] });
+});
+test('delivery cards: owner keeps every job and the original count; missing ages leave jobs as they were', () => {
+  const o = deliveryCards(CARDS, null, true);
+  assert.equal(o[0].tasks.length, 5);
+  assert.equal(o[0].open, 4);
+  assert.equal('age_days' in o[0].tasks[0], false);
+  assert.equal(deliveryCards(CARDS, { 1: -1, 2: '3' }, false)[0].tasks.some(t => 'age_days' in t), false);
+  assert.deepEqual(deliveryCards(null, null, false), []);
+  assert.equal(CARDS[0].tasks.length, 5); // input untouched
+});
