@@ -77,14 +77,14 @@ test('box-size job: a typed price is sent as typed', async () => {
   assert.equal(body.price, 15.9); assert.equal(body.decision, 'approve');
 });
 
-test('staff (not owner) see the reason and "Josh is deciding", with no decision buttons', async () => {
+test('staff (not owner) never see price holds or decision buttons', async () => {
   const { ctx, el } = app([priceJob(), boxJob()], { owner: false });
   await settle(); await vm.runInContext('fetchDeliveries()', ctx); vm.runInContext('deliveryScreen("inv-9")', ctx);
   const h = el('app').innerHTML;
-  assert.match(h, /Leave these tags as they are/);
-  assert.match(h, /Check the supplier RRP/);
-  assert.match(h, /Check the box size on the invoice/);
-  assert.match(h, /Josh is deciding/);
+  assert.doesNotMatch(h, /Leave these tags as they are/);
+  assert.doesNotMatch(h, /Check the supplier RRP/);
+  assert.doesNotMatch(h, /Check the box size on the invoice/);
+  assert.doesNotMatch(h, /Josh is deciding/);
   assert.doesNotMatch(h, /onclick="decide\(/);
 });
 
