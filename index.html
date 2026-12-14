@@ -305,6 +305,24 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 .print-row{justify-content:space-between;padding:12px 0}.print-buttons button{min-height:44px}
 #notes-head{margin-top:8px;flex-wrap:wrap}#notes-head .row{flex-wrap:wrap}
 @media(max-width:550px){#notes-head h2{font-size:18px}#notes-head .row{width:100%}#notes-head button{flex:1}}
+#work-summary:empty, #owner-handover:empty{display:none}
+#work-summary{margin:0 0 16px}
+.shift-meter,.guide-next{background:var(--brand-soft);border-radius:14px;padding:14px 16px;color:var(--brand-2)}
+.shift-meter{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:15px;margin-top:10px}
+.shift-meter progress{width:100%;height:7px;appearance:none;border:none;accent-color:var(--brand)}
+.shift-meter progress::-webkit-progress-bar{background:#d4e1d7;border-radius:6px}
+.shift-meter progress::-webkit-progress-value{background:var(--brand);border-radius:6px}
+.quick-work{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.quick-work button,.guide-next,.question{min-height:46px}
+.guide-next,.question{width:100%;text-align:left;margin:0 0 12px;overflow-wrap:anywhere}
+.guide-next span,.question small{display:block;font-size:14px;font-weight:500;margin-bottom:4px}
+.guide-next:after{content:"↓";float:right}
+[id^=job-],#labels,#retail,.nnote,#notes-head{scroll-margin-top:105px}
+[id^=job-]:focus,.nnote:focus{outline:3px solid var(--brand);outline-offset:2px}
+.pack-check{display:block;color:var(--warn);font-weight:650}
+#owner-handover .question{white-space:normal}
+@media(max-width:540px){.shift-meter{font-size:14px}.quick-work{gap:6px}.quick-work button.small{font-size:14px;padding:8px 10px}#own button.big{min-width:0;overflow-wrap:anywhere}}
+@media(prefers-reduced-motion:no-preference){.guide-next,.quick-work button{transition:background .16s}.guide-next:active,.quick-work button:active{background:#d4e1d7}}
 </style>
 </head>
 <body>
@@ -409,6 +427,7 @@ function tabsShow(show, home = !show) {
   drawTabs();
 }
 function editingShift() {
+  if (document.getElementById("retail-form") && retailForm) return true;
   if (SCREEN === "use-by") return !!UBF && Object.keys(UBF.picks).some(k=>!UBF.saved[k]);
   return ["note-form","claim-form","enq-form","cal-form","cal-edit"].includes(SCREEN);
 }
@@ -441,15 +460,81 @@ function jumpTo(id) {
   target.focus({preventScroll:true});
   target.scrollIntoView({block:"start"});
 }
+// A summary only of known work. Missing replies never imply an empty queue.
+var workState;
+function workUpdate(key, value) {
+  const box=document.getElementById("work-summary");
+  if(!box || !workState || workState.view!==VIEW) return;
+  const w=workState;
+  w[key]=value;
+  const links=[];
+  const add=(n,label,action)=>{ if(n>0) links.push('<button class="secondary small" onclick="'+action+'">'+label+' · '+n+'</button>'); };
+  add(w.dates?.length,"Check dates","jumpTo('note"+Number(w.dates?.[0])+"')");
+  add(w.matches,"Match products","showMatches()");
+  add(w.labels,"Print labels","jumpTo('labels')");
+  add(w.tasks,"Handover","jumpTo('notes-head')");
+  const done=w.finished, total=done+w.jobs;
+  const progress=Number.isFinite(total)&&total>0 ?
+    '<div class="shift-meter"><b>Tags &amp; counts</b><span>'+done+' done today · '+w.jobs+' left</span><progress aria-label="Tags and counts completed today versus remaining" max="'+total+'" value="'+done+'"></progress></div>' : "";
+  const resume=w.resume;
+  box.innerHTML=(resume?'<button class="secondary small" onclick="resumeWork()">Resume · '+esc(resume.supplier)+'</button>':"")+progress+
+    (links.length?'<div class="quick-work">'+links.join("")+'</div>':"");
+}
+function showMatches(){
+  const fold=document.querySelector("#retail details");
+  if(fold) fold.open=true;
+  jumpTo("retail");
+}
+function rememberWork(type,sid) {
+  try { sessionStorage.setItem("pd_work",JSON.stringify({type,sid,day:melDate(0)})); } catch {}
+}
+function resumeCandidate(type,cards) {
+  try {
+    const last=JSON.parse(sessionStorage.getItem("pd_work"));
+    if(last?.type===type && last.day===melDate(0))
+      return cards.find(c=>c.source_id===last.sid);
+  } catch {}
+}
+function resumeWork(){
+  const c=workState?.resume;
+  if(!c) return;
+  if(RETAIL.cards.includes(c)) retailScreen(c.source_id);
+  else if(DLV.cards.includes(c)) deliveryScreen(c.source_id);
+}
+function nextGuide(c,retail=false) {
+  const lines=retail ? c.lines.filter(l=>l.status==="open") : openJobs(c,["tag","count"]);
+  const first=retail ? lines[0] : lines.find(t=>t.kind==="tag")||lines[0];
+  if(!first) return '<div class="note ok">No more '+(retail?"matches":"tags or counts")+' for staff on this delivery.</div>';
+  const label=retail?"Check match":first.kind==="tag"?"Change shelf tag":"Count box";
+  const name=retail?first.description:first.info?.name||first.info?.description;
+  return '<button class="guide-next" onclick="jumpTo(\'job-'+Number(retail?first.unmatched_id:first.id)+'\')"><span>'+label+' · '+lines.length+' left</span><strong>'+esc(name||c.supplier)+'</strong></button>';
+}
+function askJosh(context=""){
+  noteForm({kind:"unfinished",ask:true,body:context?String(context).slice(0,130)+" — ":""});
+}
+async function ownerHandover(v){
+  if(!OWNER_OK) return;
+  const r=await fetchNotes();
+  const box=document.getElementById("owner-handover");
+  if(v!==VIEW || !OWNER_OK || !box) return;
+  if(!r.ok || !Array.isArray(r.body?.open)) {box.innerHTML='<p>Couldn’t check staff questions. Refresh to retry.</p>';return;}
+  const rows=r.body.open.filter(isQuestion);
+  box.innerHTML=rows.length?'<h3>Staff questions · '+rows.length+'</h3>'+rows.map(n=>
+    '<button class="big question" onclick="openQuestion('+Number(n.id)+')">'+esc(n.body.slice(10))+'<small>'+esc(n.created_by)+(n.photo_url?" · Photo":"")+'</small></button>').join(""):"";
+}
+function isQuestion(n){ return n.kind==="unfinished" && /^Ask Josh: /.test(n.body); }
+var requestedQuestion;
+function openQuestion(id){ requestedQuestion=id;goTab("today"); }
+
 function shiftStart() {
   return `<div class="shift-head"><h2>Today</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div>`;
 }
 function openEnquiries() { goTab("stock"); jumpTo("enquiry-head"); }
 function todayTab() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div id="dlv-bar"></div><div id="calstrip"><span class="muted">Loading calendar…</span></div>
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div id="dlv-bar"></div><div id="work-summary"></div><div id="calstrip"><span class="muted">Loading calendar…</span></div>
   <div class="shift-actions today-actions"><button class="primary" onclick="calendarScreen()">Open calendar</button><button class="secondary" onclick="goTab('stock')">Low stock</button></div>
-  <div class="nhead" id="notes-head"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="noteForm({ kind: 'use_soon' })">Add use-by date</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
+  <div class="nhead" id="notes-head"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="noteForm({ kind: 'use_soon' })">Add use-by date</button><button class="secondary small" onclick="askJosh()">Ask Josh</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
   <div id="labels"></div><div id="dlv"></div><div id="retail"></div><div id="donetoday"></div>
 `);
   RETAIL = { cards: [], staff: [] };
@@ -465,7 +550,7 @@ let TODAY_B = null;
 const TODAY_KEEP = 12 * 3600 * 1000;
 function todayRange() { const from = calAdd(melDate(0), -14); return { from, to: calAdd(from, 41) }; }   // = loadCalStrip's range
 function todayWant(r) { return new Set(["/notes", "/deliveries", "/retail-lines", "/shift", `/calendar?from=${r.from}&to=${r.to}`]); }
-function todayLoaders() { loadNotes(); loadRetail(); loadDeliveries(); loadShiftBits(); loadCalStrip(); }
+function todayLoaders() { workState={view:VIEW}; loadNotes(); loadRetail(); loadDeliveries(); loadShiftBits(); loadCalStrip(); }
 async function todayFetch(r) {
   const res = await api(`/today?from=${r.from}&to=${r.to}`, { inline: true });
   if (!res.ok || !res.body || !res.body.parts || typeof res.body.parts !== "object") return null;
@@ -550,6 +635,10 @@ function ownerHint(id, hint, count) {
 }
 function syncOwnerHints() {
   const n = JOSH_N;
+  for(const key of ["price","setup","cafe","claims","square","due"]){
+    const b=document.getElementById(key+"-btn");
+    if(b?.style) b.style.order=n[key]===0?"2":n[key]===false?"1":"0";
+  }
   ownerHint("price-btn","Review changes, register checks and pack sizes",n.price);
   if (ORDER_GUIDE_ENABLED) ownerHint("due-btn", n.deadline || "Check suppliers and cut-offs", n.due);
   else ownerHint("requests-btn","Review staff reports by product or supplier");
@@ -660,7 +749,7 @@ async function inboxLoad(v=VIEW) {
   inboxDraw();
 }
 function joshCounts(v) {
-  inboxLoad(v);
+  inboxLoad(v); ownerHandover(v);
   watchCount(v,"setup",setupCount(v));
   watchCount(v,"square",squareCount(v));
   if (ORDER_GUIDE_ENABLED) watchCount(v,"due",dueCount(v));
@@ -686,7 +775,7 @@ async function joshTab() {
   const ready = OWNER_OK === true;
   for (const key of Object.keys(JOSH_N)) JOSH_N[key]=null;
   JOSH_N.square=null;
-  $(`<div class="shift-head"><h2>Josh only</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div><section id="grocer-inbox" aria-label="Owner inbox"></section><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
+  $(`<div class="shift-head"><h2>Josh only</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div><div id="owner-handover"></div><section id="grocer-inbox" aria-label="Owner inbox"></section><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
   RETRY = homeScreen;
   const v = VIEW;
   if (ready) { drawJoshButtons(); joshCounts(v); }
@@ -1042,6 +1131,9 @@ async function loadRetail() {
   RETAIL = r.body;
   if (!box) return drawRecent();   // Deliveries tab: only the "Review waiting lines" buttons need it
   const cards = RETAIL.cards.filter(c => c.open > 0 || c.lines?.some(l => ["setting_up", "with_josh"].includes(l.status)));
+  workUpdate("matches",cards.reduce((n,c)=>n+(Number(c.open)||0),0));
+  const resume=resumeCandidate("retail",cards.filter(c=>c.open>0));
+  if(resume) workUpdate("resume",resume);
   box.innerHTML = cards.length ? `<details class="work-fold"><summary>Retail deliveries to finish (${cards.length})</summary><div class="grid">${cards.map(c =>
     `<button class="big" onclick="retailScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br>${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}<br>${c.open ? esc(c.open) + " waiting" : "View progress"}</button>`).join("")}</div></details>` : "";
   drawRecent();
@@ -1053,11 +1145,11 @@ function retailScreen(sid, message = "") {
   retailForm = null;
   const c = RETAIL.cards.find(c => c.source_id === sid);
   if (!c) return homeScreen();
-  S.delivery = sid;
+  S.delivery = sid; rememberWork("retail",sid);
   $(`<h2>${esc(c.supplier)} · ${esc(c.invoice_number)}</h2><p>${esc(c.department)} · ${esc(dday(c.invoice_date))}</p>
     ${message ? `<p class="note">${esc(message)}</p>` : ""}
-    ${retailIntro(c)}
-    ${c.lines.map(l => `<div class="card"><b>${esc(l.description)}</b><p class="muted">${l.department && l.department !== c.department ? esc(l.department) + " · " : ""}${retailInvoiceText(l)}</p>
+    ${retailIntro(c)}${nextGuide(c,true)}
+    ${c.lines.map(l => `<div class="card" id="job-${Number(l.unmatched_id)}"><b>${esc(l.description)}</b><p class="muted">${l.department && l.department !== c.department ? esc(l.department) + " · " : ""}${retailInvoiceText(l)}</p>
       ${l.status === "open" ? retailLineActions(l) : esc(retailStatus(l))}</div>`).join("")}
     <button class="secondary" onclick="homeScreen()">Back to deliveries</button>`);
 }
@@ -1087,8 +1179,8 @@ function retailLineActions(l) {
   const value = top.square_only ? "sq:" + String(top.square_variation_id || "").replace(/[^A-Z0-9]/g, "") : String(Number(top.stock_item_id));
   const why = top.barcode_match ? MATCH_WHY.barcode : MATCH_WHY[top.match] || "";
   const g = packGuess(l, top);
-  return `<div class="note" style="margin:8px 0"><b>Looks like:</b> ${esc(top.name)}${why ? ` <span class="muted">· ${esc(why)}</span>` : ""}${
-      g.units ? `<br><b>${esc(g.units)} per ${esc(retailUnitWord(l) || "carton")}</b> <span class="muted">· ${esc(g.why.join(", and "))}</span>` : ""}</div>
+  return `<div class="note" style="margin:8px 0"><span class="pill ${top.barcode_match?"staff":"warn"}">${top.barcode_match?"Barcode matched":"Suggested · check product"}</span><br><b>Looks like:</b> ${esc(top.name)}${why ? ` <span class="muted">· ${esc(why)}</span>` : ""}${
+      g.units ? `<br><span class="pack-check">Suggested · check pack</span><b>${esc(g.units)} per ${esc(retailUnitWord(l) || "carton")}</b> <span class="muted">· ${esc(g.why.join(", and "))}</span>` : ""}</div>
     <div class="row"><button class="primary" onclick="openRetail(${id},'existing',${ja(value)})">Yes, match this</button>
     <button class="secondary" onclick="openRetail(${id},'existing')">Pick a different product</button>${newBtn}</div>`;
 }
@@ -1149,7 +1241,7 @@ function retailPackFill(picked) {
   const g = packGuess(f.line, picked ? f.opts[picked] : null);
   if (!f.unitsTouched) box.value = g.units ?? "";
   why.textContent = g.units && f.unitsTouched && Number(box.value) !== g.units ? `Suggested ${g.units}, because ${g.why.join(", and ")}.`
-    : g.units ? `Filled in because ${g.why.join(", and ")}. Change it if the pack on the bench is different.`
+    : g.units ? `Suggested · check pack. Filled in because ${g.why.join(", and ")}. Change it if the pack on the bench is different.`
     : g.clash ? `Not filled in: ${g.why.join(", but ")}. Count one pack on the bench.`
     : g.printed ? `The invoice text mentions ${g.printed}. Check whether the price is for the carton or for one item.`
     : "";
@@ -1408,6 +1500,9 @@ async function loadDeliveries() {
   const box = document.getElementById("dlv"); if (!box) return;
   const open = DLV.cards.filter(c => openJobs(c, ["tag", "count"]).length);
   dlvBar(open);
+  workUpdate("jobs",open.reduce((n,c)=>n+openJobs(c,["tag","count"]).length,0));
+  const resume=resumeCandidate("delivery",open);
+  if(resume) workUpdate("resume",resume);
   const others = DLV.cards.filter(c => !openJobs(c, ["tag", "count"]).length && (c.boxes || []).length);
   box.innerHTML = (open.length ? `<details class="work-fold"${open.length<=2?" open":""}><summary>Deliveries to finish · Tags &amp; counts (${open.reduce((s,c)=>s+openJobs(c,["tag","count"]).length,0)})</summary><div class="grid" style="margin-bottom:${others.length ? 10 : 24}px">${open.map(c => {
       const t = openJobs(c, ["tag"]).length, n = openJobs(c, ["count"]).length;
@@ -1463,21 +1558,26 @@ function nameChosen(i) { WHO = DLV.staff[i]; const f = PENDING; PENDING = null; 
 function deliveryScreen(sid, msg) {
   const c = DLV.cards.find(x => x.source_id === sid);
   if (!c) return homeScreen();
-  S.delivery = sid; S.view = "delivery";
+  S.delivery = sid; S.view = "delivery"; rememberWork("delivery",sid);
   const tags = jobs(c, ["tag"]), counts = jobs(c, ["count"]), holds = jobs(c, ["hold", "noprice"]);
   $(`<h2>${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</h2><p class="q">${c.practice ? "Practice run." : `Invoice ${esc(c.invoice_number || "")}. ${tags.some(t => t.price_mode === "apply_on_confirm") ? "Change each tag on the shelf, then tap its button: that updates the register price." : "Prices are already changed in Square."}`} This list updates as jobs are done.</p>
    ${c.practice ? `<div class="note">PRACTICE DELIVERY — try anything here. Nothing changes in Square, stock or costs. Josh will remove it when you're done.</div>` : ""}
    ${msg ? `<div class="note ${msg.ok ? "ok" : "err"}">${esc(msg.text)}</div>` : ""}
+   ${nextGuide(c)}
    ${tags.length ? `<div class="card"><h3 style="margin-top:0">Change these shelf tags</h3><table><thead><tr><th>Product</th><th>Was</th><th>Now</th><th></th></tr></thead><tbody>
      ${tags.map(tagRows).join("")}
      </tbody></table></div>` : ""}
    ${unchangedCard(c)}
-   ${counts.length ? `<div class="card"><h3 style="margin-top:0">Count these boxes</h3><p class="muted" style="margin-top:-6px">Pick what each one is. If the invoice gives the weight, it's filled in for you; otherwise count one box.</p>${counts.map(countRow).join("")}</div>` : ""}
+   ${counts.length ? `<div class="card"><h3 style="margin-top:0">Count these boxes</h3><p class="muted" style="margin-top:-6px">Pick what each one is. If the invoice gives the weight, it's filled in for you; otherwise count one box.</p>${counts.map(t=>`<div id="job-${Number(t.id)}">${countRow(t)}</div>`).join("")}</div>` : ""}
    ${holds.length ? `<div class="card"><h3 style="margin-top:0">Leave these tags as they are</h3>${holds.map(holdRow).join("")}</div>` : ""}
    ${(c.boxes || []).length ? `<div class="card"><h3 style="margin-top:0">Boxes on this delivery</h3><p class="muted" style="margin-top:-6px">Only use this if a box wasn't the usual size. Things bought by the kg, each or bunch aren't listed.</p>${c.boxes.map(boxRow).join("")}</div>` : ""}
    <div class="row"><button class="primary" onclick="homeScreen()">Done for now</button><button class="secondary" onclick="refreshDelivery()">Refresh</button>${c.practice ? "" : `<button class="secondary" onclick="ubScreen(${ja(sid)}, 'delivery')">Add use-by dates</button>`}</div>`);
   SCREEN = "delivery:" + sid;
   countDraftRestore();
+  for(const t of counts){
+    const row=document.getElementById("cr"+t.id);
+    for(const event of ["input","change"]) row?.addEventListener?.(event,()=>countDraftSave(t.id));
+  }
 }
 // 14 Dec 2026 (Josh): produce booked on this delivery whose price didn't change, so staff can see it's in. No button:
 // the tag stays as it is. The price shown is the register's (Square mirror), from the server's 'unchanged' list.
@@ -1816,7 +1916,7 @@ const PART_STATE = { applied: "✓ register updated", skipped: "left as is", blo
   failed: "not updated yet", ambiguous: "not updated yet", applying: "updating…", superseded: "replaced" };
 function tagRows(t) {
   const parts = Array.isArray(t.parts) ? t.parts : [];
-  const main = `<tr><td>${esc(t.info.name)}${parts.length ? ` <span class="muted">(+${parts.length} smaller tag${parts.length === 1 ? "" : "s"})</span>` : ""}</td>
+  const main = `<tr id="job-${Number(t.id)}"><td>${esc(t.info.name)}${parts.length ? ` <span class="muted">(+${parts.length} smaller tag${parts.length === 1 ? "" : "s"})</span>` : ""}</td>
     <td class="muted">${money(t.info.old)}</td><td><b>${money(t.info.new)}</b> ${esc(t.info.per || "")}</td>
     <td style="text-align:right"${parts.length ? ` rowspan="${parts.length + 1}"` : ""}>${tagCell(t)}</td></tr>`;
   return main + parts.map(p => `<tr class="part"><td style="padding-left:22px">↳ ${esc(p.name || "Smaller tag")}</td>
@@ -2999,10 +3099,15 @@ async function loadNotes() {
   if (v !== VIEW || !box) return;
   if (!ok) { box.innerHTML = loadErr(r, "the notes", "loadNotes()"); return; }
   drawNotes();
+  if(requestedQuestion && NOTES.open.some(n=>n.id===requestedQuestion)){
+    jumpTo("note"+requestedQuestion);requestedQuestion=null;
+  }
 }
 function drawNotes() {
   const box = document.getElementById("notes"); if (!box) return;
   const flash = NOTE_FLASH; NOTE_FLASH = "";
+  workUpdate("dates",NOTES.open.filter(n=>dateAction(n)).sort((a,b)=>a.use_by.localeCompare(b.use_by)).map(n=>n.id));
+  workUpdate("tasks",NOTES.open.filter(n=>n.kind==="unfinished").length);
   const done = NOTES.done_today || [];
   box.innerHTML = `${flash ? `<div class="note ok">${esc(flash)}</div>` : ""}${NOTES.open.length ? NOTES.open.map(n => noteCard(n, false)).join("") : `<p class="muted" style="margin:0 0 12px">No notes. Add one if the next shift needs to know something.</p>`}
     ${done.length ? `<details class="ndone"><summary>Done today (${done.length})</summary>${done.map(n => noteCard(n, true)).join("")}</details>` : ""}`;
@@ -3047,7 +3152,7 @@ async function noteActSave(k) {
 // preset (calendar, v35): { kind, useBy } to start a Use soon note on a date; back "cal" returns to the calendar.
 function noteForm(preset) {
   const p = preset && typeof preset === "object" ? preset : {};
-  NOTEF = { op: newOp(), kind: p.kind || null, dept: p.dept || null, body: p.body || "", useBy: p.useBy || "", day: p.day || p.useBy || "", item: null, itemText: "", qty: "", photo: null, q: "", results: null, pending: false, sig: null, back: p.back || null };
+  NOTEF = { op: newOp(), kind: p.kind || null, ask:p.ask===true, dept: p.dept || null, body: p.body || "", useBy: p.useBy || "", day: p.day || p.useBy || "", item: null, itemText: "", qty: "", photo: null, q: "", results: null, pending: false, sig: null, back: p.back || null };
   drawNoteForm();
 }
 function noteKeep() {   // copy what's typed into NOTEF before a redraw
@@ -3067,7 +3172,7 @@ function drawNoteForm(msg = "") {
     : `<div class="row" style="margin-top:0"><input id="nf-q" type="search" placeholder="Product name or barcode" autocomplete="off" value="${esc(f.q)}" style="flex:1;min-width:220px"
         oninput="noteQ(this.value)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('nf-q');if(i){i.value=v;noteSearch();}})">Scan barcode</button></div><div id="nf-res" style="margin-top:10px"></div>`;
   $(`<h2>Add a note</h2>
-    ${typeRow(f.kind)}
+    ${f.ask ? `<p class="note">Ask Josh · shared with staff on Today and listed in Josh’s inbox. Include the product and what you need checked. Add a photo if helpful.</p>` : typeRow(f.kind)}
     <p class="q" style="margin:14px 0 6px">Department (optional)</p><div class="row days" style="margin-top:0">${NOTE_DEPTS.map(d => chip(f.dept === d, deptLabel(d), `noteDept('${d}')`)).join("")}</div>
     <label style="display:block;margin-top:14px">${f.kind === "use_soon" ? "Note (optional)" : "Note"}<textarea id="nf-body" rows="3" maxlength="280" placeholder="${f.kind === "use_soon" ? "e.g. open tub of ricotta in the café fridge" : f.kind === "unfinished" ? "e.g. half the garden pots are re-priced, back row still to do" : "e.g. courier coming Monday for the return"}"
       oninput="document.getElementById('nf-count').textContent=[...this.value].length+'/280'">${esc(f.body)}</textarea></label>
@@ -3160,7 +3265,7 @@ async function noteSave(k) {
   noteKeep();
   const by = noteNames()[k], msg = document.getElementById("nf-msg");
   const say = (t) => { if (msg) msg.innerHTML = `<span class="note err" style="display:block">${t}</span>`; };
-  const text = noteBlank(f.body) ? "" : f.body.trim();
+  const text = noteBlank(f.body) ? "" : (f.ask?"Ask Josh: ":"")+f.body.trim();
   if (!f.kind) return say("Pick the type first.");
   if (!text && f.kind !== "use_soon") return say("Type the note first.");   // v32: optional for Use soon (item + use-by say enough)
   if ([...text].length > 280) return say("Keep the note to 280 characters.");
@@ -3761,12 +3866,14 @@ async function loadShiftBits(message="") {
   if (!r.ok || !r.body || !Array.isArray(r.body.labels_ready)) { lb.innerHTML = ""; dn.innerHTML = loadErr(r, "labels and Done today", "loadShiftBits()"); return; }
   const h = r.body, a = (x) => Array.isArray(x) ? x : [];
   const labels=a(h.labels_ready), printed=a(h.labels_printed);
+  workUpdate("labels",labels.length);
   lb.innerHTML = !labels.length && !printed.length && !message ? "" : `<div id="print-result" role="status">${message?`<p class="note ok">${esc(message)}</p>`:""}</div>
     ${labels.length ? `<h2>Labels to print <span class="muted">(${labels.length})</span></h2>
     <p class="muted">Print in Square under Items. Once every label in a row is printed, tick it off here for the whole team.</p>
     <div class="list">${labels.map(x=>labelRow(x,false)).join("")}</div>`:""}
     ${printed.length ? `<details class="ndone"><summary>Printed labels (${printed.length})</summary>${printed.map(x=>labelRow(x,true)).join("")}</details>`:""}`;
   const counts = a(h.counts_done), arrived = a(h.low_arrived_today), tags = Number(h.tags_done_today) || 0;
+  workUpdate("finished",counts.length+tags);
   const sum = [counts.length ? plural(counts.length, "count") : "", tags ? plural(tags, "shelf tag") : "", arrived.length ? `${arrived.length} arrived from Running low` : ""].filter(Boolean).join(", ");
   dn.innerHTML = sum ? `<details class="ndone" id="done-details"><summary>Done today: ${esc(sum)}</summary><ul style="margin:0 0 12px">${counts.map(t => `<li>${esc(t.description || "")}: ${t.count != null ? num(t.count) : "—"} counted by ${esc(t.by || "")} at ${esc(tm(t.at))}${t.status === "escalated" ? ` — new product, ${esc(setupDone(t))}` : ""}</li>`).join("")}${tags ? `<li>${plural(tags, "shelf tag")} changed</li>` : ""}${arrived.map(x => `<li>${esc(x.name || "")} arrived (was on Running low)</li>`).join("")}</ul></details>`
     : "";
