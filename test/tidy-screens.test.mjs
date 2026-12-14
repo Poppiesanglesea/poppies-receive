@@ -320,8 +320,8 @@ test('Retail deliveries to finish: open lines offer Match and Set up only, no As
     lines: [{ unmatched_id: 5, description: 'Candle', qty: 2, unit: 'each', status: 'open' }, { unmatched_id: 6, description: 'Vase', qty: 1, unit: 'each', status: 'with_josh' }] }] }`);
   a.run('retailScreen("r9")');
   const h = a.app();
-  assert.match(h, /Match existing product/);
-  assert.match(h, /Set up new product/);
+  assert.match(h, /Find the product/);
+  assert.match(h, /It’s a new product/);
   assert.doesNotMatch(h, /Ask Josh|'josh'\)/);
   assert.match(h, /With Josh/);
 });
