@@ -1624,12 +1624,8 @@ async function loadDeliveries() {
 }
 // 14 Dec 2026 (Josh): staff missed "Deliveries to finish" lower down Today, so a full-width green bar at the top of
 // Today says how many jobs are waiting and opens the list. Shown only while tag or count jobs are open.
-function jobAge(t){
-  if(Number.isInteger(t.age_days)) return t.age_days;
-  if(!t.created_at || !Number.isFinite(Date.parse(t.created_at))) return null;
-  const d=new Intl.DateTimeFormat("en-CA",{timeZone:"Australia/Melbourne",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(t.created_at));
-  return (Date.parse(melDate(0))-Date.parse(d))/86400000;
-}
+// Only the server knows when this job was created. Omit the badge if the age read failed.
+function jobAge(t){return Number.isInteger(t.age_days) && t.age_days>=0 ? t.age_days : null;}
 function carried(t){return t.status==="open" && jobAge(t)>=2;}
 function carriedBadge(t){return carried(t)?'<span class="pill">Carried over</span>':"";}
 function dlvBar(open) {

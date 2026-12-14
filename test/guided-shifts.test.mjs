@@ -95,12 +95,12 @@ test('another iPad already checked, replay recovers attribution without a second
   })()`);
   assert.deepEqual(JSON.parse(result),[[["/notes/19/check","same-id"],["/notes/19/check","same-id"]],"Already checked by Sam."]);
 });
-test('age uses job creation in Melbourne, ignoring old invoice dates and closed jobs',()=>{
+test('age uses server Melbourne days only, ignoring invoice dates and closed jobs',()=>{
   const p=page();
   assert.equal(p.run('jobAge({invoice_date:"2020-01-01"})'),null);
   assert.equal(p.run('carried({status:"open",age_days:2})'),true);
   assert.equal(p.run('carried({status:"done",age_days:20})'),false);
-  assert.equal(p.run('jobAge({created_at:melDate(-2)+"T14:30:00Z"})'),1);
+  assert.equal(p.run('jobAge({created_at:melDate(-9)+"T14:30:00Z"})'),null);
 });
 test('checked use-by never suppresses a same-day warning and escapes staff text',()=>{
   const p=page();
