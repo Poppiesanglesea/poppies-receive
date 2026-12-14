@@ -326,7 +326,7 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 </style>
 </head>
 <body>
-<header><div class="brand"><img class="mark" src="icons/icon-192.png" alt="" aria-hidden="true"><h1>New stock<small>Poppie's Anglesea</small></h1></div><button id="home-btn" class="hidden" onclick="goTab('today')">Home</button></header>
+<header><div class="brand"><img class="mark" src="icons/icon-192.png" alt="" aria-hidden="true"><h1>Poppie’s Anglesea<small>Stock &amp; deliveries</small></h1></div><button id="home-btn" class="hidden" onclick="goTab('today')">Home</button></header>
 <div id="busy" style="max-width:960px;margin:0 auto;padding:0 24px"></div><main id="app"></main>
 <nav id="tabs" aria-label="Sections"><button id="tab-today" onclick="goTab('today')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="m9 15.5 2 2 4-4"/></svg>Today</button><button id="tab-deliveries" onclick="goTab('deliveries')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v10H2z"/><path d="M14 9h4l4 4v3h-8"/><circle cx="6" cy="17.5" r="2"/><circle cx="18" cy="17.5" r="2"/></svg>Deliveries</button><button id="tab-find" onclick="goTab('find')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Find</button><button id="tab-stock" onclick="goTab('stock')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></svg>Stock</button><button id="tab-josh" class="hidden" onclick="goTab('josh')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>Josh</button></nav>
 <script>
@@ -427,7 +427,7 @@ function tabsShow(show, home = !show) {
   drawTabs();
 }
 function editingShift() {
-  if (document.getElementById("retail-form") && retailForm) return true;
+  if (typeof retailForm!=="undefined" && retailForm && document.getElementById("retail-form")) return true;
   if (SCREEN === "use-by") return !!UBF && Object.keys(UBF.picks).some(k=>!UBF.saved[k]);
   return ["note-form","claim-form","enq-form","cal-form","cal-edit"].includes(SCREEN);
 }
@@ -501,16 +501,20 @@ function resumeWork(){
   if(RETAIL.cards.includes(c)) retailScreen(c.source_id);
   else if(DLV.cards.includes(c)) deliveryScreen(c.source_id);
 }
+function focusGuide(){
+  const guide=document.querySelector(".guide-next");
+  guide?.focus?.({preventScroll:true});
+}
 function nextGuide(c,retail=false) {
   const lines=retail ? c.lines.filter(l=>l.status==="open") : openJobs(c,["tag","count"]);
   const first=retail ? lines[0] : lines.find(t=>t.kind==="tag")||lines[0];
   if(!first) return '<div class="note ok">No more '+(retail?"matches":"tags or counts")+' for staff on this delivery.</div>';
-  const label=retail?"Check match":first.kind==="tag"?"Change shelf tag":"Count box";
+  const label=retail?"Check match":first.kind==="tag"?"Change shelf tag":"Check quantity";
   const name=retail?first.description:first.info?.name||first.info?.description;
   return '<button class="guide-next" onclick="jumpTo(\'job-'+Number(retail?first.unmatched_id:first.id)+'\')"><span>'+label+' · '+lines.length+' left</span><strong>'+esc(name||c.supplier)+'</strong></button>';
 }
 function askJosh(context=""){
-  noteForm({kind:"unfinished",ask:true,body:context?String(context).slice(0,130)+" — ":""});
+  noteForm({kind:"unfinished",ask:true,context:String(context).slice(0,100)});
 }
 async function ownerHandover(v){
   if(!OWNER_OK) return;
@@ -550,7 +554,12 @@ let TODAY_B = null;
 const TODAY_KEEP = 12 * 3600 * 1000;
 function todayRange() { const from = calAdd(melDate(0), -14); return { from, to: calAdd(from, 41) }; }   // = loadCalStrip's range
 function todayWant(r) { return new Set(["/notes", "/deliveries", "/retail-lines", "/shift", `/calendar?from=${r.from}&to=${r.to}`]); }
-function todayLoaders() { workState={view:VIEW}; loadNotes(); loadRetail(); loadDeliveries(); loadShiftBits(); loadCalStrip(); }
+function todayLoaders() {
+  workState={view:VIEW};
+  const panel=document.getElementById("work-summary");
+  if(panel) panel.innerHTML="";
+  loadNotes(); loadRetail(); loadDeliveries(); loadShiftBits(); loadCalStrip();
+}
 async function todayFetch(r) {
   const res = await api(`/today?from=${r.from}&to=${r.to}`, { inline: true });
   if (!res.ok || !res.body || !res.body.parts || typeof res.body.parts !== "object") return null;
@@ -603,7 +612,7 @@ async function deliveriesTab() {
 }
 // Find: Shelf prices with a department chip row. Produce = the Shelf prices list as before; Garden is a placeholder
 // for now; Gift Store is hidden for now. The last chip used is remembered on this device.
-const FIND_CHIPS = [{ id: "produce", label: "Produce" }, { id: "garden", label: "Garden" }, { id: "gift", label: "Gift Store", hidden: true }];
+const FIND_CHIPS = [{ id: "history", label: "History" }, { id: "produce", label: "Produce" }, { id: "garden", label: "Garden" }, { id: "gift", label: "Gift Store", hidden: true }];
 function findChip() {
   let c = null; try { c = localStorage.getItem("pd_find"); } catch (e) {}
   return FIND_CHIPS.some(x => x.id === c && !x.hidden) ? c : "produce";
@@ -613,7 +622,74 @@ function findChips() {
   return `<div class="row seg" id="find-chips">${FIND_CHIPS.filter(x => !x.hidden).map(x => `<button id="fc-${x.id}" class="${x.id === cur ? "primary" : "secondary"} small" onclick="findPick('${x.id}')">${esc(x.label)}</button>`).join("")}</div>`;
 }
 function findPick(id) { try { localStorage.setItem("pd_find", id); } catch (e) {} TAB = "find"; homeScreen(); }
+// Use the same staff-safe invoice detail as Recent deliveries. Read a small
+// batch only on request and join exclusively on the booked stock item id.
+let productRun;
+function clearHistoryResults(){productRun=null;document.getElementById('history-list').innerHTML='';}
+function productScreen(){
+  $(''+findChips()+'<h2>Product history</h2><form class="row" onsubmit="searchHistory();return false"><input id="history-q" oninput="clearHistoryResults()" type="search" aria-label="Name or barcode" placeholder="Name or barcode" maxlength="60" style="min-width:0;flex:1 1 200px"><button class="primary">Find</button><button type="button" class="secondary" onclick="scanHistory()">Scan</button></form><div id="history-list" aria-live="polite"></div>');
+  productRun=null;
+}
+function scanHistory(){
+  const v=VIEW;
+  scanBarcode(code=>{
+    if(v!==VIEW) return;
+    document.getElementById("history-q").value=code;
+    searchHistory();
+  });
+}
+async function searchHistory(){
+  const q=document.getElementById("history-q").value.trim(), box=document.getElementById("history-list");
+  const run=productRun={view:VIEW};
+  if(q.length<2) {box.textContent="Enter at least two characters.";return;}
+  box.textContent="Finding products…";
+  const r=await api("/order-items/search?q="+encodeURIComponent(q));
+  if(run!==productRun || run.view!==VIEW) return;
+  if(document.getElementById("history-q").value.trim()!==q){box.innerHTML="";return;}
+  if(!r.ok || !Array.isArray(r.body)){box.innerHTML=loadErr(r,"products","searchHistory()");return;}
+  run.items=r.body.filter(x=>Number.isSafeInteger(x.stock_item_id)&&x.stock_item_id>0);
+  box.innerHTML=run.items.length?`<div class="grid">${run.items.map((x,i)=>`<button class="big" onclick="productDetail(${i})">${esc(x.name)}<br><small>${esc(x.supplier||x.department)}</small></button>`).join("")}</div>`:"No products found. Try another name.";
+}
+async function productDetail(i){
+  const item=productRun?.items?.[i];
+  if(!item) return;
+  const run=productRun={view:VIEW,item,items:productRun.items,offset:0,found:0,missed:0};
+  const box=document.getElementById("history-list");
+  box.innerHTML=`<h3>${esc(item.name)}</h3><p>${esc(item.supplier||"Supplier unknown")}${item.open_request?" · Stock request open":""}</p>
+    <button class="secondary small" onclick="askJosh(${ja(item.name)})">Ask Josh about this product</button>
+    <h3>Booked invoice lines · last 14 days</h3><div id="history-rows"></div><div id="history-more">Checking deliveries…</div>`;
+  const r=await api("/recent-deliveries");
+  if(run!==productRun || VIEW!==run.view) return;
+  if(!r.ok||!Array.isArray(r.body?.recent)){document.getElementById("history-more").innerHTML=loadErr(r,"deliveries","productDetail("+i+")");return;}
+  run.invoices=r.body.recent.filter(x=>x.kind==="invoice"&&x.id).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  await moreHistory();
+}
+function bookedRows(b,item){
+  return b.lines.filter(l=>l.status==="booked"&&l.stock_item_id===item.stock_item_id).map(l=>
+    `<div class="card"><strong>${esc(b.supplier)} · ${esc(dday(b.invoice_date))}</strong><div>${esc(l.qty??"—")} ${esc(l.unit)} · ${esc(b.invoice_number)}${OWNER_OK && b.owner===true && Number.isFinite(l.unit_price_ex_gst)?" · "+money(l.unit_price_ex_gst)+" per invoice unit ex GST":""}</div></div>`);
+}
+async function moreHistory(){
+  const run=productRun;
+  if(!run?.invoices||run.busy||run.view!==VIEW) return;
+  run.busy=true;
+  const footer=document.getElementById("history-more");
+  footer.textContent="Checking deliveries…";
+  const batch=run.invoices.slice(run.offset,run.offset+4);
+  const results=await Promise.all(batch.map(x=>api("/recent-deliveries/"+encodeURIComponent(x.id),{inline:true})));
+  if(run!==productRun||run.view!==VIEW) return;
+  for(const [i,r] of results.entries()){
+    if(!r.ok||!Array.isArray(r.body?.lines)||r.body.source_id!==batch[i].id){run.missed++;continue;}
+    const rows=bookedRows(r.body,run.item);
+    run.found+=rows.length;
+    document.getElementById("history-rows").insertAdjacentHTML("beforeend",rows.join(""));
+  }
+  run.offset+=batch.length;run.busy=false;
+  footer.innerHTML=`<p class="muted">${run.offset} of ${run.invoices.length} invoices checked · ${run.found} matching lines${run.missed?" · "+run.missed+" unavailable. Search again to retry.":""}</p>`+
+    (run.offset<run.invoices.length?'<button class="secondary" onclick="moreHistory()">Check older invoices</button>':"");
+}
+
 function findTab() {
+  if(findChip()==="history") return productScreen();
   if (findChip() === "garden") return gardenScreen();
   return pricesScreen();
 }
@@ -635,11 +711,12 @@ function ownerHint(id, hint, count) {
 }
 function syncOwnerHints() {
   const n = JOSH_N;
+  const increases=Number(n.price)>0 && DLV.owner ? DLV.cards.flatMap(c=>openJobs(c,["hold"])).filter(t=>t.info?.origin==="packaged"&&t.info.issue==="price"&&t.info.cost_pct>0).length : 0;
   for(const key of ["price","setup","cafe","claims","square","due"]){
     const b=document.getElementById(key+"-btn");
     if(b?.style) b.style.order=n[key]===0?"2":n[key]===false?"1":"0";
   }
-  ownerHint("price-btn","Review changes, register checks and pack sizes",n.price);
+  ownerHint("price-btn",increases?plural(increases,"cost increase")+" · compare margins":"Review changes, register checks and pack sizes",n.price);
   if (ORDER_GUIDE_ENABLED) ownerHint("due-btn", n.deadline || "Check suppliers and cut-offs", n.due);
   else ownerHint("requests-btn","Review staff reports by product or supplier");
   ownerHint("claims-btn","Follow up credits and replacements",n.claims);
@@ -1005,7 +1082,8 @@ async function c_refreshOpen() {
 let PL = { rows: [], dept: "Grocer", at: null }, priceT;
 async function pricesScreen() {
   $(`${findChips()}<h2>Shelf prices</h2><div class="spinner"></div>`);
-  const r = await api("/prices/all");
+  const view=VIEW, r = await api("/prices/all");
+  if(view!==VIEW) return;
   if (!r.ok || !r.body.ok) return $(`${findChips()}<h2>Shelf prices</h2><div class="note err">${esc((r.body && r.body.error) || "Couldn't load the price list. Try again in a minute.")}</div><button class="secondary" onclick="homeScreen()">Back</button>`);
   PL.rows = r.body.rows || []; PL.at = r.body.checked_at;
   const at = priceAt(PL.at);
@@ -1133,7 +1211,7 @@ async function loadRetail() {
   const cards = RETAIL.cards.filter(c => c.open > 0 || c.lines?.some(l => ["setting_up", "with_josh"].includes(l.status)));
   workUpdate("matches",cards.reduce((n,c)=>n+(Number(c.open)||0),0));
   const resume=resumeCandidate("retail",cards.filter(c=>c.open>0));
-  if(resume) workUpdate("resume",resume);
+  if(resume && !document.getElementById("today-upd")?.innerHTML) workUpdate("resume",resume);
   box.innerHTML = cards.length ? `<details class="work-fold"><summary>Retail deliveries to finish (${cards.length})</summary><div class="grid">${cards.map(c =>
     `<button class="big" onclick="retailScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br>${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}<br>${c.open ? esc(c.open) + " waiting" : "View progress"}</button>`).join("")}</div></details>` : "";
   drawRecent();
@@ -1152,6 +1230,7 @@ function retailScreen(sid, message = "") {
     ${c.lines.map(l => `<div class="card" id="job-${Number(l.unmatched_id)}"><b>${esc(l.description)}</b><p class="muted">${l.department && l.department !== c.department ? esc(l.department) + " · " : ""}${retailInvoiceText(l)}</p>
       ${l.status === "open" ? retailLineActions(l) : esc(retailStatus(l))}</div>`).join("")}
     <button class="secondary" onclick="homeScreen()">Back to deliveries</button>`);
+  if(message) focusGuide();
 }
 // 14 Dec 2026 (Josh, Forage 88684): each waiting line says what it looks like and how many come in a carton before it is
 // opened, with one "Yes, match this" button. The suggestion is the only option offered (or a barcode match); with
@@ -1493,7 +1572,7 @@ async function fetchDeliveries() {
 async function loadDeliveries() {
   const v = VIEW, box0 = document.getElementById("dlv"); if (!box0) return;
   if (!(await fetchDeliveries())) {
-    if(v === VIEW) { box0.innerHTML = loadErr({}, "tags and counts", "loadDeliveries()"); }
+    if(v === VIEW) { dlvBar([]); workUpdate("jobs",undefined); box0.innerHTML = loadErr({}, "tags and counts", "loadDeliveries()"); }
     return;
   }
   if (v !== VIEW) return; // navigated away while loading
@@ -1502,7 +1581,7 @@ async function loadDeliveries() {
   dlvBar(open);
   workUpdate("jobs",open.reduce((n,c)=>n+openJobs(c,["tag","count"]).length,0));
   const resume=resumeCandidate("delivery",open);
-  if(resume) workUpdate("resume",resume);
+  if(resume && !document.getElementById("today-upd")?.innerHTML) workUpdate("resume",resume);
   const others = DLV.cards.filter(c => !openJobs(c, ["tag", "count"]).length && (c.boxes || []).length);
   box.innerHTML = (open.length ? `<details class="work-fold"${open.length<=2?" open":""}><summary>Deliveries to finish · Tags &amp; counts (${open.reduce((s,c)=>s+openJobs(c,["tag","count"]).length,0)})</summary><div class="grid" style="margin-bottom:${others.length ? 10 : 24}px">${open.map(c => {
       const t = openJobs(c, ["tag"]).length, n = openJobs(c, ["count"]).length;
@@ -1573,6 +1652,7 @@ function deliveryScreen(sid, msg) {
    ${(c.boxes || []).length ? `<div class="card"><h3 style="margin-top:0">Boxes on this delivery</h3><p class="muted" style="margin-top:-6px">Only use this if a box wasn't the usual size. Things bought by the kg, each or bunch aren't listed.</p>${c.boxes.map(boxRow).join("")}</div>` : ""}
    <div class="row"><button class="primary" onclick="homeScreen()">Done for now</button><button class="secondary" onclick="refreshDelivery()">Refresh</button>${c.practice ? "" : `<button class="secondary" onclick="ubScreen(${ja(sid)}, 'delivery')">Add use-by dates</button>`}</div>`);
   SCREEN = "delivery:" + sid;
+  if(msg?.ok) focusGuide();
   countDraftRestore();
   for(const t of counts){
     const row=document.getElementById("cr"+t.id);
@@ -1795,6 +1875,10 @@ async function sendCount(id, body) {
   const here = () => VIEW === v0 && S.delivery === sid;
   const task = fresh ? countTaskInfo(id).t : null, closed = !!task && task.status !== "open";
   const ours = closed && countAnswerIsOurs(task, body);
+  if(ok && !fresh && here()){
+    delete COUNT_DRAFT[id];
+    return $(`<h2>Count saved</h2><p>Couldn’t reload the remaining jobs. Refresh before continuing.</p><button class="primary" onclick="refreshDelivery()">Refresh</button>`);
+  }
   if (ok || ours) {
     delete COUNT_DRAFT[id];
     if (!here()) return;
@@ -1830,6 +1914,14 @@ function holdRow(t) {
     : t.status === "approved" ? `<div class="muted">Josh set ${money(a.price)} — it's in the tag list now.</div>`
     : DLV.owner ? ownerButtons(t) : `<div class="muted">Josh is deciding.</div>`;
   return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">${line}${why}${state}</div>`;
+}
+// Price-only rows have comparable, GST-adjusted COGS percentages from packaged_price_candidates_v2.
+function marginImpact(t){
+  const i=t.info||{};
+  if(!DLV.owner || t.status!=="open" || i.origin!=="packaged" || i.issue!=="price" ||
+     !Number.isFinite(i.cogs_now) || !Number.isFinite(i.cogs_new) || !(i.new>0)) return "";
+  const pct=x=>(100-x).toFixed(1)+"%";
+  return `<div class="note"><strong>Gross margin at the new cost</strong><br>Keep ${money(i.old)} · ${pct(i.cogs_now)}<br>Set ${money(i.new)} · ${pct(i.cogs_new)}</div>`;
 }
 function ownerButtons(t) {
   const i = t.info || {};
@@ -1993,12 +2085,18 @@ function tickTag(id) {
 // the reply must never be drawn over (and wipe) the screen they are on now.
 async function afterAction(res, okText, v0) {
   const sid = S.delivery, view = S.view;
-  await fetchDeliveries();
+  const fresh=await fetchDeliveries();
   if (v0 !== undefined && VIEW !== v0) return;
-  const msg = res.ok ? (okText ? { ok: true, text: okText } : null) : { ok: false, text: (res.body && res.body.error) || "Couldn't save. Try again." };
+  if(!fresh && view==="delivery") return $(`<h2>${res.ok?"Saved":"Check before retrying"}</h2><p>${esc(res.body?.error||"Couldn’t reload the remaining jobs.")}</p><button class="primary" onclick="refreshDelivery()">Refresh</button>`);
+  const msg = res.ok ? (okText ? { ok: true, text: okText } : view==="delivery"?{ok:true,text:"Saved."}:null) : { ok: false, text: (res.body && res.body.error) || "Couldn't save. Try again." };
   view === "josh" ? joshScreen(msg) : deliveryScreen(sid, msg);
 }
-async function refreshDelivery() { await fetchDeliveries(); deliveryScreen(S.delivery); }
+async function refreshDelivery() {
+  const sid=S.delivery,v=VIEW,ok=await fetchDeliveries();
+  if(v!==VIEW||sid!==S.delivery) return;
+  if(!ok) return busyBanner("Couldn’t refresh. These jobs may be out of date.");
+  deliveryScreen(sid);
+}
 async function joshScreen(msg) {
   S.view = "josh";
   const view = VIEW;
@@ -2018,7 +2116,7 @@ async function joshScreen(msg) {
   $(`<h2>Price decisions</h2><button class="secondary small" onclick="S.view=null;homeScreen()">Back to Josh</button>${msg ? `<div class="note ${msg.ok ? "ok" : "err"}">${esc(msg.text)}</div>` : ""}
    ${JOSH_N.setup ? `<div class="note"><b>${esc(plural(JOSH_N.setup, "new product"))} waiting for you to check.</b> The automatic set-up stopped on ${JOSH_N.setup === 1 ? "it" : "them"}. <a href="#" onclick="S.view=null;needsScreen();return false">Check now</a></div>` : ""}
    ${rows.length ? [...new Set(rows.map(x => x.c))].map(c => { const ts = rows.filter(x => x.c === c).map(x => x.t), nw = ts.filter(newInSquare).length;
-     return `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${nw >= 2 ? `<div class="row" style="margin:6px 0"><button class="secondary small" onclick="keepAll(${ja(c.source_id)})">Keep all ${nw} new prices</button></div>` : ""}${ts.map(holdRow).join("")}</div>`; }).join("") : `<p>No price decisions waiting.</p>`}
+     return `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${nw >= 2 ? `<div class="row" style="margin:6px 0"><button class="secondary small" onclick="keepAll(${ja(c.source_id)})">Keep all ${nw} new prices</button></div>` : ""}${ts.map(t=>marginImpact(t)+holdRow(t)).join("")}</div>`; }).join("") : `<p>No price decisions waiting.</p>`}
    ${regs.length ? `<h3>Register prices to check</h3><p class="muted">The shelf-tag update stopped on these so nothing was overwritten blindly.</p>${regs.map(({ c, t, o }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${opRow(t, o)}</div>`).join("")}` : ""}
    ${boxq.length ? `<h3>Box sizes</h3>${boxq.map(({ c, t }) => `<div class="card"><div class="muted">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</div>${boxDecisionRow(t)}</div>`).join("")}` : ""}
    ${newsManual.length ? `<h3>New products to set up (manual)</h3><p class="muted">Staff counted these and they are marked for manual set-up. Set them up in a chat with Claude — the staff count is recorded.</p>${newsManual.map(newsCard).join("")}` : ""}
@@ -2475,6 +2573,7 @@ async function enqSave(k) {
   enqKeep();
   const by = enqNames()[k], msg = document.getElementById("ef-msg");
   const say = (t) => { const m = document.getElementById("ef-msg"); if (m) m.innerHTML = `<span class="note err" style="display:block">${t}</span>`; };
+  if(f.review && !f.review.includes(" · "+melDate(0)+" · ")) return say("The day changed. Reopen the use-by note to check it again.");
   if (!f.kind) return say("Pick Order an item we stock, or Find something new.");
   const body = { op_id: f.op, by, kind: f.kind };
   if (f.kind === "stocked") {
@@ -3065,6 +3164,20 @@ function dateAction(n, today=melDate(0)) {
     "Check the pack date and quantity. Ask Josh before changing the price. Keep this open until the stock is gone.";
   return `<div class="date-action${days<=0?" due":""}"><strong>${title}</strong> ${tip}</div>`;
 }
+// A review is a shared heads-up, never a price change or a stock clearance.
+function reviewPrefix(n){return "Date check #"+Number(n.id)+" · "+melDate(0)+" · ";}
+function reviewControl(n){
+  if(n.kind!=="use_soon"||n.department!=="Grocer"||!n.use_by||n.use_by<=melDate(0)||n.use_by>melDate(2)) return "";
+  const prefix=reviewPrefix(n);
+  const checked=[...NOTES.open,...(NOTES.done_today||[])].find(x=>x.kind==="heads_up" && x.body?.startsWith(prefix));
+  if(checked) return '<div class="muted">Review recorded by '+esc(checked.created_by)+' today · keep checking the use-by date.</div>';
+  return '<button class="secondary small" onclick="recordReview('+Number(n.id)+')">Record markdown check</button>';
+}
+function recordReview(id){
+  const n=NOTES.open.find(x=>x.id===id);
+  if(!n||!reviewControl(n).includes("<button")) return;
+  noteForm({kind:"heads_up",dept:"Grocer",review:reviewPrefix(n)+String(n.item||noteTitle(n)).slice(0,80)+" · "});
+}
 function noteCard(n, done) {
   const urgent = n.urgent === true && !done;
   const itemIsTitle = !n.body && n.kind === "use_soon" && !!n.item;
@@ -3076,7 +3189,7 @@ function noteCard(n, done) {
   return `<div class="card nnote${urgent ? " urgent" : ""}${done ? " done" : ""}" id="note${Number(n.id)}">${n.photo_url ? `<img class="nthumb" src="${esc(n.photo_url)}" alt="Photo" onclick="notePhoto(${Number(n.id)})">` : ""}
     <div>${kindPill}${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}${n.pinned ? `<span class="pill">Pinned</span>` : ""}</div>
     <div class="nbody">${esc(noteTitle(n))}</div>${extra ? `<div class="muted">${extra}</div>` : ""}
-    <div class="muted">${esc(n.created_by)}, ${esc(noteWhen(n.created_at))}${done && n.done_by ? ` — done by ${esc(n.done_by)}, ${esc(noteWhen(n.done_at))}` : ""}${n.has_photo && !n.photo_url ? " · photo not loaded" : ""}</div>${done?"":dateAction(n)}${btns}</div>`;
+    <div class="muted">${esc(n.created_by)}, ${esc(noteWhen(n.created_at))}${done && n.done_by ? ` — done by ${esc(n.done_by)}, ${esc(noteWhen(n.done_at))}` : ""}${n.has_photo && !n.photo_url ? " · photo not loaded" : ""}</div>${done?"":dateAction(n)+reviewControl(n)}${btns}</div>`;
 }
 // One /notes read at a time: Today's load and the add form's name list share it.
 var NOTES_P;   // no initialiser: the start-up homeScreen() above this line may already have set it
@@ -3099,8 +3212,10 @@ async function loadNotes() {
   if (v !== VIEW || !box) return;
   if (!ok) { box.innerHTML = loadErr(r, "the notes", "loadNotes()"); return; }
   drawNotes();
-  if(requestedQuestion && NOTES.open.some(n=>n.id===requestedQuestion)){
-    jumpTo("note"+requestedQuestion);requestedQuestion=null;
+  if(requestedQuestion && !document.getElementById("today-upd")?.innerHTML){
+    if(NOTES.open.some(n=>n.id===requestedQuestion)) jumpTo("note"+requestedQuestion);
+    else box.insertAdjacentHTML("afterbegin",'<p class="note">Question no longer open.</p>');
+    requestedQuestion=null;
   }
 }
 function drawNotes() {
@@ -3152,7 +3267,7 @@ async function noteActSave(k) {
 // preset (calendar, v35): { kind, useBy } to start a Use soon note on a date; back "cal" returns to the calendar.
 function noteForm(preset) {
   const p = preset && typeof preset === "object" ? preset : {};
-  NOTEF = { op: newOp(), kind: p.kind || null, ask:p.ask===true, dept: p.dept || null, body: p.body || "", useBy: p.useBy || "", day: p.day || p.useBy || "", item: null, itemText: "", qty: "", photo: null, q: "", results: null, pending: false, sig: null, back: p.back || null };
+  NOTEF = { op: newOp(), kind: p.kind || null, ask:p.ask===true, context:p.context||"", review:p.review||"", dept: p.dept || null, body: p.body || "", useBy: p.useBy || "", day: p.day || p.useBy || "", item: null, itemText: "", qty: "", photo: null, q: "", results: null, pending: false, sig: null, back: p.back || null };
   drawNoteForm();
 }
 function noteKeep() {   // copy what's typed into NOTEF before a redraw
@@ -3167,16 +3282,17 @@ function drawNoteForm(msg = "") {
   const f = NOTEF; if (!f) return homeScreen();
   const chip = (on, label, call) => `<button class="secondary small${on ? " on" : ""}" onclick="${call}">${label}</button>`;
   const today = melDate(0), max = melDate(60);
+  const limit=280-[...notePrefix(f)].length;
   const item = f.item ? `<div class="row" style="margin-top:0"><span class="pill staff">${esc(f.item.name)}</span><button class="secondary small" onclick="noteItem(null)">Change</button></div>`
     : f.itemText ? `<div class="row" style="margin-top:0"><span class="pill staff">${esc(f.itemText)}</span><span class="muted">as typed</span><button class="secondary small" onclick="noteItem(null)">Change</button></div>`
     : `<div class="row" style="margin-top:0"><input id="nf-q" type="search" placeholder="Product name or barcode" autocomplete="off" value="${esc(f.q)}" style="flex:1;min-width:220px"
         oninput="noteQ(this.value)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('nf-q');if(i){i.value=v;noteSearch();}})">Scan barcode</button></div><div id="nf-res" style="margin-top:10px"></div>`;
   $(`<h2>Add a note</h2>
-    ${f.ask ? `<p class="note">Ask Josh · shared with staff on Today and listed in Josh’s inbox. Include the product and what you need checked. Add a photo if helpful.</p>` : typeRow(f.kind)}
+    ${f.review ? `<p class="note">${esc(f.review)}Record the stock left and what you did. This adds a shared heads-up. The use-by reminder stays open and the price stays unchanged.</p>` : f.ask ? `<p class="note">Ask Josh · shared with staff on Today and listed in Josh’s inbox. ${f.context?"Product · "+esc(f.context)+". What needs checking?":"Include the product and what you need checked."} Add a photo if helpful.</p>` : typeRow(f.kind)}
     <p class="q" style="margin:14px 0 6px">Department (optional)</p><div class="row days" style="margin-top:0">${NOTE_DEPTS.map(d => chip(f.dept === d, deptLabel(d), `noteDept('${d}')`)).join("")}</div>
-    <label style="display:block;margin-top:14px">${f.kind === "use_soon" ? "Note (optional)" : "Note"}<textarea id="nf-body" rows="3" maxlength="280" placeholder="${f.kind === "use_soon" ? "e.g. open tub of ricotta in the café fridge" : f.kind === "unfinished" ? "e.g. half the garden pots are re-priced, back row still to do" : "e.g. courier coming Monday for the return"}"
-      oninput="document.getElementById('nf-count').textContent=[...this.value].length+'/280'">${esc(f.body)}</textarea></label>
-    <div class="muted" id="nf-count" style="text-align:right">${[...f.body].length}/280</div>
+    <label style="display:block;margin-top:14px">${f.kind === "use_soon" ? "Note (optional)" : "Note"}<textarea id="nf-body" rows="3" maxlength="${limit}" placeholder="${f.review?"e.g. 2 left, moved to front":f.ask?"What needs checking?":f.kind === "use_soon" ? "e.g. open tub of ricotta in the café fridge" : f.kind === "unfinished" ? "e.g. half the garden pots are re-priced, back row still to do" : "e.g. courier coming Monday for the return"}"
+      oninput="document.getElementById('nf-count').textContent=[...this.value].length+'/${limit}'">${esc(f.body)}</textarea></label>
+    <div class="muted" id="nf-count" style="text-align:right">${[...f.body].length}/${limit}</div>
     ${f.kind === "use_soon" ? `<div class="card" style="margin-top:6px"><h3>Use by</h3><div class="row days" style="margin-top:0">${chip(f.useBy === today, "Today", `noteUseBy('${today}')`)}${chip(f.useBy === melDate(1), "Tomorrow", `noteUseBy('${melDate(1)}')`)}
         <input id="nf-useby" type="date" min="${today}" max="${max}" value="${esc(f.useBy)}" style="width:auto" onchange="noteUseBy(this.value)"></div>
       <h3 style="margin-top:16px">Item</h3>${f.item || f.itemText ? "" : `<p class="muted" style="margin:-4px 0 8px">Search and tap the item. Not in the list? Type it and tap <b>Not listed?</b></p>`}${item}
@@ -3260,12 +3376,13 @@ function drawNoteResults() {
   box.innerHTML = `${err}<div class="grid">${(f.results || []).slice(0, 8).map((x, i) => `<button class="big" style="text-align:left;min-height:0;padding:12px 14px" onclick="noteItem(${i})"><b>${esc(x.name)}</b><br><span class="muted">${esc(deptLabel(x.department || ""))}</span></button>`).join("")}
     ${notListed}</div>`;
 }
+function notePrefix(f){return f.ask?"Ask Josh: "+(f.context?f.context+" — ":""):f.review||"";}
 async function noteSave(k) {
   const f = NOTEF; if (!f || f.pending) return;
   noteKeep();
   const by = noteNames()[k], msg = document.getElementById("nf-msg");
   const say = (t) => { if (msg) msg.innerHTML = `<span class="note err" style="display:block">${t}</span>`; };
-  const text = noteBlank(f.body) ? "" : (f.ask?"Ask Josh: ":"")+f.body.trim();
+  const text = noteBlank(f.body) ? "" : notePrefix(f)+f.body.trim();
   if (!f.kind) return say("Pick the type first.");
   if (!text && f.kind !== "use_soon") return say("Type the note first.");   // v32: optional for Use soon (item + use-by say enough)
   if ([...text].length > 280) return say("Keep the note to 280 characters.");
@@ -3863,7 +3980,7 @@ async function loadShiftBits(message="") {
   if (v !== VIEW || token!==shiftRead) return;   // left Today while loading
   const lb = document.getElementById("labels"), dn = document.getElementById("donetoday");
   if (!lb || !dn) return;
-  if (!r.ok || !r.body || !Array.isArray(r.body.labels_ready)) { lb.innerHTML = ""; dn.innerHTML = loadErr(r, "labels and Done today", "loadShiftBits()"); return; }
+  if (!r.ok || !r.body || !Array.isArray(r.body.labels_ready)) { workUpdate("labels",null);workUpdate("finished",undefined);lb.innerHTML = ""; dn.innerHTML = loadErr(r, "labels and Done today", "loadShiftBits()"); return; }
   const h = r.body, a = (x) => Array.isArray(x) ? x : [];
   const labels=a(h.labels_ready), printed=a(h.labels_printed);
   workUpdate("labels",labels.length);
