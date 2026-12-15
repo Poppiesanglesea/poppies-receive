@@ -75,3 +75,32 @@ test('owner report is gated, excludes chat content and ignores a late response',
   await run('var r=helpReport();VIEW++;document.getElementById("app").innerHTML="elsewhere";r');
   assert.equal(el('app').innerHTML,'elsewhere');
 });
+test('editing a handover, failed note, retry and confirmed report use one note id and no transcript',async()=>{
+  const {run,ask,requests,el}=panel();
+  run('NOTES.staff=["Sam"];homeScreen=()=>{}');
+  const a=ask('private words');
+  requests[0].finish({ok:true,answer:'full explanation',offer_josh:true,summary:'Check label'});await a;
+  run('helpToJosh()');
+  assert.match(el('app').innerHTML,/shared with staff/);
+  assert.equal(requests.length,1);
+  el('nf-body').value='Please check this label';
+  run('var saved=[];api=async(path,o)=>{saved.push(JSON.parse(o.body));return saved.length===1?{ok:false,status:503,body:{}}:{ok:true,status:200,body:{ok:true}}}');
+  await run('noteSave(0)');
+  assert.equal(requests.length,1);
+  assert.equal(run('saved[0].body'),'Ask Josh: Please check this label');
+  await run('noteSave(0)');
+  assert.equal(run('saved[0].op_id===saved[1].op_id'),true);
+  assert.equal(requests.length,2);
+  assert.match(requests[1].url,/help\/escalated$/);
+  assert.deepEqual(requests[1].data,{chat_id:requests[0].data.chat_id});
+  assert.equal(run('HELP.msgs.length'),0);
+});
+test('a disabled device cannot send, rendered answers are text and owner content stays off the wire',async()=>{
+  const {run,ask,requests,el}=panel();
+  run('TAB="josh";document.querySelector=()=>({textContent:"owner detail"});document.querySelectorAll=()=>[{offsetParent:{},textContent:"owner detail"}]');
+  const p=ask('where are labels?');
+  assert.doesNotMatch(JSON.stringify(requests[0].data),/owner detail/);
+  requests[0].finish({ok:true,answer:'<b>test</b>'});await p;
+  assert.match(el('help-log').innerHTML,/&lt;b&gt;test/);
+  run('localStorage.getItem=()=>null');await ask('again');assert.equal(requests.length,1);
+});
