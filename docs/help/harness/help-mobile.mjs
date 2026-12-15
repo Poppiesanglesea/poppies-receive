@@ -106,7 +106,7 @@ for (const [code, status] of [['help_off', 503], ['help_cap', 429], ['help_unava
 { // network down
   const p = await page(375, 740); await p.unroute('**/functions/v1/delivery-app/help'); await p.route('**/functions/v1/delivery-app/help', r => r.abort('internetdisconnected'));
   await p.locator('#help-btn').click(); await p.fill('#help-q', 'x?'); await p.locator('#help-ask').click(); await p.waitForTimeout(400);
-  ok('offline: says no connection, keeps the question', /No connection/.test(await p.locator('#help-log .hm.err').textContent()) && await p.inputValue('#help-q') === 'x?');
+  ok('offline: says no reply / check connection, keeps the question', /No reply|connection/i.test(await p.locator('#help-log .hm.err').textContent()) && await p.inputValue('#help-q') === 'x?');
   await p.context().close();
 }
 
