@@ -4,7 +4,9 @@
 --   help_usage  one row per Melbourne day: how many Help questions were asked. help_claim() adds one atomically and
 --               refuses past the day's cap, so a shared iPad key can't run up an unbounded bill.
 --   help_chats  one row per question: screen, question, answer, which look-ups ran, tokens and estimated US$ cost.
---               Kept 14 days for Josh's review; help_log() deletes older rows each time it writes.
+--               Kept 14 days, then deleted by a daily pg_cron job (help-chats-purge, 03:17 UTC) even when nobody
+--               uses Help; help_log() also deletes older rows each time it writes. help_usage rows older than 60 days
+--               go with them. The migration refuses to run without pg_cron, so raw chat text can't outlive 14 days.
 --   help_escalated() marks a chat escalated once the page's Ask Josh form has saved a question that started in Help.
 --   help_report() gives Josh aggregated counts only (topics, outcomes, offered vs confirmed escalations, unresolved
 --               chats, estimated cost, questions per day). It never returns question or answer text.
@@ -15,6 +17,12 @@
 do $guard$ begin
   if to_regclass('public.help_usage') is not null or to_regclass('public.help_chats') is not null then
     raise exception 'help_chat refused: already applied';
+  end if;
+  if to_regclass('cron.job') is null or to_regprocedure('cron.schedule(text,text,text)') is null then
+    raise exception 'help_chat refused: pg_cron is needed for the 14-day clean-up';
+  end if;
+  if exists (select 1 from cron.job where jobname = 'help-chats-purge') then
+    raise exception 'help_chat refused: a cron job named help-chats-purge already exists';
   end if;
 end $guard$;
 
@@ -120,7 +128,20 @@ returns jsonb language sql stable security definer set search_path = pg_catalog,
                           from (select (created_at at time zone 'Australia/Melbourne')::date d, count(*) n from w group by 1) x), '[]'::jsonb));
 $$;
 
-revoke all on function public.help_claim(date, integer), public.help_log(jsonb), public.help_escalated(uuid), public.help_report(integer)
-  from public, anon, authenticated;
+-- Daily clean-up, independent of Help being used.
+create function public.help_purge()
+returns jsonb language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare c integer; u integer;
+begin
+  delete from public.help_chats where created_at < now() - interval '14 days';
+  get diagnostics c = row_count;
+  delete from public.help_usage where day < (now() at time zone 'Australia/Melbourne')::date - 60;
+  get diagnostics u = row_count;
+  return jsonb_build_object('ok', true, 'chats_deleted', c, 'usage_deleted', u);
+end $$;
+select cron.schedule('help-chats-purge', '17 3 * * *', 'select public.help_purge()');
+
+revoke all on function public.help_claim(date, integer), public.help_log(jsonb), public.help_escalated(uuid), public.help_report(integer),
+  public.help_purge() from public, anon, authenticated;
 grant execute on function public.help_claim(date, integer), public.help_log(jsonb), public.help_escalated(uuid), public.help_report(integer)
   to service_role;

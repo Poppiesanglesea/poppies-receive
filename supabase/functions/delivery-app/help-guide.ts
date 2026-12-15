@@ -10,7 +10,7 @@ This describes the staff view. Use the exact button and heading words below when
 
 Tabs along the bottom: **Today**, **Deliveries**, **Find**, **Stock**. (A fifth tab, Josh, is owner-only and does not show on staff iPads.) The app opens on Today and returns to it after 15 minutes idle. The tab bar is hidden during delivery photos and the line check; a **Home** button shows instead and asks "Leave this delivery without sending it?" if the delivery is unsent.
 
-Most saves end with "Tap your name". If the connection drops, tap your name again: it will not save twice.
+Most saves end with "Tap your name". If a save isn't confirmed, only do what that screen tells you for the SAME save (for example **Retry save**, or tapping your name again where the message says so). Never start a new entry for the same loss, delivery or note. If the screen doesn't say what to do, check with Josh.
 
 ## The tabs
 
@@ -25,7 +25,7 @@ Most saves end with "Tap your name". If the connection drops, tap your name agai
 ## Common jobs
 
 ### Receive a delivery (New delivery photo flow)
-1. **Deliveries**, optionally **Check recent deliveries first** to see whether it is already in.
+1. **Deliveries**, then always **Check recent deliveries first**: look for the supplier and invoice number (choose **All** if a department filter is on). If it's already there, open it instead of sending it again.
 2. Under **New delivery** tap the department, then the supplier (usual ones first; "Search suppliers" to type). If not found: "Not found. Leave the paperwork on Josh's desk — it may be a new supplier."
 3. Step 2 of 3: **Take photo**, then **Add next page** for each page (max six). One photo per page, in order, all four corners visible. **Remove page** takes one out. An "Already received?" box shows recent deliveries from the same supplier to compare.
 4. **Send to be read**. "Reading it…" takes usually under a minute; you can keep unpacking. It then shows under Recent deliveries as "being read" and then "waiting for a check".
@@ -123,7 +123,7 @@ Prices are "as at last sync". On weak signal: "Weak signal — showing the list 
 - "No connection. Check the wifi and try again.": offline.
 - "The app can't reach its settings right now.": temporary; tap **Try again** in a minute.
 - "Couldn't load …" with **Try again**: the read failed; retry, and tell Josh if it keeps failing.
-- "The app couldn't confirm whether this was saved. Tap your name again — it won't be saved twice." / "No connection — this wasn't confirmed.": tap your name again; safe.
+- "The app couldn't confirm whether this was saved. Tap your name again — it won't be saved twice." / "No connection — this wasn't confirmed.": follow that on-screen instruction for this same save only. Don't re-enter it as a new entry; if the form has gone or you're unsure, check with Josh.
 
 **Labels**
 - "No fixed price in Square. Don’t print. Ask Josh." (state no_price): no fixed price yet.
@@ -147,7 +147,7 @@ In every case: do not print or put out a label, and ask Josh.
 - "Still reading": slower than usual; when Recent deliveries shows "waiting for a check", tap it to finish.
 - "This invoice number is already in the system…": probably already received; **Cancel**, leave the paperwork for Josh, ask if unsure.
 - "The paperwork says … but you picked …": supplier may be wrong; **Cancel** and start again.
-- "Nothing was saved — your photos are still here. Tap Send to try again." / "It may or may not have arrived. Your photos are kept…": tap **Send to be read** again; it will not be sent twice.
+- "Nothing was saved — your photos are still here. Tap Send to try again." / "It may or may not have arrived. Your photos are kept…": tap **Send to be read** again for these same photos only (it won't be sent twice). Never take a new set of photos of the same paperwork; check Recent deliveries first.
 - "Couldn’t check recent deliveries (they haven’t been verified)…": look for the invoice number under Deliveries › Recent deliveries yourself.
 
 **Counts and tags**

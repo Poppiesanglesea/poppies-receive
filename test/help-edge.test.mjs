@@ -4,7 +4,7 @@
 // send anything, the Send to Josh summary, logging, escalation and the owner report (counts only).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { helpRoute, helpOwnerRoute, parseHelp, toolPath, redact, resultText, topicOf, shapeReport, TOOLS, SYSTEM,
+import { helpRoute, helpOwnerRoute, parseHelp, toolPath, redact, dropKey, resultText, topicOf, shapeReport, TOOLS, SYSTEM,
   HELP_MODEL, MAX_LOOKUPS, RESULT_MAX } from '../supabase/functions/delivery-app/help.ts';
 import { HELP_GUIDE } from '../supabase/functions/delivery-app/help-guide.ts';
 
@@ -159,6 +159,10 @@ test('suggest_send_to_josh: offer + summary (cut to 200), nothing sent, no note 
 test('lost wastage reply: Help is told to offer Retry save only if shown, never a second entry', () => {
   assert.match(SYSTEM, /Retry save only if the app is offering it, and never to start a second entry/);
   assert.match(HELP_GUIDE, /Retry save/);
+  assert.ok(!/tap your name again: it will not save twice/i.test(HELP_GUIDE));
+  assert.match(HELP_GUIDE, /Never start a new entry for the same loss/);
+  assert.match(SYSTEM, /first step is always to check Recent deliveries/);
+  assert.match(HELP_GUIDE, /always \*\*Check recent deliveries first\*\*/);
 });
 
 test('refusal and model failure: refusal offers Josh; a failed model call is 502 help_unavailable and logged', async () => {
@@ -179,14 +183,31 @@ test('a failed log write never breaks the answer', async () => {
   assert.equal((await helpRoute(d, 'POST', '/help', ask('x'))).status, 200);
 });
 
-test('redaction: staff names, phones, emails, links and photos removed; size capped', () => {
-  const body = { notes: [{ body: 'Till 2 sticky', created_by: 'Fern', done_by: 'Rach', by: 'X', photo: 'notes/a.jpg', photo_url: 'https://signed' }],
-    enquiries: [{ item: 'Oat milk', customer_name: 'Pat', phone: '0400 000 000', customer: 'Pat', email: 'a@b' }], staff: ['Fern'], names: ['A'] };
-  const s = JSON.stringify(redact(body));
-  for (const bad of ['Fern', 'Rach', 'Pat', '0400', 'signed', 'a.jpg', 'a@b', '"X"']) assert.ok(!s.includes(bad), bad);
-  assert.ok(s.includes('Till 2 sticky') && s.includes('Oat milk'));
+test('redaction: people, contact details and links removed; product names, note text and use_by kept', () => {
+  const body = { notes: [{ body: 'Till 2 sticky', item: 'Rice Arborio 1kg', use_by: '2026-12-16', name: 'Leeks', created_by: 'Fern', done_by: 'Rach', by: 'Xavier',
+      checked_today: { by: 'Sam', at: '2026-12-15T01:00:00Z', text: 'ok' }, photo: 'notes/a.jpg', photo_url: 'https://signed', signed_urls: ['https://s2'] }],
+    requests: [{ name: 'Pasta Penne 500g', requested_by: 'Rach', status_by: 'Josh', note: 'back shelf empty' }],
+    staff: ['Fern'], names: ['Greta'] };
+  const s = JSON.stringify(redact(body, 'today_overview'));
+  for (const bad of ['Fern', 'Rach', 'Xavier', '"Sam"', 'Josh', 'Greta', 'signed', 'a.jpg', 's2']) assert.ok(!s.includes(bad), bad);
+  for (const good of ['Till 2 sticky', 'Rice Arborio 1kg', '2026-12-16', 'Leeks', 'Pasta Penne 500g', 'back shelf empty']) assert.ok(s.includes(good), good);
   const big = resultText(200, { x: 'y'.repeat(50000) });
   assert.ok(big.length <= RESULT_MAX + 20 && big.endsWith('(cut short)'));
+});
+
+test('customer enquiries: no customer name, phone or free-text note reaches the model', async () => {
+  const enq = { open: [{ id: 3, kind: 'stocked', item: 'Oat milk 1L', qty: '6', customer_name: 'Pat Citizen', customer_phone: '0400 123 456',
+    note: 'Call Pat on 0400 123 456 after 3pm', status: 'open', created_by: 'Fern', created_at: '2026-12-15T01:00:00Z' }], staff: ['Fern'] };
+  const { d, log } = deps({ script: [call(['customer_enquiries', {}]), text('One enquiry: oat milk.')], reads: { '/enquiries': { status: 200, body: enq } } });
+  await helpRoute(d, 'POST', '/help', ask('any enquiries?'));
+  const sent = JSON.stringify(log.model[1].messages.at(-1));
+  for (const bad of ['Pat', '0400', 'Call', 'Fern']) assert.ok(!sent.includes(bad), bad);
+  assert.ok(sent.includes('Oat milk 1L'));
+});
+
+test('dropKey: explicit list', () => {
+  for (const k of ['by', 'created_by', 'done_by', 'status_by', 'reported_by', 'staff', 'customer_phone', 'photo_url', 'signed_urls', 'photo_paths']) assert.equal(dropKey(k), true, k);
+  for (const k of ['use_by', 'name', 'item', 'body', 'description', 'supplier', 'qty', 'status']) assert.equal(dropKey(k), false, k);
 });
 
 test('topics for the owner report', () => {
