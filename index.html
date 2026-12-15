@@ -490,7 +490,7 @@ function allowStockExit(){
     return false;
   }
   if(stockDirty()&&!confirm(f.payload||f.sig?
-    "Save unconfirmed. Retry here to avoid duplicates. Leave and check the list instead?":
+    "Your last save wasn’t confirmed. Cancel to stay and try again (it won’t be saved twice). OK to leave and check the list later.":
     "Discard this unfinished entry?")) return false;
   if(SCREEN==="waste-entry"){clearTimeout(f.timer);wasteSession=null}
   else LOWF=null;
@@ -874,7 +874,8 @@ async function productDetail(i){
 function historyLow(){
   const item=productRun?.item;
   if(!item||productRun.view!==VIEW) return;
-  LOW.results=[item];
+  // Same rule as Running low search: a request closed on this device no longer counts as open.
+  LOW.results=[item.open_request&&CLOSED.has(item.open_request.id)?{...item,open_request:null}:item];
   lowPick(0);
 }
 function bookedRows(b,item){
@@ -2760,7 +2761,7 @@ function chooseSupplier(supplier){
   photoScreen();
 }
 function receiptMatches(supplier){
-  if(!RD.checked||RD.err||Date.now()-RD.checked>15*60*1000) return '<p class="note">Recent deliveries haven’t been verified. Check the invoice number before sending.</p>';
+  if(!RD.checked||RD.err||Date.now()-RD.checked>15*60*1000) return '<p class="note">Couldn’t check recent deliveries (they haven’t been verified). Before sending, look for this invoice number under Deliveries › Recent deliveries.</p>';
   const matches=RD.recent.filter(x=>norm(x.supplier)&&norm(x.supplier)===norm(supplier));
   if(!matches.length) return "";
   return `<details class="receipt-match" open><summary>Already received? · ${matches.length} recent</summary>
@@ -3103,6 +3104,8 @@ function wasteCards(entries,owner){
   return owner?`<h3>Check in Square (${pending.length})</h3>${cards(pending)}<details><summary>Other entries · last 28 days (${other.length})</summary>${cards(other)}</details>`:
     `<h3>Recent entries today</h3>${cards(entries)}`;
 }
+// Notes and products use Cafe / Garden / Gift Store; the wastage form uses Café / Nursery / Gift.
+function wasteDept(d){return ({"Cafe":"Café","Garden":"Nursery","Gift Store":"Gift"})[d]||d||"";}
 function wasteFromNote(id){
   const n=NOTES.open.find(x=>x.id===id&&x.kind==="use_soon"&&x.item);
   if(!n) return;
@@ -3159,7 +3162,7 @@ async function wasteScreen(message="",review=false,preset=null){
     if(Number.isSafeInteger(preset.stock_item_id)&&preset.stock_item_id>0){
       s.results=[preset];return wastePick(0);
     }
-    document.getElementById("waste-dept").value=preset.department||"";
+    document.getElementById("waste-dept").value=wasteDept(preset.department);
     s.dirty=true;wasteSearch(preset.name);
   }
 }
@@ -3203,7 +3206,7 @@ async function wastePick(i){
   s.item=e;s.seq++;s.dirty=true;
   document.getElementById("waste-item").value=e.name;
   const dept=document.getElementById("waste-dept");
-  dept.value=({"Cafe":"Café","Garden":"Nursery","Gift Store":"Gift"})[e.department]||e.department||"";
+  dept.value=wasteDept(e.department);
   const box=document.getElementById("waste-results"),seq=s.seq;
   // A use-by note may have no department: the server only returns a target for a Grocer product, so still check.
   if(e.department&&e.department!=="Grocer"){box.textContent="Matched product · log only";wasteTarget(null);return}
@@ -3254,7 +3257,7 @@ async function wasteSubmit(){
   if(r.status===400){
     s.payload=null;get("fields").disabled=false;wasteAction();status.textContent=r.body.error;return;
   }
-  status.textContent="Save unconfirmed. Retry here with the same reference.";btn.textContent="Retry save";
+  status.textContent="Not confirmed yet. Tap Retry save. It won’t be logged twice.";btn.textContent="Retry save";
 }
 async function wasteReview(op,decision){
   if(stockDirty()) return alert("Finish your wastage entry before reviewing another one.");
