@@ -219,3 +219,21 @@ test('recent ingestion and old invoice dates both trigger the incoming check',()
   assert.match(sql,/prof.reviewed between/);
   assert.match(sql,/revoke all on grocer_trial.profiles from public, anon, authenticated/);
 });
+test('count shortlist keeps high sales first and excludes verified, invoice, priority and order lines',()=>{
+  const rows=Array.from({length:12},(_,id)=>({x:{id,sold28:id,balance:99},r:{target:2}}));
+  Object.assign(rows[10].x,{invoiced_week:5});
+  rows[9].x.pending=true;rows[8].x.balance=-1;rows[7].x.issue=true;
+  assert.deepEqual(Array.from(ctx.dryNextChecks(rows,{11:{stock:0}}),e=>e.x.id),[6,5,4,3,2]);
+});
+test('forward trial hides incomplete sales and respects selected supplier',()=>{
+  const c=vm.createContext({esc:String,plural:(n,w)=>n+' '+w});
+  vm.runInContext(src.slice(src.indexOf('let dryTrial;'),src.indexOf('function drawJoshButtons()')),c);
+  const w={starts:'2026-12-16',vendor:22,finished:false,eligible:2,lines:3,predicted:3,sold:4,error:3,simple_error:5};
+  const data={forward:[w,{...w,vendor:67,sold:999}],sync_ok:true};
+  const draw=()=>c.dryForward(data,'22');
+  assert.match(draw(),/2026-12-23/);assert.doesNotMatch(draw(),/4 sold/);
+  w.finished=true;assert.match(draw(),/Score held/);
+  w.complete=true;assert.match(draw(),/1.50 vs 2.50/);assert.doesNotMatch(draw(),/999/);
+  data.sync_ok=false;assert.match(draw(),/Score held/);
+  assert.equal(c.dryForward({},'all'),'');
+});
