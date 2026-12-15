@@ -68,6 +68,9 @@ export function shapeNote(n: any, links: Record<string, string>) {
   return {
     id: num(n?.id), kind: NOTE_KINDS.includes(n?.kind) ? n.kind : "heads_up",
     department: NOTE_DEPTS.includes(n?.department) ? n.department : null, body: str(n?.body, NOTE_MAX),
+    // Only a linked open use-by note can start a fresh product lookup.
+    ...(n?.kind === "use_soon" && n.state === "open" && Number.isSafeInteger(n.stock_item_id) && n.stock_item_id > 0
+      ? { stock_item_id: n.stock_item_id } : {}),
     use_by: str(n?.use_by, 10), item: str(n?.item, 200), qty: num(n?.qty),
     has_photo: !!path, photo_url: path && links[path] ? links[path] : null,
     created_by: str(n?.created_by, 40), created_at: str(n?.created_at, 40), pinned: n?.pinned === true,

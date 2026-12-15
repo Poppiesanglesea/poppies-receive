@@ -4,7 +4,7 @@
 // writes are "uncertain".
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { noteRoute, photoBytes, NOTE_ROUTE } from '../supabase/functions/delivery-app/notes.ts';
+import { shapeNote, noteRoute, photoBytes, NOTE_ROUTE } from '../supabase/functions/delivery-app/notes.ts';
 
 const OP = '6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a4b';
 const JPEG = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]).toString('base64');
@@ -45,7 +45,8 @@ test('GET /notes: allowlisted notes with signed photo links, staff names, no sto
   assert.equal(r.body.done_today[0].done_by, 'Rach');
   assert.deepEqual(s.signs, [[`notes/${OP}.jpg`]], 'one signing call, duplicate paths merged');
   const raw = JSON.stringify(r.body);
-  assert.ok(!raw.includes('"photo_path"') && !raw.includes('op_body') && !raw.includes('stock_item_id'));
+  assert.equal(r.body.open[0].stock_item_id,9);
+  assert.ok(!raw.includes('"photo_path"') && !raw.includes('op_body'));
 });
 
 test('GET /notes: signing fails -> notes still load without thumbnails; database error -> 500 without its message', async () => {
@@ -190,4 +191,10 @@ test('photoBytes: JPEG data URL or bare base64 only', () => {
   assert.ok(photoBytes(JPEG.split(',')[1]));
   assert.equal(photoBytes('data:image/jpeg;base64,!!!'), null);
   assert.equal(photoBytes(42), null);
+});
+test('only open linked use-by notes pass a positive numeric product ID to staff',()=>{
+  assert.equal(shapeNote(NOTE,{}).stock_item_id,9);
+  for(const patch of [{kind:'heads_up'},{state:'done_today'},{state:'removed'},{state:'expired'},...['9',0,-1,1.5,null,2**53].map(stock_item_id=>({stock_item_id}))]){
+    assert.ok(!('stock_item_id' in shapeNote({...NOTE,...patch},{})));
+  }
 });
