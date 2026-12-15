@@ -180,7 +180,8 @@ test('selecting a product for wastage rechecks the mapping and never auto-submit
   assert.equal(p.run('document.getElementById("waste-item").value'),'Rice');
   assert.equal(p.run('document.getElementById("waste-qty").value'),'');
   assert.equal(p.run('wasteSession.target.balance'),4);
-  assert.equal(p.run('wasteSession.dirty'),true);
+  assert.equal(p.run('stockDirty()'),false);
+  assert.equal(p.run('wasteStep(1);stockDirty()'),true);
 });
 test('late stock lookup cannot attach a previous product to edited wastage',async()=>{
   const p=page();
@@ -257,7 +258,7 @@ test('product detail keeps price candidates separate and passes only the chosen 
   assert.equal(p.run('document.getElementById("history-prices").hidden'),true);
   assert.match(p.run('document.getElementById("history-list").innerHTML'),/On order/);
   assert.doesNotMatch(p.run('document.getElementById("history-list").innerHTML'),/Rice other size/);
-  assert.match(p.run('document.getElementById("product-balance").textContent'),/4 recorded/);
+  assert.match(p.run('document.getElementById("product-balance").textContent'),/4 on hand \(bag\)/);
   assert.equal(p.run('drawNoteForm=()=>{};historyUseBy();NOTEF.item.stock_item_id'),2);
   assert.equal(p.run('NOTEF.qty'),"");
   assert.equal(p.run('NOTEF.useBy'),"");
@@ -303,4 +304,16 @@ test('running low from Find ignores a request already closed on this device',()=
   const p=page();
   p.run('var picked;lowPick=i=>{picked=LOW.results[i]};productRun={view:VIEW,item:{stock_item_id:3,name:"Oats",department:"Grocer",open_request:{id:8,status:"open"}}};CLOSED.add(8);historyLow()');
   assert.equal(p.run('picked.open_request'),null);
+});
+test('Back restores the selected Find result for both stock forms and refreshes detail',async()=>{
+  for(const mode of ['low-entry','waste-entry']){
+    const p=page();
+    await p.run(`TAB='find';SCREEN='${mode}';var rice={name:"Rice",stock_item_id:4};productRun={view:VIEW,item:rice,items:[{},rice]};
+      document.getElementById('history-q').value="ric";
+      LOWF=wasteSession={back:productOrigin(rice)};var calls=[];
+      api=async path=>{calls.push(path);return {ok:true,body:{stock_item_id:4,deliveries:[],shelf_changes:[]}}};stockBack()`);
+    assert.equal(p.run('productRun.item.stock_item_id'),4);
+    assert.equal(p.run('document.getElementById("history-q").value'),'ric');
+    assert.deepEqual([...p.run('calls')],['/product-history/4']);
+  }
 });
