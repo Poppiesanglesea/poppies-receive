@@ -7,7 +7,7 @@
 --   inactive    no longer live in Square                                              -> item, variation; no price
 --   not_found   the variation id is not in the synced catalogue                       -> nothing else
 --   stale       the synced copy is missing its sync time or is over 48 hours old     -> item, variation; no price
---   not_linked  the line has no Square variation yet                                  -> nothing else
+--   not_linked  no Square variation on the line or (exactly one) on its stock item     -> nothing else
 -- `per` is 'per kg' or 'each' only when exactly one stock item maps to the variation and its count unit says so;
 -- otherwise null and the page shows no unit (the same words the produce shelf tags use).
 -- A receipt is resolved only when it has at least one entry and every entry is ok. shift_label_set now refuses to
@@ -32,13 +32,13 @@ do $guard$ begin
   if (select count(*) from information_schema.columns c
        where c.table_schema = 'public' and (c.table_name, c.column_name, c.data_type) in (
          ('new_stock_lines','receipt_id','uuid'), ('new_stock_lines','square_variation_id','text'),
-         ('new_stock_lines','status','text'), ('new_stock_lines','line_no','integer'),
+         ('new_stock_lines','status','text'), ('new_stock_lines','line_no','integer'), ('new_stock_lines','stock_item_id','bigint'),
          ('square_variation_identity','variation_id','text'), ('square_variation_identity','item_name','text'),
          ('square_variation_identity','variation_name','text'), ('square_variation_identity','price','numeric'),
          ('square_variation_identity','live','boolean'), ('square_variation_identity','is_archived','boolean'),
          ('square_sync_map','stock_item_id','bigint'), ('square_sync_map','square_variation_id','text'),
          ('square_variation_identity','synced_at','timestamp with time zone'),
-         ('stock_items','id','bigint'), ('stock_items','count_unit','text'))) <> 15 then
+         ('stock_items','id','bigint'), ('stock_items','count_unit','text'))) <> 16 then
     raise exception 'label_square_price refused: a column this reads is missing or has another type';
   end if;
 end $guard$;
@@ -50,11 +50,18 @@ select 'pre-label-square-price-2026-12-15', p.proname, pg_get_function_identity_
 
 create function public.shift_label_square(p_receipt uuid)
 returns jsonb language sql stable security definer set search_path = pg_catalog, pg_temp as $$
-  with lines as (
-    select distinct on (coalesce(l.square_variation_id, 'line:' || l.line_no::text)) l.line_no, l.square_variation_id
+  with raw as (
+    -- A line linked later through its stock item (e.g. mapped to an existing Square tile) has no variation id of its
+    -- own: use the stock item's one Square link when there is exactly one.
+    select l.line_no, coalesce(l.square_variation_id,
+             (select min(m.square_variation_id) from public.square_sync_map m
+               where m.stock_item_id = l.stock_item_id having count(*) = 1)) as square_variation_id
       from public.new_stock_lines l
      where l.receipt_id = p_receipt and l.status is distinct from 'skipped'
-     order by coalesce(l.square_variation_id, 'line:' || l.line_no::text), l.line_no
+  ), lines as (
+    select distinct on (coalesce(r.square_variation_id, 'line:' || r.line_no::text)) r.line_no, r.square_variation_id
+      from raw r
+     order by coalesce(r.square_variation_id, 'line:' || r.line_no::text), r.line_no
   ), shaped as (
     select ln.line_no, vi.item_name, nullif(nullif(btrim(vi.variation_name), ''), 'Regular') as variation, vi.price,
            case when ln.square_variation_id is null then 'not_linked'

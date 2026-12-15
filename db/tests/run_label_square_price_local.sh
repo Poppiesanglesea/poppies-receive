@@ -56,6 +56,12 @@ is "A: Regular variation hidden, per kg" "select (x->'square'->1)::text from jso
 is "B: every problem state, in line order" "select jsonb_agg(e->>'state') from jsonb_array_elements((select x->'square' from jsonb_array_elements($R->'labels_ready') x where x->>'receipt_id'='$B')) e" '["not_linked", "not_found", "no_price", "no_price", "archived", "inactive", "ok", "not_linked", "stale", "stale"]'
 is "B: no price ever sent unless ok" "select count(*) from jsonb_array_elements((select x->'square' from jsonb_array_elements($R->'labels_ready') x where x->>'receipt_id'='$B')) e where e->>'state'<>'ok' and (e ? 'price' or e ? 'per')" 0
 is "B: stale entry keeps its name, no price" "select (e - 'state')::text from jsonb_array_elements((select x->'square' from jsonb_array_elements($R->'labels_ready') x where x->>'receipt_id'='$B')) e where e->>'item'='Old Sync Honey'" '{"item": "Old Sync Honey", "variation": "Jar"}'
+q "insert into stock_items values (5,'Parsnip','kg'),(6,'Unmapped','each')" >/dev/null
+q "insert into square_variation_identity (variation_id,item_name,variation_name,price,live,is_archived,synced_at) values ('V_PAR','Parsnip','',13.5,true,false,now())" >/dev/null
+q "insert into square_sync_map values (5,'V_PAR','Parsnip',false,false)" >/dev/null
+q "insert into new_stock_lines (receipt_id,line_no,status,square_variation_id,stock_item_id) values ('$E',1,'known',null,5),('$E',2,'known',null,6)" >/dev/null
+is "line linked via its stock item uses that Square link; unmapped stock item stays not_linked" "select shift_label_square('$E')::text" '[{"per": "per kg", "item": "Parsnip", "price": 13.5, "state": "ok", "variation": null}, {"state": "not_linked"}]'
+q "delete from new_stock_lines where receipt_id='$E'" >/dev/null
 is "B: two stock items on one variation -> no unit" "select e::text from jsonb_array_elements((select x->'square' from jsonb_array_elements($R->'labels_ready') x where x->>'receipt_id'='$B')) e where e->>'state'='ok'" '{"per": null, "item": "Mug <b>", "price": 15, "state": "ok", "variation": "Blue"}'
 is "C: no lines -> empty list, printed list, revision kept" "select (x->'square')::text || ' r' || (x->>'revision') from jsonb_array_elements($R->'labels_printed') x where x->>'receipt_id'='$C'" '[] r1'
 is "other handover keys unchanged" "select ($R->>'other')" 1
