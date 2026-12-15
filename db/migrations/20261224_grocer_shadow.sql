@@ -1,5 +1,17 @@
 -- Additive, read-only owner preview. Does not touch order settings, counts or purchasing.
 begin;
+-- Owner-only estimates stay separate from actual trading terms and schedules.
+create schema if not exists grocer_trial;
+revoke all on schema grocer_trial from public, anon, authenticated;
+create table if not exists grocer_trial.profiles (
+  supplier_id bigint primary key references public.suppliers(id),
+  reviewed date not null,
+  lead_estimate integer check (lead_estimate between 0 and 60),
+  minimum numeric check (minimum>=0),
+  free_over numeric check (free_over>=0),
+  evidence text not null
+);
+revoke all on grocer_trial.profiles from public, anon, authenticated;
 create function public.grocer_shadow_v1() returns jsonb
 -- service_role has no direct ledger privileges. This fixed, parameterless
 -- SELECT is executable by service_role alone. Keep every relation qualified.
@@ -39,7 +51,8 @@ with clock as (
          (select case when count(*)=1 and min(vi.upc) ~ '^[0-9]{8,14}$' then right(min(vi.upc),4) end
           from public.square_sync_map sm join public.square_variation_identity vi on vi.variation_id=sm.square_variation_id
           where sm.stock_item_id=i.id and sm.sync_inventory and vi.live) barcode_end,
-         carton.carton_size,carton.carton_consistent,carton.smallest_qty, a.payment_terms, sch.lead_days,sch.order_cycle_days,
+         carton.carton_size,carton.carton_consistent,carton.smallest_qty, a.payment_terms, sch.lead_days,
+         prof.reviewed,prof.lead_estimate,prof.minimum,prof.free_over,prof.evidence,sch.order_cycle_days,
          sch.order_days,sch.delivery_days,sch.cutoff_local,sch.schedule_confirmed_on,
          sch.min_order_value,sch.min_order_confirmed,sch.min_order_units,
          sch.free_delivery_over,sch.delivery_fee,sch.standing_order,
@@ -52,6 +65,7 @@ with clock as (
       count(distinct supplier_id)+max((supplier_id is null)::int) sources
     from public.supplier_product_map where stock_item_id=i.id) m on true
   join public.suppliers s on s.id=m.vendor and s.id in (22,38,39,67)
+  left join grocer_trial.profiles prof on prof.supplier_id=s.id and prof.reviewed between (select d-90 from clock) and (select d from clock)
   left join billing b on b.supplier=s.name
   left join frequency f on f.supplier=s.name
   left join lateral (
@@ -96,7 +110,7 @@ with clock as (
       where l.movement_type<>'stocktake' and (a.live_at is null or l.occurred_at>a.live_at)),0) balance,
     max(l.occurred_at) filter(where l.movement_type='stocktake') counted,
     max(l.occurred_at) filter(where l.movement_type='delivery') received,
-    min(l.occurred_at) first_seen,
+    min(day) first_seen,
     -- Replay at the start of the last 28 complete local days. Late imports
     -- are unavailable at that point even when their invoice is backdated.
     min(day) filter(where known) prior_first,
@@ -106,7 +120,8 @@ with clock as (
     -sum(l.qty_base) filter(where known and l.movement_type='sale' and day>=d-56) prior28,
     -sum(l.qty_base) filter(where known and l.movement_type='sale' and day>=d-84) prior56,
     sum(l.qty_base) filter(where l.movement_type='delivery' and day>=d-28 and day<d) booked28,
-    sum(l.qty_base) filter(where l.movement_type='delivery' and day>=d-7 and l.source like 'invoice:%') invoiced_week,
+    sum(abs(l.qty_base)) filter(where l.movement_type='delivery' and l.source like 'invoice:%'
+      and (day>=d-7 or l.created_at>=((d-7)::timestamp at time zone 'Australia/Melbourne'))) invoiced_week,
     -sum(l.qty_base) filter(where l.movement_type='sale' and day>=d-7 and day<d) sold7,
     -sum(l.qty_base) filter(where l.movement_type='sale' and day>=d-28 and day<d) sold28,
     -sum(l.qty_base) filter(where l.movement_type='sale' and day>=d-56 and day<d) sold56
@@ -135,9 +150,11 @@ with clock as (
   select p.*,
     coalesce((select healthy from sync),false) and a.live_at between now()-interval '7 days' and now()
       and m.balance between 0 and 9999 and m.balance=trunc(m.balance)
+      and (select count(*) from public.square_sync_map z where z.sync_inventory and z.stock_item_id=p.id)=1
       and exists(select from square_count_guard.events e
         join public.square_sync_map sm on sm.square_variation_id=e.variation and sm.sync_inventory and sm.stock_item_id=e.item_id
         where e.item_id=p.id and e.outcome in ('imported','recovered') and e.counted_at=a.live_at
+          and not exists(select from public.square_sync_map z where z.square_variation_id=e.variation and z.sync_inventory and z.stock_item_id<>p.id)
           and a.live_source='square-count:'||e.event_id and e.units=a.live_qty
           and not exists(select from square_count_guard.events h where h.variation=e.variation and h.outcome like 'review%'))
       and not exists(select from public.stock_ledger l where l.stock_item_id=p.id and l.movement_type<>'sale'

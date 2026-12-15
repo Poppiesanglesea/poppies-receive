@@ -15,7 +15,7 @@ The 78 stock IDs were selected from shelf-stable ranges across four suppliers on
 
 ## Release
 
-Staged only. Apply the additive SQL in a test project, test the service role and staff denial, verify delivery-app source hashes, then test the owner screen with v43. Revert the page and Edge before dropping the RPC with the rollback file. The SQL body can be checked as a standalone SELECT without installing the function. No supplier costs, live snapshots or device credentials belong in git.
+Use the combined v44 build after the storeroom release. Verify the service role, staff denial and delivery-app source hashes before releasing the owner page. Never reapply the live count guard or batch fix. Revert the page and Edge before dropping the RPC with the rollback file. The SQL body can be checked as a standalone SELECT without installing the function. No supplier costs, live snapshots or device credentials belong in git.
 
 ## Review safeguards
 
@@ -54,3 +54,9 @@ Cycle estimates use the median interval across at least four distinct invoice da
 The owner can compare six consecutive seven-day periods ending yesterday in Melbourne. The supplier filter changes the sample. Each weeks entry contains the start date, days since first known activity, prior 7/28/56 days sold and the following seven days sold. Only activity recorded before the local start of each period informs that forecast. Late sales still count towards the observed result.
 
 Each eligible item and week gets equal weight. Compare the mean absolute unit error of the trial rate against prior 28-day sales divided by four. Held sales remain visible separately. The sample uses today's pilot catalogue. Stockouts can suppress recorded sales and past edits may have changed the ledger. This comparison cannot establish historical order needs or justify automatic purchasing.
+
+### Supplier drafts and forecast sensitivity
+
+Private estimates in grocer_trial.profiles expire after 90 days. Confirmed schedule settings take precedence. Recheck actual order and receipt dates, thresholds and trading terms with suppliers. No estimates are copied into the real order settings. The basket lists only positive recommendations and shows the quantity calculation, retail units, estimated cost and holds. The subtotal excludes freight.
+
+The weekly comparison scores a lower demand scenario at 80% over three complete weeks. This is an exploratory comparison on known history. In forward planning the optional reduction applies only to ordinary weekdays and weekends. Public holidays and missing dates stay neutral. School holidays have their own control. The normal forecast remains the default. Use the earlier warning for low cover even when trying lower demand.

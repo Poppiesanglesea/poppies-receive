@@ -190,3 +190,32 @@ test('weekly scoring includes quiet weeks and separates held sales from eligible
   assert.equal(total.error,2);
   assert.equal(total.simpleError,1);
 });
+test('ordinary-day sensitivity keeps holidays and unknown dates separate',()=>{
+  const calendar={'2026-12-15':'weekday','2026-12-16':'weekend','2026-12-17':'school_holiday','2026-12-18':'public_holiday'};
+  assert.equal(ctx.drySeason(calendar,'2026-12-15',5,140,80).weighted,5);
+  assert.equal(ctx.drySeason(calendar,'2026-12-15',5,140).weighted,5.4);
+  assert.equal(ctx.dryLead({lead_estimate:5,lead_days:2}),5);
+  assert.equal(ctx.dryLead({lead_estimate:5,lead_days:2,schedule_confirmed_on:'2026-12-10'}),2);
+});
+test('latest three weeks score against the same eligible lines regardless of input order',()=>{
+  const weeks=[1,4,3,2].map(i=>['2026-11-0'+i,56,1,4,8,i===1?50:1]);
+  const t=ctx.drySensitivity([{x:{weeks}}]);
+  assert.equal(t.count,3);assert.equal(t.sold,3);assert.equal(t.error,0);
+  assert.ok(Math.abs(t.lowerError-.6)<1e-8);
+});
+test('basket lists only positive pack recommendations and explains rounding',()=>{
+  const c=vm.createContext({esc:v=>String(v).replaceAll('<','&lt;'),money:n=>'$'+n.toFixed(2)});
+  vm.runInContext(src.slice(src.indexOf('let dryTrial;'),src.indexOf('function drawJoshButtons()')),c);
+  const html=c.dryBasket([{x:{name:'<Test>'},r:line()},{x:{name:'Held'},r:line({pending:true})}]);
+  assert.match(html,/1 suggested · 1 held/); assert.match(html,/20 needed/);
+  assert.match(html,/rounded up/);assert.match(html,/65.46/);assert.doesNotMatch(html,/Held|<Test>/);
+});
+test('inconsistent or fractional sales hold the recommendation',()=>{
+  for(const x of [{sold7:57},{sold56:53},{sold7:1.5}]) assert.equal(line(x).packs,null);
+});
+test('recent ingestion and old invoice dates both trigger the incoming check',()=>{
+  const sql=readFileSync(new URL('../db/migrations/20261224_grocer_shadow.sql',import.meta.url),'utf8');
+  assert.match(sql,/day>=d-7 or l.created_at>=/);
+  assert.match(sql,/prof.reviewed between/);
+  assert.match(sql,/revoke all on grocer_trial.profiles from public, anon, authenticated/);
+});

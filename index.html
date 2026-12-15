@@ -806,11 +806,38 @@ function dryWeeks(rows){
   }
   return {weeks,total};
 }
+function drySensitivity(rows){
+  const totals={count:0,forecast:0,lower:0,sold:0,error:0,lowerError:0};
+  for(const row of rows){
+    const pairs=Array.from(dryWeeks([row]).weeks).sort(([a],[b])=>b.localeCompare(a)).slice(0,3);
+    for(const [,w] of pairs){
+      if(!w.n) continue;
+      totals.count++;
+      totals.forecast+=w.forecast;
+      totals.lower+=w.forecast*.8;
+      totals.sold+=w.sold;
+      totals.error+=w.error;
+      totals.lowerError+=Math.abs(w.forecast*.8-w.sold);
+    }
+  }
+  return totals;
+}
+function dryLead(x){
+  return x.schedule_confirmed_on?x.lead_days:x.lead_estimate??x.lead_days;
+}
+function dryBasket(group){
+  const lines=group.filter(({r})=>r.packs>0);
+  const held=group.filter(({r})=>r.packs===null).length;
+  return `<p>${lines.length} suggested · ${held} held · ${group.length-lines.length-held} covered</p>`+
+    lines.map(({x,r})=>`<p><b>${esc(x.name)}</b><br>${r.packs} × ${r.multiple} units · ${money(r.value/100)}<br><small>Target ${r.target} − ${r.stock} on hand − ${r.incoming} incoming = ${r.target-r.stock-r.incoming} needed${r.packs*r.multiple>r.target-r.stock-r.incoming?" · rounded up to full packs":""}</small></p>`).join("");
+}
 function dryWeekView(rows){
+  const trial=drySensitivity(rows);
   const {weeks,total:t}=dryWeeks(rows);
   if(!weeks.size) return "";
   return `<details class="dry-rules"><summary>Weekly sales check · ${weeks.size} weeks</summary>
     ${t.n?`<p><b>${t.forecast.toFixed(1)} forecast · ${t.sold} sold</b><br>Average miss per item per week · ${(t.error/t.n).toFixed(2)} units with the trial blend vs ${(t.simpleError/t.n).toFixed(2)} using the four-week average.</p>`:"<p>No comparable sales history.</p>"}
+    ${trial.count?`<p><b>Last three weeks · lower demand scenario</b><br>${trial.sold} sold · ${trial.forecast.toFixed(1)} standard · ${trial.lower.toFixed(1)} at 80%. Total absolute error ${trial.error.toFixed(1)} vs ${trial.lowerError.toFixed(1)} units. This comparison includes holiday dates. Keep holiday demand separate when planning.</p>`:""}
     <p class="muted">Each item counts once per week. ${t.n} comparisons. ${t.held} skipped for short history, no recent sales or inconsistent figures (${t.missed} units sold). Sales only. Empty shelves can hide demand.</p>
     ${Array.from(weeks,([start,w])=>`<p>From ${esc(start)} · ${w.n} items<br>${w.n?w.forecast.toFixed(1)+" forecast · "+w.sold+" sold":"No comparison"}</p>`).join("")}
     </details>`;
@@ -822,16 +849,16 @@ function dryReplay(x,day){
   const forecast=Math.round(rate*280)/10;
   return {forecast,units:Math.max(0,Math.ceil(rate*31-1e-9)-x.prior_balance)};
 }
-function drySeason(calendar,day,days,pct){
+function drySeason(calendar,day,days,pct,normal=100){
   let school=0,publicDays=0,unknown=0;
   for(let i=0;i<days;i++){
     const date=new Date(Date.parse(day)+i*86400000).toISOString().slice(0,10);
     const kind=calendar?.[date];
     if(kind==="school_holiday") school++;
     else if(kind==="public_holiday") publicDays++;
-    else if(!kind) unknown++;
+    else if(kind!=="weekday"&&kind!=="weekend") unknown++;
   }
-  return {school,publicDays,unknown,weighted:days+school*(pct/100-1)};
+  return {school,publicDays,unknown,weighted:(days-school-publicDays-unknown)*normal/100+school*pct/100+publicDays+unknown};
 }
 function dryInbound(lines,day,lead){
   if(!Array.isArray(lines)||lead===null) return null;
@@ -932,7 +959,7 @@ function dryLine(x,params,counts,day){
   if(physical===null) reasons.push("Verify shelf and back stock");
   if(x.invoiced_week && !counts?.reconciled) reasons.push("Match invoice to receipt or incoming");
   if(!(pct>=75)) reasons.push("Use 75–150% for school holidays");
-  const target=days&&pct>=75?Math.ceil(rate*drySeason(params.calendar,day,days,pct).weighted-1e-9):null;
+  const target=days&&pct>=75?Math.ceil(rate*drySeason(params.calendar,day,days,pct,params.lower?80:100).weighted-1e-9):null;
   // Missing incoming units can never create a positive suggestion. When stock
   // alone already covers demand there is no need to make staff enter a zero.
   const covered=physical!==null&&target>0&&physical>=target&&
@@ -943,23 +970,24 @@ function dryLine(x,params,counts,day){
   if(!x.sale_unit_ok||x.sources!==1||!x.unique_pack||!dryNumber(x.pack)||x.pack!==x.price_pack||x.needs_review!==false) reasons.push("Verify supplier and pack");
   if(!(x.pack_cost>0)||!(age(x.last_seen_on)>=0&&age(x.last_seen_on)<=90)) reasons.push("Check current cost");
   if(!days) reasons.push("Enter delivery and cycle days");
-  if(!(rate>0)||x.sold28<=0||x.sold7<0||x.sold56<0||!(age(x.first_seen)>=28)) reasons.push("Check sales history");
+  if(!(rate>0)||x.sold28<=0||![x.sold7,x.sold28,x.sold56].every(Number.isSafeInteger)||x.sold7<0||x.sold7>x.sold28||x.sold28>x.sold56||!(age(x.first_seen)>=28)) reasons.push("Check sales history");
   let packs=null;
   if(!reasons.length){
     const need=covered?0:Math.max(0,target-physical-incoming);
     const n=need&&multiple?Math.ceil(need/multiple):0;
     const cap=Math.min(56,x.shelf_life_days??56);
+    const capDemand=rate*drySeason(params.calendar,day,cap,Math.min(pct,100),params.lower?80:100).weighted;
     if(need&&!multiple) reasons.push("Confirm buying multiple");
-    else if(n>0&&(physical+incoming+n*multiple)/rate>cap) reasons.push("Pack would exceed "+cap+" days of cover");
+    else if(n>0&&physical+incoming+n*multiple>capDemand+1e-9) reasons.push("Pack would exceed "+cap+" days of cover");
     else packs=n;
   }
-  return {rate,stock,cover:rate&&x.sold28>0?cover:null,reasons,packs,multiple,target,covered,value:packs?Math.round(packs*multiple/x.pack*x.pack_cost*100):0,
+  return {rate,stock,incoming,cover:rate&&x.sold28>0?cover:null,reasons,packs,multiple,target,covered,value:packs?Math.round(packs*multiple/x.pack*x.pack_cost*100):0,
     risk:stock==null||stock<=0?-1:cover??Infinity,late:cover!==null&&lead!==null&&cover<lead};
 }
 function dryStart(data){
   const vendors=[...new Map(data.items.map(x=>[x.vendor,x])).values()];
   dryTrial={data,vendors,params:{},counts:drySeed(data),filter:"checks",vendor:"all"};
-  for(const x of vendors) dryTrial.params[x.vendor]={lead:x.lead_days,cycle:x.schedule_confirmed_on?x.order_cycle_days??x.typical_days:x.typical_days??x.order_cycle_days,school:100,calendar:data.calendar};
+  for(const x of vendors) dryTrial.params[x.vendor]={lead:dryLead(x),cycle:x.schedule_confirmed_on?x.order_cycle_days??x.typical_days:x.typical_days??x.order_cycle_days,school:100,calendar:data.calendar};
   dryDraw();
 }
 async function dryOpen(){
@@ -976,6 +1004,7 @@ function dryField(label,group,id,key,value){
 }
 function dryEdit(el,group,id,key){
   const entry=dryTrial[group][id]??={};
+  if(key==="stock") delete entry.fromSquare;
   if(key==="incoming") delete entry.groupZero;
   entry[key]=el.value.trim();
   const limit=key==="lead"?60:key==="cycle"?90:key==="school"?150:9999;
@@ -999,19 +1028,29 @@ function dryRefresh(){
     if(target) target.innerHTML=dryResult(r);
   }
   const ready=rows.filter(e=>e.r.packs>0), held=rows.filter(e=>e.r.reasons.length);
-  document.getElementById("dry-summary").innerHTML=`<b>${rows.length} products</b><span>${held.length} to check</span><span>${held.length===rows.length?"Awaiting checks":ready.length+" top-ups · "+money(ready.reduce((n,e)=>n+e.r.value,0)/100)}</span><span>${rows.filter(e=>e.r.packs===0).length} covered</span>`;
+  document.getElementById("dry-summary").innerHTML=`<b>${rows.length} products</b><span>${held.length} to check</span><span>${held.length&&!ready.length?"No draft yet · checks outstanding":ready.length+" top-ups · "+money(ready.reduce((n,e)=>n+e.r.value,0)/100)}</span><span>${rows.filter(e=>e.r.packs===0).length} covered</span>`;
   for(const x of dryTrial.vendors){
     const el=document.getElementById("dry-total-"+x.vendor);
     if(!el) continue;
     const group=rows.filter(e=>e.x.vendor===x.vendor);
     const cost=group.reduce((n,e)=>n+e.r.value,0)/100;
+    const basket=document.getElementById("dry-basket-"+x.vendor);
+    if(basket) basket.innerHTML=dryBasket(group);
     const units=group.reduce((n,e)=>n+(e.r.packs||0)*e.r.multiple,0);
+    const subtotal=document.getElementById("dry-cost-"+x.vendor);
+
+    const free=x.free_delivery_over??x.free_over;
     const gaps=[];
-    if(!x.min_order_confirmed) gaps.push("Confirm minimum");
-    else if(x.min_order_value>cost) gaps.push(money(x.min_order_value-cost)+" below minimum");
-    if(x.min_order_units>units) gaps.push("Check unit minimum");
-    if(x.free_delivery_over!=null&&cost===+x.free_delivery_over) gaps.push("Check threshold equality");
-    if(x.free_delivery_over>cost) gaps.push(money(x.free_delivery_over-cost)+" below free delivery");
+    if(group.some(e=>e.r.packs>0)){
+      if(!x.min_order_confirmed){
+        if(x.minimum==null) gaps.push("Confirm minimum");
+        else gaps.push(x.minimum>cost?money(x.minimum-cost)+" below observed minimum":"Observed minimum "+money(x.minimum));
+      }
+      else if(x.min_order_value>cost) gaps.push(money(x.min_order_value-cost)+" below minimum");
+      if(x.min_order_units>0) gaps.push("Verify minimum of "+x.min_order_units+" against "+units+" retail units");
+      if(free!=null&&cost===+free) gaps.push("Check threshold equality");
+      if(free>cost) gaps.push(money(free-cost)+" below free delivery");
+    }else if(group.some(e=>e.r.packs===null)) gaps.push("Checks outstanding");
     if(!x.schedule_confirmed_on||!x.cutoff_local) gaps.push("Verify schedule");
     if(!x.payment_terms) gaps.push("Check payment terms");
     if(!x.payment_terms&&x.observed_terms!=null) gaps.push("Last two invoices due "+(x.observed_terms===0?"on invoice date":x.observed_terms+" days from invoice"));
@@ -1022,8 +1061,12 @@ function dryRefresh(){
       if(period.publicDays) gaps.push(period.publicDays+" public holidays • check closures");
       if(period.unknown) gaps.push("Calendar incomplete");
     }
+    if(!x.min_order_confirmed&&x.minimum!=null&&!cost) gaps.push(x.minimum===0?"No observed minimum":"Observed minimum "+money(x.minimum));
+    if(free!=null&&!cost) gaps.push("Free delivery over "+money(free));
+    if(x.evidence) gaps.push(x.evidence+" (reviewed "+x.reviewed+")");
     if(x.freight_note) gaps.push(x.freight_note);
-    el.textContent=[group.some(e=>e.r.packs!==null)?money(cost)+" estimated":"No lines calculated",...gaps].join(" · ");
+    if(subtotal) subtotal.textContent=[cost>0?"Product subtotal "+money(cost):"No draft lines",...gaps].join(" · ");
+    el.textContent=[cost>0?money(cost)+" estimated":"No draft lines",...gaps].join(" · ");
   }
 }
 function dryDraw(){
@@ -1048,9 +1091,14 @@ function dryDraw(){
     ${rows.map(({x})=>{const r=dryReplay(x,t.data.day);return r?`<p><b>${esc(x.name)}</b><br>Forecast ${r.forecast} · Sold ${esc(x.sold28)}<br>Shadow top-up ${r.units} units · Booked ${esc(x.booked28)}</p>`:""}).join("")}</details>
     <div class="dry-pair"><label>Supplier<select onchange="dryTrial.vendor=this.value;dryDraw()"><option value="all">All suppliers</option>${t.vendors.map(x=>`<option value="${Number(x.vendor)}" ${selected(t.vendor,String(x.vendor))}>${esc(x.supplier)}</option>`).join("")}</select></label>
     <label>Show<select onchange="dryTrial.filter=this.value;dryDraw()"><option value="checks">Next 8 checks</option><option value="priority" ${selected(t.filter,"priority")}>Count in Square</option><option value="square" ${selected(t.filter,"square")}>Square counts</option><option value="all" ${selected(t.filter,"all")}>All products</option><option value="basket" ${selected(t.filter,"basket")}>Draft top-ups</option></select></label></div>
+    <details class="dry-rules" ${t.filter==="basket"?"open":""}><summary>Suggested orders by supplier</summary>
+    <p class="muted">Draft only. Held products and freight are excluded. Check supplier requirements below.</p>
+    ${vendors.map(x=>`<div class="card"><b>${esc(x.supplier)}</b><div id="dry-basket-${Number(x.vendor)}"></div><p id="dry-cost-${Number(x.vendor)}"></p></div>`).join("")}</details>
     <details class="dry-rules" ${vendors.length===1?"open":""}><summary>Supplier settings &amp; estimated totals</summary>
     <p>Enter days until delivery and days between deliveries. Allow for cut-offs and weekends. Missing dates block quantities. School holiday demand defaults to 100% of normal. Test 75–150%. Public holidays stay at the normal rate.</p>
     ${vendors.map(x=>`<div class="card"><b>${esc(x.supplier)}</b><p class="muted">Order ${esc(x.order_days?.join(", ")||"days unknown")} · ${esc(x.cutoff_local?.slice(0,5)||"cut-off unknown")}<br>Delivery ${esc(x.delivery_days?.join(", ")||"days unknown")} · ${esc(x.payment_terms||"terms unknown")}</p>
+    <p class="muted">${x.schedule_confirmed_on?"Recorded schedule":"Estimated arrival window · verify before ordering"}</p>
+    <label><input type="checkbox" style="width:auto" ${t.params[x.vendor].lower?"checked":""} onchange="dryTrial.params[${Number(x.vendor)}].lower=this.checked;dryRefresh()"> Test 80% demand on ordinary days only</label>
     ${x.typical_days?`<p class="muted">Typical gap ${esc(x.typical_days)} days across ${esc(x.bill_count)} invoice dates · last ${esc(x.last_bill)}. Unconfirmed cycles start at this estimate.</p>`:""}
     <label><input type="checkbox" style="width:auto" ${t.params[x.vendor].ordersReviewed?"checked":""} onchange="dryCheckOrders(${Number(x.vendor)},this.checked)"> I checked this supplier. Fill blank incoming quantities with zero for lines without delivery, invoice or order flags.</label>
     <div class="dry-pair">${dryField("Until delivery","params",x.vendor,"lead",t.params[x.vendor].lead)}${dryField("Cycle days","params",x.vendor,"cycle",t.params[x.vendor].cycle)}${dryField("School holidays %","params",x.vendor,"school",t.params[x.vendor].school)}</div><p id="dry-total-${x.vendor}"></p></div>`).join("")}</details>
@@ -2769,7 +2817,7 @@ async function lowScreen(msg = "") {
   $(`<h2>Running low</h2><p class="q">Type or scan what's running low, then tap it. Josh sees it in stock requests.</p>
     ${msg ? `<div class="note ok">${msg}</div>` : ""}
     <div class="row" style="margin-top:0"><input id="lowq" type="search" placeholder="Product name or barcode" autocomplete="off" style="flex:1;min-width:220px"
-      oninput="clearTimeout(lowT);lowT=setTimeout(lowSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('lowq');if(i){i.value=v;lowSearch();}})">Scan barcode</button></div>
+      oninput="clearTimeout(lowT);LOW_SEQ++;document.getElementById('lowres').innerHTML='';lowT=setTimeout(lowSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('lowq');if(i){i.value=v;lowSearch();}})">Scan barcode</button></div>
     <div id="lowres" style="margin-top:12px"></div>
     <div class="shift-actions"><button class="secondary" onclick="jumpTo('stock-head')">View stock requests</button><button class="secondary" onclick="jumpTo('enquiry-head')">View enquiries</button></div>
     <h2 id="enquiry-head">Customer enquiries</h2><p class="q">A customer wants us to order something, or find something we don't stock.</p>
@@ -2785,7 +2833,7 @@ async function lowScreen(msg = "") {
   const v = VIEW, r = await api("/order-requests");
   if (v !== VIEW) return;
   if (!r.ok || !Array.isArray(r.body.requests)) { document.getElementById("lowlist").innerHTML = loadErr(r, "the running-low list", "lowScreen()"); return; }
-  LOW = r.body;
+  LOW = { ...r.body, results: LOW.results };
   const tools = document.getElementById("request-tools");
   if (tools && LOW.owner === true) tools.innerHTML = `<label>Review requests
     <select id="request-view" onchange="drawLowList()" style="width:100%;margin-bottom:12px">
@@ -3020,7 +3068,7 @@ async function lowSearch() {
   const seq = ++LOW_SEQ, v = VIEW;
   box.innerHTML = `<span class="muted">Searching…</span>`;
   const r = await api("/order-items/search?q=" + encodeURIComponent(q));
-  if (seq !== LOW_SEQ || v !== VIEW || !document.getElementById("lowres")) return;
+  if (seq !== LOW_SEQ || v !== VIEW || !document.getElementById("lowres") || document.getElementById("lowq")?.value.trim()!==q) return;
   if (!r.ok || !Array.isArray(r.body)) { box.innerHTML = `<div class="note err">Search isn't working right now. Try again.</div>`; return; }
   LOW.results = r.body.map(x => x.open_request && CLOSED.has(x.open_request.id) ? { ...x, open_request: null } : x);
   box.innerHTML = `<div class="grid">${LOW.results.map((x, i) => `<button class="big" style="text-align:left" onclick="lowPick(${i})"><b>${esc(x.name)}</b><br><span class="muted">${esc(x.department || "")}${x.supplier ? " · " + esc(x.supplier) : ""}</span>${x.open_request ? `<br><span class="pill warn">Already on the list</span>` : ""}</button>`).join("")}
@@ -3032,13 +3080,64 @@ function lowPick(i) {
   if (!item && !q) return;
   if (item && item.open_request) return lowDone({ already_listed: true, request: item.open_request });
   LOWF = { op: newOp(), item, text: item ? "" : q.slice(0, 120), pending: false };
-  const names = (LOW.staff && LOW.staff.length ? LOW.staff : DLV.staff) || [];
+  const check=item?.department==="Grocer"&&Number.isSafeInteger(item.stock_item_id)&&item.stock_item_id>0;
+  const names = LOWF.names = [...((LOW.staff && LOW.staff.length ? LOW.staff : DLV.staff) || [])];
   $(`<h2>${esc(item ? item.name : LOWF.text)}</h2><p class="q">${item ? esc([item.department, item.supplier].filter(Boolean).join(" · ")) : "Not in the product list — Josh will sort out the supplier."}</p>
+    ${check?'<div id="low-room" role="status" aria-live="polite"><p class="muted">Checking Square…</p></div>':""}
     <div class="row" style="margin-top:0"><label style="flex:1;min-width:200px">How many left? (optional)<input id="low-qty" maxlength="40" placeholder="e.g. 2 left, none"></label>
     <label style="flex:2;min-width:240px">Note (optional)<input id="low-note" maxlength="300" placeholder="e.g. back shelf empty"></label></div>
     ${item ? "" : `<p class="q" style="margin-top:12px">Department (optional)</p><div class="row days" style="margin-top:0">${ODEPTS.map(d => `<button class="secondary small" id="low-d-${d.replace(" ", "")}" onclick="lowDept('${d}')">${d}</button>`).join("")}</div>`}
-    <h3>Tap your name to add it</h3><div class="grid">${names.map((n, k) => `<button class="big" onclick="lowSave(${k})">${esc(n)}</button>`).join("")}</div>
+    <div id="low-names" ${check?"hidden":""}>${lowNameButtons(names)}</div>
     <p id="low-msg" role="status"></p><div class="row"><button class="secondary" onclick="lowScreen()">Back</button></div>`);
+  if(!names.length) lowFetchNames(LOWF,VIEW);
+  if(check) {
+    LOWF.checking=true;
+    return lowRoomCheck(LOWF,VIEW);
+  }
+}
+function lowNameButtons(names){
+  return names.length?`<h3>Tap your name to add it</h3><div class="grid">${names.map((n,k)=>`<button class="big" onclick="lowSave(${k})">${esc(n)}</button>`).join("")}</div>`:"Loading names…";
+}
+async function lowFetchNames(f,v){
+  const r=await api("/order-requests",{inline:true}).catch(()=>null);
+  if(f!==LOWF||v!==VIEW) return;
+  const el=document.getElementById("low-names");
+  if(!el) return;
+  f.names=r?.ok&&Array.isArray(r.body?.staff)?r.body.staff:[];
+  el.innerHTML=f.names.length?lowNameButtons(f.names):'<p>Couldn’t load names.</p><button class="secondary" onclick="lowFetchNames(LOWF,VIEW)">Try again</button>';
+}
+async function lowRoomCheck(f,v){
+  const id=f.item.stock_item_id;
+  let timer;
+  try {
+    const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve(null),2200)});
+    const reply=await Promise.race([api("/order-items/storeroom?id="+id,{inline:true,cache:"no-store"}).catch(()=>null),timeout]);
+    if(f!==LOWF||v!==VIEW) return;
+    const box=document.getElementById("low-room"), names=document.getElementById("low-names");
+    if(!box||!names) return;
+    f.checking=false;
+    const n=reply?.body?.units;
+    if(!reply?.ok||reply.body?.stock_item_id!==id||!Number.isInteger(n)||n<3||n>9999){
+      box.innerHTML="";
+      names.hidden=false;
+      return;
+    }
+    f.roomUnits=n;
+    box.innerHTML=`<div class="card" style="border-left:5px solid #b37822;background:#fff6e4;color:#403316">
+      <h3 style="margin-top:0">Check the storeroom</h3>
+      <p>Square shows <b>${n} units</b> in total, including shelf stock.</p>
+      <p>Check out the back and refill the shelf if you can. If you’re unsure, report it to Josh.</p>
+      <div class="row"><button class="primary" onclick="lowRoomChoice(true)">Found enough</button>
+      <button class="secondary" onclick="lowRoomChoice(false)">Still low or unsure</button></div></div>`;
+  } finally { clearTimeout(timer); }
+}
+function lowRoomChoice(found){
+  const f=LOWF, box=document.getElementById("low-room"), names=document.getElementById("low-names");
+  if(!f?.roomUnits||!box||!names||f.pending||f.continueLow) return;
+  if(found) return lowScreen("Enough stock found. No stock request added.");
+  f.continueLow=true;
+  box.innerHTML='<p class="muted">Square shows '+f.roomUnits+' units. Tap your name below to report the shortage.</p>';
+  names.hidden=false;
 }
 function lowDept(d) {
   if (!LOWF) return;
@@ -3046,10 +3145,15 @@ function lowDept(d) {
   for (const x of ODEPTS) { const b = document.getElementById("low-d-" + x.replace(" ", "")); if (b) b.className = "secondary small" + (LOWF.dept === x ? " on" : ""); }
 }
 async function lowSave(k) {
-  const f = LOWF; if (!f || f.pending) return;
-  const names = (LOW.staff && LOW.staff.length ? LOW.staff : DLV.staff) || [];
+  const f = LOWF; if (!f || f.pending || f.checking || (f.roomUnits&&!f.continueLow)) return;
+  const names = f.names;
+  if(!names?.[k]) return;
   const by = names[k], msg = document.getElementById("low-msg");
   const body = { op_id: f.op, by, qty_hint: document.getElementById("low-qty").value.trim(), note: document.getElementById("low-note").value.trim() };
+  if(f.continueLow){
+    const message="Reported low despite Square showing "+f.roomUnits+" units.";
+    if(message.length+body.note.length+1<=300) body.note=[message,body.note].filter(Boolean).join(" ");
+  }
   if (f.item) body.stock_item_id = f.item.stock_item_id; else { body.free_text = f.text; if (f.dept) body.department = f.dept; }
   // the same op_id is re-sent on retry; a change of what is sent needs a new one (the database refuses a reused op_id)
   const sig = JSON.stringify({ ...body, op_id: null });
@@ -3766,7 +3870,11 @@ async function noteSave(k) {
     if (!f.useBy) return say("Pick the use-by date.");
     if (f.useBy < melDate(0) || f.useBy > melDate(60)) return say("Pick a use-by date from today up to 60 days away.");
     body.use_by = f.useBy;
-    if (f.item) body.stock_item_id = f.item.stock_item_id;
+    if(f.continueLow){
+    const message="Reported low despite Square showing "+f.roomUnits+" units.";
+    if(message.length+body.note.length+1<=300) body.note=[message,body.note].filter(Boolean).join(" ");
+  }
+  if (f.item) body.stock_item_id = f.item.stock_item_id;
     else if (!noteBlank(f.itemText)) body.item_text = f.itemText.trim();
     else return say(noteBlank(f.q) ? "Pick the item: search and tap it, or type it and tap <b>Not listed?</b>"
       : `Tap the item in the list, or tap <b>Not listed?</b> to use “${esc(f.q.trim())}”.`);
