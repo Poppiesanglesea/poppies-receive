@@ -5156,8 +5156,9 @@ function claimReport() { CLAIM_PICK = true; TAB = "deliveries"; homeScreen(); }
 function claimPickOff() { CLAIM_PICK = false; TAB = "deliveries"; homeScreen(); }
 const CLAIM_OPS = {};
 async function loadClaims() {
+  const view=VIEW;
   const r = await api("/claims");
-  if (r.ok && r.body && Array.isArray(r.body.claims)) CLAIMS = { claims: r.body.claims, staff: r.body.staff || [], owner: r.body.owner === true, pilot: r.body.pilot || null };
+  if (view===VIEW && r.ok && r.body && Array.isArray(r.body.claims)) CLAIMS = { claims: r.body.claims, staff: r.body.staff || [], owner: r.body.owner === true, pilot: r.body.pilot || null };
   return r;
 }
 function claimForm(sid, lineNo) {
@@ -5253,7 +5254,7 @@ function claimCard(c) {
     <div class="muted">Reported by ${esc(c.reported_by || "")} · <b>${esc(CLAIM_STATUS[c.status] || c.status)}</b>${c.closed_evidence ? ` · evidence: ${esc(c.closed_evidence)}` : ""}${c.has_photo && !c.photo_url ? " · photo not loaded" : ""}</div>
     ${owner && c.affected_value_ex_gst != null ? `<div class="muted">Invoice value of the affected qty: ${money(c.affected_value_ex_gst)} ex GST (only you see this; nothing is posted)</div>` : ""}
     ${notes ? `<ul>${notes}</ul>` : ""}
-    ${open ? `<div class="row"><input id="cn-${c.id}" maxlength="300" placeholder="${owner ? "Note or evidence (credit note number, replacement invoice/date)" : "Add a note (e.g. driver told)"}" style="flex:1">
+    ${open ? `<div class="row"><input id="cn-${c.id}" maxlength="300" aria-label="Note for ${esc(c.description||'claim')}" value="${esc(CLAIMS.drafts?.[c.id]||'')}" oninput="claimDraft(${Number(c.id)},this.value)" placeholder="${owner ? "Note or evidence (credit note number, replacement invoice/date)" : "Add a note (e.g. driver told)"}" style="flex:1">
       <button class="secondary small" onclick="claimAct(${c.id}, 'note')">Add note</button></div>
       ${owner ? `<div class="row">${c.status === "reported" ? `<button class="secondary small" onclick="claimAct(${c.id}, 'replacement_due')">Replacement due</button>` : ""}${c.status !== "credit_received" ? `<button class="secondary small" onclick="claimAct(${c.id}, 'credit_received')">Credit received</button>` : ""}<button class="secondary small" onclick="claimAct(${c.id}, 'closed')">Close (uses the note as evidence)</button></div>` : ""}
       <div id="cm-${c.id}"></div>` : ""}</div>`;
@@ -5277,21 +5278,41 @@ function drawClaims(msg = "") {
     <div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
   SCREEN = "claims";
 }
+// Keep edits only while this claims list is open, including photo previews and sibling saves.
+function claimDraft(id,value){
+  (CLAIMS.drafts??={})[id]=value;
+  if(CLAIMS.pending?.[id]){
+    delete CLAIMS.pending?.[id];
+    const el=document.getElementById("cm-"+id);
+    if(el) el.textContent="Note changed. Tap Add note again to choose your name.";
+  }
+}
 const CLAIM_ACT_OPS = {};
 function claimAct(id, action) {
   const noteEl = document.getElementById("cn-" + id), note = noteEl ? noteEl.value.trim() : "";
   const m = (t, ok) => { const el = document.getElementById("cm-" + id); if (el) el.innerHTML = `<div class="note ${ok ? "ok" : "err"}">${esc(t)}</div>`; };
   if ((action === "note" || action === "closed") && !note) return m(action === "closed" ? "Type the evidence first (credit note number, or the replacement's invoice/date)." : "Type the note first.");
+  const list=CLAIMS;
   const go = (by) => {
+    if(list!==CLAIMS||SCREEN!=="claims"||note!==claimVal("cn-"+id).trim()) return;
     const key = JSON.stringify({ id, action, note, by });
     const op = CLAIM_ACT_OPS[key] || (CLAIM_ACT_OPS[key] = newOp());
-    return once("claim-act:" + key, async () => {
+    return once("claim-act:" + id, async () => {
       const r = await api(`/claims/${id}`, { method: "POST", body: JSON.stringify({ op_id: op, action, note, by }), inline: true });
-      if (SCREEN !== "claims") return;
+      if (list!==CLAIMS || !["claims","claim-photo"].includes(SCREEN)) return;
       const b = r.body || {};
       if (r.status === 0 || r.status === 503 || r.status >= 500) return m("The app couldn't confirm whether this was saved. Tap the button again — it won't be saved twice.");
       delete CLAIM_ACT_OPS[key];
-      if (r.ok && b.ok === true && b.claim) { const i = CLAIMS.claims.findIndex(c => c.id === id); if (i >= 0) CLAIMS.claims[i] = b.claim; return drawClaims(action === "note" ? "Note added." : `Claim marked ${CLAIM_STATUS[action]}.`); }
+      if (r.ok && b.ok === true && b.claim?.id===id) {
+        const i = CLAIMS.claims.findIndex(c=>c.id===id);
+        if(i>=0) CLAIMS.claims[i]=b.claim;
+        if(CLAIMS.drafts?.[id]?.trim()===note||b.claim.status==="closed"){
+          if(CLAIMS.drafts) delete CLAIMS.drafts[id];
+        }
+        delete CLAIMS.pending?.[id];
+        if(SCREEN==="claim-photo") return;
+        return drawClaims(action==="note"?"Note added.":`Claim marked ${CLAIM_STATUS[action]}.`);
+      }
       m(b.error || "Couldn't save. Try again.");
     });
   };
@@ -5299,10 +5320,9 @@ function claimAct(id, action) {
   // staff: pick a name inline (no extra screen)
   const el = document.getElementById("cm-" + id);
   if (el) el.innerHTML = `<p class="q">Who's adding this?</p><div class="row">${CLAIMS.staff.map(n => `<button class="secondary small" onclick="CLAIM_BY(${id}, ${ja(n)})">${esc(n)}</button>`).join("")}</div>`;
-  CLAIM_PENDING[id] = go;
+  (CLAIMS.pending??={})[id] = go;
 }
-const CLAIM_PENDING = {};
-function CLAIM_BY(id, n) { const f = CLAIM_PENDING[id]; if (f) f(n); }
+function CLAIM_BY(id, n) { const f = CLAIMS.pending?.[id]; if (f) f(n); }
 
 
 // ---------- Garden lookup (5 Dec 2026, Part 2): pots and ornaments for when the weather takes a price tag off.

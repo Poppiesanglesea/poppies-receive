@@ -358,3 +358,36 @@ test('Labels to print v47: a refused Mark printed (check_required) says why and 
   assert.deepEqual(a.posts().find(x => x.path === '/shift/label').body, { receipt_id: 'r1', printed: true, revision: 0 });
   assert.match(a.el('print-result').innerHTML, /need checking with Josh before printing/);
 });
+
+test('claims keep unsent notes through photos and saving another claim, then clear on a new visit',async()=>{
+  const a=claimPage(()=>[200,{ok:true,claim:CLAIM}],{owner:true,claims:[{...CLAIM,photo_url:'fixture'}, {...CLAIM,id:6}]});
+  await a.run('claimsScreen()');
+  a.run('claimDraft(6,"credit <ref>");claimPhoto(5);drawClaims()');
+  assert.match(a.app(),/value="credit &lt;ref&gt;"/);
+  a.el('cn-5').value='checked';
+  await a.run('claimAct(5,"note")');await flush();
+  assert.match(a.app(),/value="credit &lt;ref&gt;"/);
+  await a.run('claimsScreen()');
+  assert.doesNotMatch(a.app(),/credit &lt;ref&gt;/);
+});
+test('editing a staff note invalidates the old name picker',async()=>{
+  const a=claimPage(()=>[200,{ok:true,claim:CLAIM}],{claims:[CLAIM]});
+  await a.run('claimsScreen()');
+  a.el('cn-5').value='original';a.run('claimAct(5,"note")');
+  a.el('cn-5').value='updated';a.run('claimDraft(5,"updated");CLAIM_BY(5,"Fern")');
+  assert.equal(a.posts().length,0);
+  await a.run('claimAct(5,"note");CLAIM_BY(5,"Rach")');await flush();
+  assert.equal(a.posts()[0].body.note,'updated');
+});
+test('a late response cannot overwrite a reopened claims list or the current evidence',async()=>{
+  let release;
+  const a=claimPage(()=>new Promise(resolve=>{release=resolve}),{owner:true,claims:[CLAIM]});
+  await a.run('claimsScreen()');
+  a.el('cn-5').value='earlier';
+  const save=a.run('claimAct(5,"note")'); await flush();
+  a.state.claims=[{...CLAIM,status:'credit_received'}];
+  await a.run('claimsScreen()');a.run('claimDraft(5,"new reference")');
+  release([200,{ok:true,claim:CLAIM}]);await save;await flush();
+  assert.equal(a.run('CLAIMS.claims[0].status'),'credit_received');
+  assert.equal(a.run('CLAIMS.drafts[5]'),'new reference');
+});
