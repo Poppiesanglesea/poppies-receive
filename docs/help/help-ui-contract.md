@@ -1,23 +1,17 @@
 # Staff Help chat: UI contract (v49 draft, 15 Dec 2026)
 
-Owner of this draft: Claude (server, guide, base page panel, tests). Codex added
-contextual suggested questions, offline step-by-step answers, safe navigation, integration tests. Nothing here is
-deployed or applied. Release = SQL 20270102_help_chat, then Edge v49 from the Mac, then merge, each on Josh's yes.
+## One-iPad release
 
-## Feature flag
+The first authenticated staff iPad browser or Home Screen installation to load the updated app after the verification phase gets the single slot for 336 hours. A separate browser on the same iPad counts as a different installation. Keep the same app icon and website storage. An owner device can view the report without activating staff Help. The iPad signal is browser detection, not a hardware identity.
 
-- Page: the Help button shows only when `localStorage.pd_help === "on"`. Turn on per device by opening the app once
-  with `#help=on` (or `#help=off` to hide). Same pattern as `#key=` setup; the hash is cleared after reading.
-- Server: Help answers only when the Edge secret `ANTHROPIC_API_KEY` is set (it is already set for invoice-reader and
-  new-stock-setup). Optional `app_config.help_daily_cap` (integer 0-1000, default 60). Cap 0 turns Help off for staff
-  without a deploy (every question gets 429 help_cap).
+The page uses a random local installation UUID. POST /help/access with installation and mode ipad registers it. The service-only help_access function locks the single row and rejects other installations and expired leases. The check phase permits only a one-hour, session-scoped release check. The move to ipad invalidates the check session. Switching phase to off stops server access. Existing installations can hide Help with #help=off and restore with #help=on within the same lease. Clearing storage does not free the slot. The daily cap defaults to 60 questions.
 
 ## Endpoints (delivery-app v49)
 
 ### POST /help  (device key; owner key optional and ignored for look-ups)
 Request:
 ```json
-{ "chat_id": "<uuid, new per conversation>",
+{ "installation": "<local UUID>", "chat_id": "<uuid, new per conversation>",
   "messages": [{"role":"user","text":"..."}, {"role":"assistant","text":"..."}, {"role":"user","text":"..."}],
   "screen": "Stock · Wastage",          // optional, <= 60 chars, plain words
   "last_message": "Not confirmed yet..." // optional, <= 300 chars: a fixed staff workflow hint

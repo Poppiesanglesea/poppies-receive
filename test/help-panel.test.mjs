@@ -20,7 +20,7 @@ function panel(){
   const run=s=>vm.runInContext(s,ctx);
   scripts.forEach(run);
   ctx.fetch=(url,init)=>new Promise(resolve=>requests.push({url,data:JSON.parse(init.body),finish:(b,ok=true)=>resolve({ok,json:async()=>b})}));
-  run('helpOpen()');
+  run('HELP_PILOT.id="fixture";HELP_PILOT.until=Date.now()+600000;helpOpen()');
   const ask=q=>{el('help-q').value=q;return run('helpSend()')};
   return {run,requests,el,ask,timers};
 }
@@ -92,7 +92,7 @@ test('editing a handover, failed note, retry and confirmed report use one note i
   assert.equal(run('saved[0].op_id===saved[1].op_id'),true);
   assert.equal(requests.length,2);
   assert.match(requests[1].url,/help\/escalated$/);
-  assert.deepEqual(requests[1].data,{chat_id:requests[0].data.chat_id});
+  assert.deepEqual(requests[1].data,{installation:"fixture",chat_id:requests[0].data.chat_id});
   assert.equal(run('HELP.msgs.length'),0);
 });
 test('a disabled device cannot send, rendered answers are text and owner content stays off the wire',async()=>{
@@ -102,7 +102,7 @@ test('a disabled device cannot send, rendered answers are text and owner content
   assert.doesNotMatch(JSON.stringify(requests[0].data),/owner detail/);
   requests[0].finish({ok:true,answer:'<b>test</b>'});await p;
   assert.match(el('help-log').innerHTML,/&lt;b&gt;test/);
-  run('localStorage.getItem=()=>null');await ask('again');assert.equal(requests.length,1);
+  run('localStorage.getItem=()=>"off"');await ask('again');assert.equal(requests.length,1);
 });
 test('flagged contact text stays editable without offering to copy it to Today',async()=>{
   const {ask,requests,el,run}=panel();
@@ -110,4 +110,14 @@ test('flagged contact text stays editable without offering to copy it to Today',
   requests[0].finish({code:'private',error:'Remove contact details'},false);await p;
   assert.equal(run('HELP.offer'),false);assert.equal(el('help-q').value,'private@example.com');
   assert.equal(el('help-josh').innerHTML,'');
+});
+test('staff iPads register automatically, desktop, phone and owner devices stay off',()=>{
+  const {run}=panel();
+  for(const [platform,ua,touch,owner,want] of [['MacIntel','Macintosh',0,false,false],['iPhone','iPhone',5,false,false],['MacIntel','Macintosh',5,false,true],['iPad','iPad',5,false,true],['iPad','iPad',5,true,false]]){
+    assert.equal(run('Object.assign(navigator,'+JSON.stringify({userAgent:ua,platform,maxTouchPoints:touch})+');OWNER='+JSON.stringify(owner)+';isStaffIPad()'),want);
+  }
+});
+test('an expired installation cannot ask a question',async()=>{
+  const {run,requests,ask}=panel();
+  run('HELP_PILOT.until=Date.now()-1000');await ask('test');assert.equal(requests.length,0);assert.equal(run('helpOn()'),false);
 });

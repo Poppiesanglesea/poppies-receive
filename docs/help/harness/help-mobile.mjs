@@ -14,6 +14,8 @@ async function page(width, height, help = (req) => ({ status: 200, json: { ok: t
   // the synthetic server answers POST /notes with the notes list; answer it like the real server does
   await p.route('**/functions/v1/delivery-app/notes', r => r.request().method() === 'POST' ? r.fulfill({ status: 200, json: { ok: true, note: { id: 99 } } }) : r.fallback());
   await p.route('**/functions/v1/delivery-app/help/escalated', r => r.fulfill({ status: 200, json: { ok: true, marked: 1 } }));
+  await p.route('**/functions/v1/delivery-app/help/access',r=>r.fulfill({status:200,json:{ok:true,until_ms:Date.now()+3600000}}));
+  await p.addInitScript(()=>{Object.defineProperty(navigator,'platform',{value:'MacIntel'});Object.defineProperty(navigator,'maxTouchPoints',{value:5})});
   await p.goto(`${BASE}/#key=${KEY}`); await p.waitForTimeout(300);
   await p.goto(`${BASE}/index.html#help=on`); await p.waitForTimeout(1200);
   return p;

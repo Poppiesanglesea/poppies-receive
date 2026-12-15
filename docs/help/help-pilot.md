@@ -1,6 +1,6 @@
 # Staff Help pilot checks
 
-Draft for one shared iPad over two weeks. Keep production off until Josh approves the release. Test with synthetic records, stubbed reads and intercepted saves. Never use a real stock deduction, label completion, supplier order, claim or customer contact to exercise Help.
+Approved for one shared iPad over two weeks. See the [device controls](help-ui-contract.md). Test with synthetic records, stubbed reads and intercepted saves. Never use a real stock deduction, label completion, supplier order, claim or customer contact to exercise Help.
 
 ## How the page works
 
@@ -31,6 +31,6 @@ Draft for one shared iPad over two weeks. Keep production off until Josh approve
 
 ## Review after the trial
 
-On a Help-enabled owner device, open Josh → More → Help report. Check repeated topics against actual staff questions and fix the confusing screen first. Review possible follow-ups against Ask Josh and model failures. Counts reflect logged chat activity, exclude local guide use and may miss interrupted reporting calls. A chat without a handover is not evidence that it solved the problem. Ask staff which steps still needed help.
+On an owner device, open Josh → More → Help report. Check repeated topics against actual staff questions and fix the confusing screen first. Review possible follow-ups against Ask Josh and model failures. Counts reflect logged chat activity, exclude local guide use and may miss interrupted reporting calls. A chat without a handover is not evidence that it solved the problem. Ask staff which steps still needed help.
 
 Before a wider rollout, verify real iPad keyboard and rotation, a phone-sized screen, provider response quality with synthetic examples, an unapproved device, and the off switch. Disable the page with #help=off on the pilot device. The server cap of zero separately stops model use after the settings cache refreshes.

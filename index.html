@@ -428,7 +428,7 @@ header button.help-btn{border-color:var(--brand);color:var(--brand);font-weight:
 <div id="help-panel" onkeydown="if(event.key==='Escape') helpClose()" class="hidden" role="dialog" aria-modal="false" aria-labelledby="help-title"><div class="hp-head"><h2 id="help-title">Help</h2><div class="row" style="margin:0;gap:8px"><button class="secondary small" onclick="helpReset(true)">New question</button><button class="secondary small" onclick="helpClose()">Close</button></div></div>
 <p class="hp-note">Guides work without AI. Chat is read-only. Leave out private details. Tap New question before handing over.</p>
 <div class="hp-body" id="help-body"><div id="help-guides"></div><div id="help-log" aria-live="polite"></div></div><div class="hp-josh" id="help-josh"></div>
-<form onsubmit="event.preventDefault();helpSend()"><textarea id="help-q" maxlength="800" rows="1" placeholder="Type your question" aria-label="Your question" oninput="helpTouch();HELP.draft=this.value"></textarea><button class="primary" id="help-ask" type="submit">Ask</button></form></div>
+<form onsubmit="event.preventDefault();helpSend()"><textarea id="help-q" maxlength="800" rows="2" placeholder="Type your question" aria-label="Your question" oninput="helpTouch();HELP.draft=this.value"></textarea><button class="primary" id="help-ask" type="submit">Ask</button></form></div>
 <script>
 const API = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/delivery-app";
 const API_OWNER_TAG = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-tag-price";  // Josh's custom tag price (owner key only)
@@ -1467,7 +1467,7 @@ function drawJoshButtons() {
   a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", JOSH_N.price)}</button><button class="big" id="setup-btn" onclick="needsScreen('setup')">${jn("Product set-up",JOSH_N.setup)}</button>`;
   b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button>${ORDER_GUIDE_ENABLED ? `<button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button>` : `<button class="big" id="requests-btn" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button>`}<button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button><button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
   syncOwnerHints();
-  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}${typeof helpOn==="function" && helpOn() && OWNER_OK && OWNER ? '<button class="secondary" onclick="helpReport()">Help report</button>' : ''}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="wasteScreen('',true)">Wastage log</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
+  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}${OWNER_OK && OWNER ? '<button class="secondary" onclick="helpReport()">Help report</button>' : ''}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="wasteScreen('',true)">Wastage log</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
 // Read-only owner exceptions. No contacts, invoice contents or cached inbox data on shared devices.
 let inboxRows = null;
@@ -5738,17 +5738,49 @@ async function gReviewCount(v) {
 }
 </script>
 <script>
-// ---- Help chat (v49 DRAFT, 15 Dec 2026, Claude). UI contract: docs/help/help-ui-contract.md.
-// Feature flag: the Help button shows only on a device opened once with #help=on (stored as pd_help=on); #help=off hides it.
-// The panel is an overlay: opening, closing or asking never redraws the screen underneath, so half-filled forms stay.
-// The chat lives in memory only (never localStorage): New question, 10 minutes without use, or a reload starts fresh,
-// so the next person on a shared iPad never sees it. Send to Josh opens the normal Ask Josh form with an editable
-// summary + the screen name only (no transcript); it is saved only when someone taps their name there.
-(function(){
-  const m = location.hash.match(/help=(on|off)/);
-  try { if (m) localStorage.setItem("pd_help", m[1]); } catch(e){}
-  if (m) history.replaceState(null, "", location.pathname);
-})();
+// ---- Help chat (v49 pilot, 15 Dec 2026, Claude). UI contract: docs/help/help-ui-contract.md.
+// A one-hour release check and one staff iPad use distinct, non-overlapping server leases.
+const HELP_PILOT={id:"",until:0,timer:null,check:location.hash==="#help=check"};
+function isStaffIPad(){
+  return !!KEY && !OWNER && (/iPad/i.test(navigator.userAgent||"") ||
+    (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1));
+}
+function pilotStop(){
+  HELP_PILOT.until=0; clearTimeout(HELP_PILOT.timer);
+  try {localStorage.removeItem("pd_help_until")}catch{}
+  helpButton(); helpClose(); helpReset(false);
+}
+async function pilotStart(){
+  try {
+    const flag=location.hash.match(/^#help=(check|on|off)$/);
+    if(flag) history.replaceState(null,"",location.pathname);
+    if(flag?.[1]==="off"){localStorage.setItem("pd_help","off");return pilotStop()}
+    if(flag?.[1]==="on" && isStaffIPad()) localStorage.removeItem("pd_help");
+    if(!KEY || !(HELP_PILOT.check || isStaffIPad()) || (!HELP_PILOT.check && localStorage.getItem("pd_help")==="off")) return;
+    const store=HELP_PILOT.check ? sessionStorage : localStorage;
+    let id=store.getItem("pd_help_install");
+    if(!id){ id=crypto.randomUUID(); store.setItem("pd_help_install",id); }
+    if(store.getItem("pd_help_install")!==id) return;
+    HELP_PILOT.id=id;
+    const enable=until=>{
+      if(!Number.isSafeInteger(until) || until<=Date.now()) return;
+      HELP_PILOT.until=until;
+      clearTimeout(HELP_PILOT.timer); HELP_PILOT.timer=setTimeout(pilotStop,until-Date.now());
+      helpButton();
+    };
+    if(!HELP_PILOT.check) enable(Number(localStorage.getItem("pd_help_until")));
+    const r=await fetch(API+"/help/access",{method:"POST",...stockTimeout(12000),
+      headers:{"content-type":"application/json","x-device-key":KEY},
+      body:JSON.stringify({installation:id,mode:HELP_PILOT.check?"check":"ipad"})});
+    if(r.status===403){pilotStop();return}
+    if(!r.ok) return;
+    const data=await r.json();
+    if(data.ok===true && Number.isSafeInteger(data.until_ms)){
+      if(!HELP_PILOT.check) localStorage.setItem("pd_help_until",String(data.until_ms));
+      enable(data.until_ms);
+    }
+  } catch { /* A cached unexpired lease keeps local guides available offline. */ }
+}
 const HELP_IDLE_MS = 10 * 60 * 1000;
 const HELP = { chatId: null, msgs: [], pending: false, offer: false, summary: "", draft: "", at: 0, screen: "" };
 const HELP_SCREENS = { "waste-entry": "Wastage", "low-entry": "Running low", "low": "Running low", "note-form": "Add a note",
@@ -5757,10 +5789,10 @@ const HELP_SCREENS = { "waste-entry": "Wastage", "low-entry": "Running low", "lo
   "claim-photo": "Short or damaged", "delivery": "Delivery", "invoice": "Delivery lines", "due": "Orders due", "enq-form": "Customer enquiry",
   "enq-act": "Customer enquiry", "remove": "Remove", "use-by": "Use-by dates", "cafe": "Café lines" };
 const HELP_TABS = { today: "Today", deliveries: "Deliveries", find: "Find", stock: "Stock", josh: "Josh" };
-function helpOn(){ try { return localStorage.getItem("pd_help") === "on"; } catch(e) { return false; } }
+function helpOn(){ try { return !!HELP_PILOT.id && Date.now()<HELP_PILOT.until && (HELP_PILOT.check || localStorage.getItem("pd_help")!=="off"); } catch(e) { return false; } }
 function helpButton(){ const b = document.getElementById("help-btn"); if (b) b.classList.toggle("hidden", !(helpOn() && KEY)); }
 async function helpReport(){
-  if(!OWNER_OK || !OWNER || TAB!=="josh" || !helpOn()) return;
+  if(!OWNER_OK || !OWNER || TAB!=="josh") return;
   const heading='<div class="shift-head"><h2>Help · last 14 days</h2><button class="secondary small" onclick="homeScreen()">Back</button></div>';
   $(heading+'<p role="status">Loading report…</p>');
   const v=VIEW, r=await api("/owner/help-report?days=14",{inline:true,cache:"no-store",...stockTimeout(12000)});
@@ -5849,10 +5881,11 @@ async function helpSend(){
   let r = null, b = null;
   try {
     r = await fetch(API + "/help", { ...stockTimeout(30000), method: "POST", headers: { "content-type": "application/json", "x-device-key": KEY || "", ...(OWNER ? { "x-owner-key": OWNER } : {}) },
-      body: JSON.stringify({ chat_id: HELP.chatId, messages: HELP.msgs, screen: HELP.screen, last_message: lastMessage }) });
+      body: JSON.stringify({ installation:HELP_PILOT.id, chat_id: HELP.chatId, messages: HELP.msgs, screen: HELP.screen, last_message: lastMessage }) });
     b = await r.json().catch(() => null);
   } catch (e) { r = null; }
   if(request!==HELP.request) return;
+  if(b?.code==="pilot" || !helpOn()) return pilotStop();
   HELP.pending=false; helpTouch();
   if (r && r.ok && b && b.ok && typeof b.answer === "string" && b.answer) {
     HELP.msgs.push({ role: "assistant", text: b.answer });
@@ -5880,11 +5913,13 @@ function helpToJosh(){
 }
 function helpEscalated(chatId){
   fetch(API + "/help/escalated", { method: "POST", headers: { "content-type": "application/json", "x-device-key": KEY || "", ...(OWNER ? { "x-owner-key": OWNER } : {}) },
-    body: JSON.stringify({ chat_id: chatId }) }).catch(() => {});
+    body: JSON.stringify({ installation:HELP_PILOT.id, chat_id: chatId }) }).catch(() => {});
   if (chatId === HELP.chatId) helpReset(false);   // the question went to Josh: the next person starts fresh
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && HELP.chatId && Date.now() - HELP.at > HELP_IDLE_MS) helpReset(false); });
 helpButton();
+pilotStart();
+document.addEventListener("visibilitychange",()=>{if(HELP_PILOT.until && Date.now()>=HELP_PILOT.until) pilotStop()});
 </script>
 
 </body>
