@@ -200,3 +200,94 @@ test('a single date action or resumed job appears once on Today',()=>{
   assert.match(p.run('document.getElementById("shift-next").innerHTML'),/Resume/);
   assert.doesNotMatch(p.run('document.getElementById("work-summary").innerHTML'),/Resume/);
 });
+
+test('changing supplier never reuses another supplier’s pages or retry reference',()=>{
+  const p=page();
+  p.run('S={dept:"Grocer",supplier:"A",photos:["old"],op:"prior",uncertain:true};confirm=()=>false;chooseSupplier("B")');
+  assert.equal(p.run('S.supplier'),"A");
+  assert.equal(p.run('S.photos[0]'),"old");
+  p.run('chooseSupplier("A")');
+  assert.equal(p.run('S.op'),"prior");
+  p.run('confirm=()=>true;chooseSupplier("B")');
+  assert.equal(p.run('S.supplier'),"B");
+  assert.equal(p.run('S.photos.length'),0);
+  assert.equal(p.run('S.op'),null);
+});
+test('receipt warning uses recent supplier matches from all departments and escapes invoice numbers',()=>{
+  const p=page();
+  const html=p.run(`RD.checked=Date.now();RD.dept="Garden";RD.recent=[
+    {date:"2026-12-15",supplier:"Wild & Co",invoice_number:"<001>",kind:"invoice",depts:["Grocer"]},
+    {date:"2026-12-15",supplier:"Wild",invoice_number:"wrong"}];receiptMatches("Wild & Co")`);
+  assert.match(html,/&lt;001&gt;/);
+  assert.doesNotMatch(html,/wrong/);
+  assert.match(p.run('RD.checked=0;receiptMatches("Wild")'),/haven’t been verified/);
+});
+test('preparing a photo blocks sending and protects the previous pages on failure',async()=>{
+  const p=page();
+  p.run('S={supplier:"A",photos:["a"],op:"same",uncertain:true};photoScreen();var fail;shrink=()=>new Promise((_,reject)=>fail=reject);var busy=addPhotos(["b"])');
+  assert.equal(p.run('document.getElementById("send").disabled'),true);
+  assert.equal(p.run('removePage(0);S.photos.length'),1);
+  await p.run('fail(new Error("bad photo"));busy');
+  assert.equal(p.run('S.op'),"same");
+  assert.equal(p.run('document.getElementById("send").disabled'),false);
+  assert.match(p.run('document.getElementById("pmsg").textContent'),/Earlier pages/);
+});
+test('in-flight uploads cannot be edited or resent and a timeout keeps the retry reference',async()=>{
+  const p=page();
+  p.run(`S={supplier:"A",photos:["data:image/png;base64,AA"],op:"same"};photoScreen();
+    var calls=0,done;api=()=>{calls++;return new Promise(r=>done=r)};var pending=sendPhotos();
+    removePage(0);chooseSupplier("B");sendPhotos();homeScreen();`);
+  assert.equal(p.run("calls"),1);
+  assert.equal(p.run('S.supplier'),"A");
+  assert.equal(p.run('S.photos.length'),1);
+  await p.run('done({ok:false,status:0,body:{}});pending');
+  assert.equal(p.run('S.uncertain'),true);
+  assert.equal(p.run('S.op'),"same");
+  assert.equal(p.run('document.getElementById("send").disabled'),false);
+});
+test('product detail keeps price candidates separate and passes only the chosen ID to a date note',async()=>{
+  const p=page();
+  await p.run(`productScreen();document.getElementById("history-q").value="Rice";var paths=[];
+    api=async path=>{paths.push(path);return {ok:true,body:path==="/prices/all"?{ok:true,rows:[{i:"Rice other size",d:"Grocer",p:55}]}:
+      path.startsWith("/order-items/")?[{name:"Rice",stock_item_id:2,department:"Grocer",open_request:{status:"on_order"}}]:
+      path.startsWith("/wastage")?{target:{balance:4,unit:"bag"}}:{stock_item_id:2,deliveries:[],shelf_changes:[]}}};
+    searchHistory()`);
+  assert.match(p.run('document.getElementById("history-prices").innerHTML'),/Rice other size/);
+  await p.run('productDetail(0)');
+  assert.equal(p.run('document.getElementById("history-prices").hidden'),true);
+  assert.match(p.run('document.getElementById("history-list").innerHTML'),/On order/);
+  assert.doesNotMatch(p.run('document.getElementById("history-list").innerHTML'),/Rice other size/);
+  assert.match(p.run('document.getElementById("product-balance").textContent'),/4 recorded/);
+  assert.equal(p.run('drawNoteForm=()=>{};historyUseBy();NOTEF.item.stock_item_id'),2);
+  assert.equal(p.run('NOTEF.qty'),"");
+  assert.equal(p.run('NOTEF.useBy'),"");
+});
+test('barcode search skips fuzzy shelf prices and late counts cannot overwrite another screen',async()=>{
+  const p=page();
+  await p.run(`productScreen();document.getElementById("history-q").value="12345678";var paths=[],resolveStock;
+    api=async path=>{paths.push(path);if(path.startsWith("/wastage")) return new Promise(r=>resolveStock=r);
+    return {ok:true,body:path.startsWith("/order-items/")?[{name:"Pasta",stock_item_id:2,department:"Grocer"}]:{stock_item_id:2,deliveries:[],shelf_changes:[]}}};
+    searchHistory()`);
+  assert.equal(p.run('paths.includes("/prices/all")'),false);
+  await p.run('productDetail(0)');
+  await p.run('renderProducts(productRun);resolveStock({ok:true,body:{target:{balance:8,unit:"pack"}}});Promise.resolve()');
+  assert.doesNotMatch(p.run('document.getElementById("product-balance").textContent'),/8 recorded/);
+  assert.match(p.run('document.getElementById("history-list").innerHTML'),/Pasta/);
+});
+test('a failed camera conversion releases its object URL and returns control to staff',async()=>{
+  const p=page();
+  await p.run(`var released=0;
+    URL={createObjectURL:()=>"photo",revokeObjectURL:()=>released++};
+    Image=class {set src(v){this.width=20;this.height=30;this.onload()}};
+    document.createElement=()=>({getContext:()=>null});
+    S={supplier:"A",photos:[]};photoScreen();addPhotos(["picture"])`);
+  assert.equal(p.run("released"),1);
+  assert.equal(p.run("S.preparing"),false);
+  assert.equal(p.run("document.getElementById('paper-camera').disabled"),false);
+  assert.equal(p.run("document.getElementById('send').disabled"),true);
+});
+test('cancelling discard keeps a waiting invoice draft intact',()=>{
+  const p=page();
+  p.run('DRAFT={supplier:"A",photos:["page"]};confirm=()=>false;discardDraft()');
+  assert.equal(p.run('DRAFT.photos[0]'),'page');
+});

@@ -339,6 +339,11 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 #dry h3{margin:5px 0 10px;line-height:1.3}
 #dry .card{margin:12px 0;padding:17px}
 #dry small,#dry .dry-facts{color:#585d58;font-size:14px}
+.receive-step{font-weight:600;color:var(--brand);font-size:14px;margin-bottom:16px}
+.receive-step progress{accent-color:var(--brand);display:block;width:100%;height:9px;margin:5px 0}
+.receipt-match{padding:14px 16px;background:#fff6e4;color:#563c15;border-radius:14px;line-height:1.5;margin-bottom:14px}
+.receipt-match summary{cursor:pointer;font-weight:650}
+.receipt-match button{margin-top:10px}
 #shift-next button{display:block;width:100%;margin:0 0 12px;text-align:left;white-space:normal;overflow-wrap:anywhere;border-color:#8db09c}
 #shift-next button:after{content:"→";float:right}
 .stock-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:18px}
@@ -497,7 +502,7 @@ function stockBack(){
   if(allowStockExit()) return low?lowScreen():homeScreen();
 }
 window.addEventListener?.("beforeunload",e=>{
-  if(stockDirty()){e.preventDefault();e.returnValue=""}
+  if(stockDirty()||S.preparing||S.sending||S.photos.length&&!S.receipt){e.preventDefault();e.returnValue=""}
 });
 function editingShift() {
   if(stockDirty()) return true;
@@ -514,6 +519,7 @@ let idleT; function idle(){ clearTimeout(idleT); idleT = setTimeout(() => { if (
 async function homeScreen() {
   dryTrial=null; // Discard private owner calculations on Back, navigation or idle reset.
   if (!KEY && !OWNER) return noKey();
+  if(S.sending||S.preparing) return;
   // Leaving the line check: the delivery can be reopened from Recent deliveries, but edits made here are lost.
   if (S.receipt && REC && REC.id === S.receipt && document.getElementById("go") && typeof confirm === "function"
       && !confirm("Leave this delivery without sending it? You can reopen it from Recent deliveries, but changes made here will be lost.")) return;
@@ -728,7 +734,7 @@ async function todayLoad() {
 async function deliveriesTab() {
   const pick = CLAIM_PICK && claimPilotOpen();
   $(`${pick ? `<div class="note" id="claim-pick" style="margin:0 0 14px"><b>Report a short or damaged delivery.</b> In <b>Recent deliveries</b> below, tap the delivery it came on, then tap <b>Short/damaged</b> on that line. Josh then tracks the credit or replacement with the supplier.
-  <div class="row" style="margin-top:8px"><button class="secondary small" onclick="claimPickOff()">Cancel</button></div></div>` : ""}<h2>New delivery</h2><p class="q"><button class="secondary small" onclick="jumpTo('rd-head')">Check recent deliveries first</button> If the invoice is missing, choose a department to take photos.</p>
+  <div class="row" style="margin-top:8px"><button class="secondary small" onclick="claimPickOff()">Cancel</button></div></div>` : ""}${pick?"":receiptStep(1,"Check recent deliveries and choose department")}<h2>New delivery</h2><p class="q"><button class="secondary small" onclick="jumpTo('rd-head')">Check recent deliveries first</button> If the invoice is missing, choose a department to take photos.</p>
   <div class="grid">${DEPTS.map(d=>`<button class="big dept" data-d="${d}" onclick="S.dept='${d}';supplierScreen()">${d}</button>`).join("")}</div>
   <div class="row" style="margin-top:12px">${claimPilotOpen() && !pick ? '<button class="secondary" onclick="claimReport()">Report short or damaged stock</button>' : ""}<button class="secondary" id="claims-top" onclick="claimsScreen()">Supplier claims</button></div>
   <h2 id="rd-head">Recent deliveries</h2><p class="muted" style="margin:-6px 0 10px">Deliveries from the last 14 days — retail and café. Tap one to see what came in; tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
@@ -740,9 +746,11 @@ async function deliveriesTab() {
   loadRetail();   // for the "Review waiting lines" buttons in the list
   RETRY = homeScreen;
   const v = VIEW;
+  RD.checked=null;
   const [r, rd] = await Promise.all([api("/recent"), api("/recent-deliveries")]);
   if (v !== VIEW || !document.getElementById("recent")) return; // navigated away while loading
   if (r.ok && r.body && typeof r.body.owner === "boolean") ownerSeen(r.body.owner);
+  RD.checked=rd.ok&&Array.isArray(rd.body?.recent)?Date.now():null;
   RD.photos = {}; for (const x of ((r.body && r.body.items) || [])) RD.photos[x.id] = x;
   RD.recent = (rd.ok && rd.body.recent) || []; RD.months = (rd.ok && rd.body.months) || []; const reopen = Object.keys(RD.open || {}); RD.open = {}; RD.err = !rd.ok;
   drawRecent();
@@ -750,7 +758,7 @@ async function deliveriesTab() {
 }
 // Find: Shelf prices with a department chip row. Produce = the Shelf prices list as before; Garden is a placeholder
 // for now; Gift Store is hidden for now. The last chip used is remembered on this device.
-const FIND_CHIPS = [{ id: "history", label: "History" }, { id: "produce", label: "Produce" }, { id: "garden", label: "Garden" }, { id: "gift", label: "Gift Store", hidden: true }];
+const FIND_CHIPS = [{ id: "history", label: "Products" }, { id: "produce", label: "Produce" }, { id: "garden", label: "Garden" }, { id: "gift", label: "Gift Store", hidden: true }];
 function findChip() {
   let c = null; try { c = localStorage.getItem("pd_find"); } catch (e) {}
   return FIND_CHIPS.some(x => x.id === c && !x.hidden) ? c : "produce";
@@ -762,9 +770,9 @@ function findChips() {
 function findPick(id) { try { localStorage.setItem("pd_find", id); } catch (e) {} TAB = "find"; homeScreen(); }
 // History is bounded and filtered by the v42 server.
 let productRun;
-function clearHistoryResults(){productRun=null;document.getElementById('history-list').innerHTML='';}
+function clearHistoryResults(){productRun=null;document.getElementById('history-list').innerHTML='';document.getElementById('history-prices').innerHTML='';}
 function productScreen(){
-  $(''+findChips()+'<h2>Product history</h2><form class="row" onsubmit="searchHistory();return false"><input id="history-q" oninput="clearHistoryResults()" type="search" aria-label="Name or barcode" placeholder="Name or barcode" maxlength="60" style="min-width:0;flex:1 1 200px"><button class="primary">Find</button><button type="button" class="secondary" onclick="scanHistory()">Scan</button></form><div id="history-list" aria-live="polite"></div>');
+  $(''+findChips()+'<h2>Find a product</h2><p class="q">Search by name or scan a barcode to check stock, recent deliveries and requests.</p><form class="row" onsubmit="searchHistory();return false"><input id="history-q" oninput="clearHistoryResults()" type="search" aria-label="Name or barcode" placeholder="Name or barcode" maxlength="60" style="min-width:0;flex:1 1 200px"><button class="primary">Search</button><button type="button" class="secondary" onclick="scanHistory()">Scan</button></form><div id="history-prices"></div><div id="history-list" aria-live="polite"></div>');
   productRun=null;
 }
 function scanHistory(){
@@ -775,29 +783,84 @@ function scanHistory(){
     searchHistory();
   });
 }
+function findFromPrices(scan=false){
+  const q=document.getElementById("pq")?.value||"";
+  try{localStorage.setItem("pd_find","history")}catch{}
+  productScreen();
+  document.getElementById("history-q").value=q;
+  if(scan) return scanHistory();
+  if(q.trim().length>=2) return searchHistory();
+  document.getElementById("history-q").focus();
+}
+async function findPrices(run,q){
+  if(/^\d{6,}$/.test(q)) return;
+  const r=await api("/prices/all",{inline:true,...stockTimeout(10000)});
+  if(run!==productRun||VIEW!==run.view) return;
+  const box=document.getElementById("history-prices");
+  if(!box) return;
+  if(!r.ok||!r.body?.ok||!Array.isArray(r.body.rows)){
+    box.textContent="Shelf prices unavailable. Check the register.";return;
+  }
+  const matches=priceFilter(r.body.rows.filter(row=>typeof row?.i==="string"),"Grocer",q);
+  if(!matches.length){box.innerHTML="";return}
+  const at=priceAt(r.body.checked_at);
+  box.innerHTML=`<details ${run.items?.length?"":"open"}><summary>Matching shelf prices (${matches.length})</summary>
+    <p class="muted">Check the product and size.${at?" Square list checked "+esc(at)+".":""}</p>
+    ${priceTable(matches.slice(0,12),true)}${matches.length>12?"<p>Showing the first 12. Add another word to narrow results.</p>":""}</details>`;
+}
+async function findBalance(run){
+  if(run.item.department!=="Grocer") return;
+  const r=await api("/wastage?item="+run.item.stock_item_id,{inline:true,cache:"no-store",...stockTimeout(8000)});
+  if(run!==productRun||VIEW!==run.view) return;
+  const target=r.ok&&r.body?.target,box=document.getElementById("product-balance");
+  if(!box) return;
+  box.textContent=Number.isSafeInteger(target?.balance)&&target.balance>0?
+    target.balance+" recorded on hand · "+target.unit+". Includes back stock. Check the shelf and storeroom.":
+    "Count unavailable here. Check Square before confirming stock.";
+}
+function historyUseBy(){
+  const item=productRun?.item;
+  if(!item||productRun.view!==VIEW) return;
+  noteForm({kind:"use_soon",dept:item.department==="Grocer"?"Grocer":null,product:item});
+}
 async function searchHistory(){
   const q=document.getElementById("history-q").value.trim(), box=document.getElementById("history-list");
   const run=productRun={view:VIEW};
+  const prices=document.getElementById("history-prices");
+  prices.hidden=false;prices.innerHTML="";
   if(q.length<2) {box.textContent="Enter at least two characters.";return;}
   box.textContent="Finding products…";
-  const r=await api("/order-items/search?q="+encodeURIComponent(q));
+  findPrices(run,q);
+  const r=await api("/order-items/search?q="+encodeURIComponent(q),{inline:true,...stockTimeout(10000)});
   if(run!==productRun || run.view!==VIEW) return;
   if(document.getElementById("history-q").value.trim()!==q){box.innerHTML="";return;}
   if(!r.ok || !Array.isArray(r.body)){box.innerHTML=loadErr(r,"products","searchHistory()");return;}
   run.items=r.body.filter(x=>Number.isSafeInteger(x.stock_item_id)&&x.stock_item_id>0);
+  renderProducts(run);
+}
+function renderProducts(run){
+  if(run!==productRun||run.view!==VIEW) return;
+  const box=document.getElementById("history-list");
+  document.getElementById("history-prices").hidden=false;
+  if(run.item) productRun={view:VIEW,items:run.items};
   box.innerHTML=run.items.length?`<div class="grid">${run.items.map((x,i)=>`<button class="big" onclick="productDetail(${i})">${esc(x.name)}<br><small>${esc(x.supplier||x.department)}</small></button>`).join("")}</div>`:"No products found. Try another name.";
 }
 async function productDetail(i){
   const item=productRun?.items?.[i];
   if(!item) return;
   const run=productRun={view:VIEW,item,items:productRun.items};
+  document.getElementById("history-prices").hidden=true;
   const box=document.getElementById("history-list");
-  box.innerHTML=`<h3>${esc(item.name)}</h3><p>${esc(item.supplier||"Supplier unknown")}${item.open_request?" · Stock request open":""}</p>
+  box.innerHTML=`<button class="secondary small" onclick="renderProducts(productRun)">Back to results</button>
+    <h3>${esc(item.name)}</h3><p>${esc(item.supplier||"Supplier unknown")}${item.open_request?.status==="on_order"?" · On order":item.open_request?" · Stock request open":""}</p>
+    <p class="muted" id="product-balance" role="status">${item.department==="Grocer"?"Checking stock…":""}</p>
     <div class="row"><button class="secondary small" onclick="historyLow()">Running low</button>
     <button class="secondary small" onclick="wasteScreen('',false,productRun.item)">Log wastage</button>
+    ${item.department==="Grocer"?'<button class="secondary small" onclick="historyUseBy()">Add use-by date</button>':""}
     <button class="secondary small" onclick="askJosh(${ja(item.name)})">Ask Josh about this product</button></div>
     <h3>Last 90 days</h3><div id="history-rows">Checking deliveries…</div>`;
-  const r=await api("/product-history/"+item.stock_item_id);
+  findBalance(run);
+  const r=await api("/product-history/"+item.stock_item_id,{inline:true,...stockTimeout(10000)});
   if(run!==productRun || VIEW!==run.view) return;
   const rows=document.getElementById("history-rows"), b=r.body;
   if(!r.ok||b?.stock_item_id!==item.stock_item_id||!Array.isArray(b.deliveries)||!Array.isArray(b.shelf_changes)){
@@ -1583,6 +1646,7 @@ async function pricesScreen() {
   const at = priceAt(PL.at);
   $(`${findChips()}<h2>Shelf prices</h2><p class="q">Retail produce — what the register charges, from Square${at ? ` (as at ${esc(at)})` : ""}. Type to filter.</p>
   <input id="pq" type="search" placeholder="Filter, e.g. strawberries" autocomplete="off" oninput="clearTimeout(priceT);priceT=setTimeout(priceDraw,200)">
+  <div class="row"><button class="secondary" onclick="findFromPrices()">Search all products</button><button class="secondary" onclick="findFromPrices(true)">Scan barcode</button></div>
   <div id="pres" style="margin-top:14px"></div>`);
   priceDraw();
   // The server hands back its saved copy at once and fetches a fresh one from Square when it is >10 min old; look again
@@ -2653,7 +2717,13 @@ async function joshScreen(msg) {
 // ---------- supplier
 let SUP = { usual: [], others: [] };
 async function supplierScreen() {
-  $(`<h2>${esc(S.dept)} — which supplier?</h2><input id="sq" placeholder="Search suppliers" oninput="drawSup()"><div class="grid" id="sup" style="margin-top:14px"><div class="spinner"></div></div>
+  if(S.sending||S.preparing) return;
+  if(DRAFT?.photos?.length&&!S.photos.length){
+    if(!confirm("Unsent photos for "+DRAFT.supplier+" are waiting on Today. Discard that draft and start another delivery?")) return;
+    DRAFT=null;
+  }
+  SUP={usual:[],others:[],loading:true};
+  $(`${receiptStep(2,"Choose supplier")}<h2>${esc(S.dept)} — which supplier?</h2><input id="sq" placeholder="Search suppliers" oninput="drawSup()"><div class="grid" id="sup" style="margin-top:14px"><div class="spinner"></div></div>
   <div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
   RETRY = supplierScreen;
   const v = VIEW;
@@ -2666,54 +2736,124 @@ async function supplierScreen() {
   SUP = r.body; drawSup();
 }
 function drawSup() {
+  if(SUP.loading) return;
   const q = (document.getElementById("sq").value || "").toLowerCase();
   const f = a => a.filter(n => n.toLowerCase().includes(q));
   const u = f(SUP.usual), o = f(SUP.others);
-  const btn = n => `<button class="big" onclick="S.supplier=${ja(n)};photoScreen()">${esc(n)}</button>`;
+  const btn = n => `<button class="big" onclick="chooseSupplier(${ja(n)})">${esc(n)}</button>`;
   const head = t => `<div style="grid-column:1/-1" class="muted">${t}</div>`;
   document.getElementById("sup").innerHTML = (u.length || o.length) ? (u.length ? head("Usual for " + esc(S.dept)) + u.map(btn).join("") : "") + (o.length ? head("All other suppliers") + o.map(btn).join("") : "") :
     `<div class="note" style="grid-column:1/-1">Not found. Leave the paperwork on Josh's desk — it may be a new supplier.</div>`;
 }
 
 // ---------- photos
+function receiptStep(step,label){
+  return `<div class="receive-step"><span>Step ${step} of 4 · ${esc(label)}</span><progress value="${step}" max="4" aria-label="Receiving progress"></progress></div>`;
+}
+function chooseSupplier(supplier){
+  if(S.sending||S.preparing) return;
+  if(S.photos.length&&S.supplier!==supplier){
+    if(!confirm("These photos are for "+S.supplier+". Discard them and start a new delivery for "+supplier+"?")) return;
+    S.photos=[];S.op=null;S.uncertain=false;
+  }
+  S.supplier=supplier;
+  photoScreen();
+}
+function receiptMatches(supplier){
+  if(!RD.checked||RD.err||Date.now()-RD.checked>15*60*1000) return '<p class="note">Recent deliveries haven’t been verified. Check the invoice number before sending.</p>';
+  const matches=RD.recent.filter(x=>norm(x.supplier)&&norm(x.supplier)===norm(supplier));
+  if(!matches.length) return "";
+  return `<details class="receipt-match" open><summary>Already received? · ${matches.length} recent</summary>
+    <p>Compare the paperwork before taking photos. If it matches, open the existing delivery instead.</p>
+    ${matches.slice(0,5).map(x=>`<div>${esc(dayFmt(x.date))} · ${x.invoice_number?"Invoice "+esc(x.invoice_number):x.kind==="photo"?"Photo delivery":"Invoice without a number"}</div>`).join("")}
+    <button class="secondary small" onclick="receiptRecent()">See recent deliveries</button></details>`;
+}
+function receiptRecent(){
+  if(S.sending||S.preparing) return;
+  if(S.photos.length){
+    if(!confirm("Keep these photos on Today and check recent deliveries?")) return;
+    DRAFT={dept:S.dept,supplier:S.supplier,photos:S.photos,op:S.op,uncertain:!!S.uncertain};
+    S.photos=[];S.op=null;S.uncertain=false;
+  }
+  TAB="deliveries"; RD.dept="All";homeScreen();jumpTo("rd-head");
+}
 function photoScreen() {
-  $(`<h2>${esc(S.supplier)}</h2><p class="q">Photograph every page of the invoice or delivery docket. Flat, good light, whole page in frame.</p>
-  <label class="primary" style="display:inline-block">📷 Take photo<input type="file" accept="image/*" capture="environment" class="hidden" onchange="addPhotos(this.files)"></label>
-  <div class="thumbs" id="th"></div><div id="pmsg"></div>
-  <div class="row"><button class="primary" id="send" disabled onclick="sendPhotos()">Send to be read</button><button class="secondary" onclick="supplierScreen()">Back</button></div>`);
+  $(`${receiptStep(3,"Photograph paperwork")}<h2>${esc(S.supplier)}</h2>${receiptMatches(S.supplier)}
+  <p class="q">Photograph each page once, in order. Keep all four corners visible.</p>
+  <label class="primary" style="display:inline-block"><span id="photo-label">Take photo</span><input id="paper-camera" type="file" accept="image/*" capture="environment" class="hidden" onchange="addPhotos(this.files);this.value=''"></label>
+  <p id="photo-count" role="status"></p><div class="thumbs" id="th"></div><div id="pmsg" role="status"></div>
+  <div class="row"><button class="primary" id="send" disabled onclick="sendPhotos()">Send to be read</button><button class="secondary" id="photo-back" onclick="supplierScreen()">Back</button></div>`);
   tabsShow(false);
   drawThumbs();
 }
-function drawThumbs(){ document.getElementById("th").innerHTML = S.photos.map((p,i)=>`<div><img src="${p}"><br><button class="secondary small" onclick="S.photos.splice(${i},1);if(S.uncertain){S.op=newOp();S.uncertain=false;}drawThumbs()">Remove</button></div>`).join(""); document.getElementById("send").disabled = !S.photos.length; }
-async function addPhotos(files) {
-  if (!S.op) S.op = newOp();
-  // changing the photo set after an uncertain send means it is a different upload
-  if (S.uncertain) { S.op = newOp(); S.uncertain = false; }
-  for (const f of files) { if (S.photos.length >= 6) break; S.photos.push(await shrink(f)); }
+function drawThumbs(){
+  const busy=!!(S.preparing||S.sending), count=S.photos.length;
+  document.getElementById("th").innerHTML=S.photos.map((p,i)=>`<div><img src="${esc(p)}" alt="Invoice page ${i+1}"><br><button class="secondary small" ${busy?"disabled":""} onclick="removePage(${i})">Remove page ${i+1}</button></div>`).join("");
+  document.getElementById("send").disabled=busy||!count;
+  const camera=document.getElementById("paper-camera"),back=document.getElementById("photo-back");
+  if(camera) camera.disabled=busy||count>=6;
+  if(back) back.disabled=busy;
+  const label=document.getElementById("photo-label"),status=document.getElementById("photo-count");
+  if(label) label.textContent=count>=6?"Six pages added":count?"Add next page":"Take photo";
+  if(status) status.textContent=S.preparing?"Preparing photo…":S.sending?"Sending…":count+" of 6 pages added"+(count===6?". More pages? Ask Josh before sending.":"");
+}
+function removePage(i){
+  if(S.sending||S.preparing||!S.photos[i]) return;
+  S.photos.splice(i,1);
+  if(S.uncertain){S.op=newOp();S.uncertain=false;}
   drawThumbs();
 }
+async function addPhotos(files) {
+  if(S.sending||S.preparing||!files?.length||S.photos.length>=6) return;
+  const draft=S, v=VIEW, selected=Array.from(files);
+  draft.preparing=true;drawThumbs();
+  const msg=document.getElementById("pmsg");msg.textContent="";
+  try{
+    for(const file of selected){
+      if(draft.photos.length>=6) break;
+      const photo=await shrink(file);
+      if(v!==VIEW||S!==draft) return;
+      if(!draft.op||draft.uncertain){draft.op=newOp();draft.uncertain=false;}
+      draft.photos.push(photo);
+    }
+  }catch{
+    if(v===VIEW&&S===draft) msg.textContent="Couldn’t prepare that page. Take the photo again. Earlier pages are still here.";
+  }finally{
+    draft.preparing=false;
+    if(v===VIEW&&S===draft) drawThumbs();
+  }
+}
 function resumeDraft() { if (!DRAFT) return homeScreen(); S = { dept: DRAFT.dept, supplier: DRAFT.supplier, photos: DRAFT.photos, op: DRAFT.op, uncertain: DRAFT.uncertain, receipt: null }; DRAFT = null; photoScreen(); }
-function discardDraft() { DRAFT = null; homeScreen(); }
+function discardDraft() { if(DRAFT&&typeof confirm==="function"&&!confirm("Discard these unsent photos?")) return; DRAFT = null; homeScreen(); }
 function shrink(file, max = 2000, quality = 0.82) {
   return new Promise((res, rej) => {
-    const img = new Image(); img.onload = () => {
-      const k = Math.min(1, max / Math.max(img.width, img.height));
-      const c = document.createElement("canvas"); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
-      res(c.toDataURL("image/jpeg", quality));
-    }; img.onerror = rej; img.src = URL.createObjectURL(file);
+    const img = new Image();
+    const release=()=>URL.revokeObjectURL(img.src);
+    img.onload = () => {
+      try{
+        if(!img.width||!img.height) throw new Error("Empty image");
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas"); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        const encoded=c.toDataURL("image/jpeg", quality);
+        if(!encoded.startsWith("data:image/jpeg;base64,")) throw new Error("Image encoding failed");
+        res(encoded);
+      }catch(e){rej(e)}finally{release()}
+    }; img.onerror = e=>{release();rej(e)}; img.src = URL.createObjectURL(file);
   });
 }
 async function sendPhotos() {
   const v = VIEW, btn = document.getElementById("send");
-  if (!btn || btn.disabled) return;
-  btn.disabled = true;
+  if (!btn || btn.disabled||S.sending||S.preparing||!S.photos.length) return;
+  const draft=S;
+  draft.sending=true;drawThumbs();
   document.getElementById("pmsg").innerHTML = `<div class="spinner"></div>`;
   let r;
   if (!S.op) S.op = newOp();
-  try { r = await api("/receipts", { method: "POST", body: JSON.stringify({ op_id: S.op, supplier: S.supplier, department: S.dept, images: S.photos.map(p => p.split(",")[1]) }) }); }
+  try { r = await api("/receipts", { method: "POST", ...stockTimeout(90000), body: JSON.stringify({ op_id: S.op, supplier: S.supplier, department: S.dept, images: S.photos.map(p => p.split(",")[1]) }) }); }
   catch (e) { return; } // 401: the setup screen has already been shown
-  if (v !== VIEW || !document.getElementById("pmsg")) return;
+  finally {draft.sending=false;if(v===VIEW&&S===draft) drawThumbs();}
+  if (v !== VIEW || S!==draft || !document.getElementById("pmsg")) return;
   // The photos are saved but the hand-off to the invoice reader failed or wasn't recorded (500/502 with the receipt id):
   // that delivery exists and is retried automatically, so follow it instead of asking staff to send again.
   if (!r.ok && r.body && r.body.id && (r.status === 500 || r.status === 502)) {
@@ -2743,13 +2883,14 @@ async function sendPhotos() {
 
 // ---------- reading
 async function readingScreen() {
-  $(`<h2>Reading it…</h2><p class="q">Usually under a minute. You can keep unpacking.</p><div class="spinner"></div>`);
+  $(`${receiptStep(3,"Reading paperwork")}<h2>Reading it…</h2><p class="q">Usually under a minute. You can keep unpacking.</p><div class="spinner"></div>`);
   const t0 = Date.now(), v = VIEW;
   while (Date.now() - t0 < 240000) {
     await new Promise(r => setTimeout(r, 4000));
     if (v !== VIEW) return; // navigated away; the delivery shows under Recent deliveries when ready
     const r = await api("/receipts/" + S.receipt);
     if (v !== VIEW) return;
+    if (r.body.status === "submitted") {const receipt=S.receipt; S.receipt=null; S.photos=[]; return itemsScreen(receipt);}
     if (r.body.status === "ready") return linesScreen(r.body);
     if (r.body.status === "error") return $(`<h2>Couldn't read it</h2><div class="note err">${esc(r.body.hold_reason || "Unknown problem")}</div><p>The photos are saved. Leave the paperwork for Josh.</p><button class="primary" onclick="homeScreen()">Done</button>`);
   }
@@ -2778,7 +2919,7 @@ function linesScreen(rec) {
   LINES = (x.lines || []).map(l => ({ description: l.description, invoice_description: l.description, sku: l.sku, qty: l.qty, unit: l.unit, unit_price: l.unit_price, source: "invoice", note: "", barcode: "" }));
   const printed = x.supplier_printed || "";
   const supWarn = printed && !norm(printed).includes(norm(rec.supplier).slice(0,6)) && !norm(rec.supplier).includes(norm(printed).slice(0,6));
-  $(`<h2>What came in?</h2><p class="q">Make this list match what's actually on the bench. Rename a line to what the product really is, split "assorted" lines into each kind with how many, and add anything missing. Counts = what actually arrived.</p>
+  $(`${receiptStep(4,"Check before sending")}<h2>What came in?</h2><p class="q">Make this list match what's actually on the bench. Rename a line to what the product really is, split "assorted" lines into each kind with how many, and add anything missing. Counts = what actually arrived.</p>
   ${supWarn ? `<div class="note err">The paperwork says <b>${esc(printed)}</b> but you picked <b>${esc(rec.supplier)}</b>. If that's wrong, tap Cancel and start again.</div>` : ""}
   ${x.duplicate_of ? `<div class="note">This invoice number is already in the system. Only send it if there are new products on it.</div>` : ""}
   ${(x.uncertain||[]).length ? `<div class="note">Claude wasn't sure about: ${x.uncertain.map(esc).join("; ")}</div>` : ""}
@@ -4061,6 +4202,9 @@ async function noteActSave(k) {
 function noteForm(preset) {
   const p = preset && typeof preset === "object" ? preset : {};
   NOTEF = { op: newOp(), kind: p.kind || null, ask:p.ask===true, context:p.context||"", review:p.review||"", dept: p.dept || null, body: p.body || "", useBy: p.useBy || "", day: p.day || p.useBy || "", item: null, itemText: "", qty: "", photo: null, q: "", results: null, pending: false, sig: null, back: p.back || null };
+  if(p.kind==="use_soon"&&Number.isSafeInteger(p.product?.stock_item_id)&&p.product.stock_item_id>0){
+    NOTEF.item={stock_item_id:p.product.stock_item_id,name:p.product.name};
+  }
   drawNoteForm();
 }
 function noteKeep() {   // copy what's typed into NOTEF before a redraw
