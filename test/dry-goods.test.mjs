@@ -75,3 +75,98 @@ test('last absolute count anchors each balance independently of prior movements'
   assert.equal(sql.match(/order by occurred_at desc,id desc limit 1/g)?.length,2);
   assert.match(sql,/movement_type='stocktake'\s+and occurred_at<[^\n]+\s+and created_at</);
 });
+test('only eligible and recently verified Square balances prefill, including zero',()=>{
+  const good={square_ready:true,balance:0};
+  const items=[{}, {square_ready:false},{balance:-1},{balance:1.5},{issue:true},{pending:true},{standing_order:true},{balance:null}].map((x,id)=>({...good,...x,id}));
+  assert.equal(Object.keys(ctx.drySeed({items,sync_ok:false})).length,0);
+  assert.equal(Object.keys(ctx.drySeed({items})).length,0);
+  const counts=ctx.drySeed({items,sync_ok:true});
+  assert.deepEqual(Object.keys(counts),['0']);
+  assert.equal(counts[0].stock,0);
+  assert.equal(counts[0].incoming,undefined);
+});
+test('carton evidence changes rounding and extends unit price only once',()=>{
+  const x={pack:1,price_pack:1,carton_size:10,carton_consistent:true,pack_cost:4.03};
+  const r=line(x,{stock:7,incoming:0});
+  assert.equal(r.packs,3);
+  assert.equal(r.value,12090);
+  assert.equal(line({...x,carton_consistent:false}).packs,null);
+  assert.equal(line({...x,carton_size:null,smallest_qty:2}).packs,null);
+  assert.equal(line({...x,carton_size:null,smallest_qty:1}).packs,20);
+  assert.equal(line({...x,carton_size:null,smallest_qty:2},{stock:30,incoming:0}).packs,0);
+  assert.equal(line({carton_size:12,carton_consistent:true}).value,6546);
+});
+test('supplier confirmation only changes empty unflagged inputs and can be undone',()=>{
+  const c=vm.createContext({});
+  vm.runInContext(src.slice(src.indexOf('let dryTrial;'),src.indexOf('function drawJoshButtons()')),c);
+  const result=vm.runInContext(`(()=>{
+    dryDraw=()=>{};
+    const items=[{},{pending:true},{issue:true},{invoiced_week:4},{standing_order:true},{vendor:2},{},{}].map((x,id)=>({vendor:1,id,...x}));
+    dryTrial={data:{items},params:{1:{}},counts:{6:{incoming:9},7:{orders:"A 4 1 0 2026-12-16"}}};
+    dryCheckOrders(1,true);
+    const values=items.map(x=>dryTrial.counts[x.id]?.incoming??null);
+    dryCheckOrders(1,false);
+    return JSON.stringify([values,dryTrial.counts[0].incoming??null,dryTrial.counts[6].incoming]);
+  })()`,c);
+  assert.deepEqual(JSON.parse(result),[[0,null,null,null,null,null,9,null],null,9]);
+});
+test('replay reports excluded sales and avoids signed error cancellation',()=>{
+  const x={prior_first:'2026-08-01',prior_balance:4,prior7:7,prior28:28,prior56:56};
+  const rows=[{x:{...x,sold28:20}},{x:{...x,sold28:36}},{x:{sold28:11}}];
+  assert.deepEqual({...ctx.dryReplaySummary(rows,'2026-12-15')},{n:2,sales:56,excluded:11,forecast:56,error:16});
+});
+test('preview is a fixed owner-only query with sync, receipt and history gates',()=>{
+  const sql=readFileSync(new URL('../db/migrations/20261224_grocer_shadow.sql',import.meta.url),'utf8');
+  assert.match(sql,/security definer set search_path=pg_catalog,pg_temp/);
+  assert.match(sql,/revoke all on function public.grocer_shadow_v1\(\) from public, anon, authenticated/);
+  assert.match(sql,/grant execute on function public.grocer_shadow_v1\(\) to service_role/);
+  assert.match(sql,/interval '45 minutes'/);
+  assert.match(sql,/h.outcome like 'review%'/);
+  assert.match(sql,/l.created_at>a.live_at and l.movement_type='delivery'/);
+  assert.doesNotMatch(sql.split('$pilot$')[1],/\b(insert|delete|update|execute|square_api)\b/i);
+});
+test('blank incoming is only harmless when checked stock alone covers demand',()=>{
+  assert.equal(line({},{stock:28}).packs,0);
+  assert.equal(line({},{stock:27}).packs,null);
+  assert.equal(line({},{stock:28,incoming:'xx'}).packs,null);
+  assert.equal(line({pending:true},{stock:28}).packs,null);
+  assert.equal(line({invoiced_week:1},{stock:28}).packs,null);
+  assert.equal(line({},{stock:28,orders:'BAD'}).packs,null);
+});
+test('priority shelf check list stays separate from invoice and supplier exceptions',()=>{
+  const r=line();
+  assert.equal(ctx.dryPriority(item,r),true);
+  for(const x of [{sold28:0},{balance:31},{pending:true},{issue:true},{invoiced_week:12},{standing_order:true}]){
+    assert.equal(ctx.dryPriority({...item,...x},r),false);
+  }
+  assert.equal(ctx.dryPriority(item,r,{stock:0}),false);
+  assert.equal(ctx.dryPriority({...item,balance:-1},r,{fromSquare:true}),false);
+});
+test('replay reconciles excluded sales into mutually exclusive causes',()=>{
+  const x={prior_first:'2026-08-01',prior_balance:4,prior7:7,prior28:28,prior56:56,sold28:3};
+  const rows=[{},{prior_first:null},{prior_balance:-1},{prior28:0,prior_balance:-1},{prior7:-1}].map(o=>({x:{...x,...o}}));
+  const bins=ctx.dryExclusions(rows,'2026-12-15');
+  assert.deepEqual(JSON.parse(JSON.stringify(bins)),[[1,3],[1,3],[1,3],[1,3]]);
+});
+test('the actual owner route refuses staff, ignores writes and fails closed on bad payloads',async()=>{
+  const edge=readFileSync(new URL('../supabase/functions/delivery-app/index.ts',import.meta.url),'utf8');
+  const section=edge.slice(edge.indexOf('if (path.startsWith("/owner")) {'),edge.indexOf('// Read only. Keep this behind the server'));
+  const calls=[];
+  const run=vm.runInNewContext('(async(w,req,path,SB,json)=>{'+section+'}})');
+  async function invoke(owner,method,response){
+    const rpc=async(...args)=>{calls.push(args);return response};
+    return run({owner},{method},'/owner/dry-goods',{rpc},(data,status=200)=>({data,status}));
+  }
+  assert.equal((await invoke(false,'GET')).status,403);
+  assert.equal(await invoke(true,'POST'),undefined);
+  assert.equal(calls.length,0);
+  for(const bad of [{data:null},{data:{items:{}}},{data:{items:[]},error:'private test detail'}]){
+    const r=await invoke(true,'GET',bad);
+    assert.equal(r.status,503);
+    assert.doesNotMatch(JSON.stringify(r),/private test detail/);
+  }
+  const ok=await invoke(true,'GET',{data:{items:[item]}});
+  assert.equal(ok.status,200);
+  assert.equal(ok.data.items[0],item);
+  assert.ok(calls.every(a=>a.length===1&&a[0]==='grocer_shadow_v1'));
+});

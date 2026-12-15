@@ -38,3 +38,13 @@ Owner database checks after a poll
 - Inspect checked_at, through_at and last_error in square_count_guard.state. An unavailable or incomplete history suspends the outbound push. The previous checkpoint remains in place for retry, with 15 minutes of overlap.
 - Inspect square_count_guard.events for outcomes beginning with review. Those variations are withheld from outbound sync. Check mapping, timing and whether the count was a complete physical count. A newer eligible staff count can clear a hold.
 - If the poll or writer is ever replaced, preserve both calls to square_count_guard.pull() and the unresolved-event filter. Keep these functions postgres-only. During recovery, suspend inventory pushes while leaving sales polling active. Retain event IDs and ledger history.
+
+## Owner review and Square counts
+
+The preview depends on the live Square count guard. The fixed, parameterless function uses qualified database names and a restricted search path because the service role cannot read the underlying inventory tables directly. Only service_role can call it through the API. The owner gate must remain in place at the Edge. Verify that anonymous and signed-in staff cannot call the function before release.
+
+The preview uses a Square balance only if the latest staff event matches the current ledger anchor, the last poll and guard checks succeeded within 45 minutes, the count is at most seven days old and there are no later non-sale movements, late delivery entries or unresolved count conflicts. It subtracts subsequent sales. An active order or delivery flag prevents prefill. Incoming quantities can remain unknown only when checked stock covers the whole target and there are no other holds. Supplier confirmation can fill empty, unflagged lines with zero and is reversible.
+
+The priority list directs physical checks to Square. It omits already entered balances, recent invoices, standing or open orders and flagged delivery issues. A missing or non-positive ledger with recent sales warrants a check even without a delivery estimate. A positive balance below a known target also warrants a check. The four-digit barcode suffix is a visual aid only.
+
+Cycle estimates use the median interval across at least four distinct invoice dates over 105 days. Payment timing is shown as observed only when both latest distinct invoices have the same interval. Unit-priced lines use a carton estimate only when positive booked lines for that item and supplier agree on an explicit carton marking and the quantities divide evenly. Mixed evidence holds positive top-ups. No automatic substitution, spending or supplier communication.

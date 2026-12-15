@@ -823,6 +823,7 @@ function dryInbound(lines,day,lead){
 }
 function dryOrders(id,value){
   const entry=dryTrial.counts[id]??={};
+  if(entry.groupZero){delete entry.incoming;delete entry.groupZero;const field=document.getElementById('dry-incoming-'+id);if(field)field.value=""}
   entry.orders=value;
   dryRefresh();
 }
@@ -834,6 +835,58 @@ function dryParse(value){
     return {ref,ordered,received,cancelled,eta};
   });
 }
+function dryBuyingUnits(x){
+  if(x.pack!==1) return x.pack;
+  if(x.carton_size!=null) return x.carton_consistent===true?dryNumber(x.carton_size):null;
+  return x.smallest_qty===1?1:null;
+}
+function drySeed(data){
+  const counts={};
+  for(const x of data.items){
+    if(data.sync_ok===true&&x.square_ready===true&&!x.issue&&!x.pending&&!x.standing_order&&
+       Number.isInteger(x.balance)&&dryNumber(x.balance)!==null){
+      counts[x.id]={stock:x.balance,fromSquare:true};
+    }
+  }
+  return counts;
+}
+function dryCheckOrders(vendor,checked){
+  for(const x of dryTrial.data.items){
+    if(x.vendor!==vendor||x.issue||x.pending||x.standing_order||x.invoiced_week) continue;
+    const c=dryTrial.counts[x.id]??={};
+    if(!checked&&c.groupZero){delete c.incoming;delete c.groupZero}
+    if(checked&&!c.orders?.trim()&&!String(c.incoming??"").trim()){
+      c.incoming=0;
+      c.groupZero=true;
+    }
+  }
+  dryTrial.params[vendor].ordersReviewed=checked;
+  dryDraw();
+}
+function dryReplaySummary(rows,day){
+  const paired=rows.map(({x})=>({x,r:dryReplay(x,day)})).filter(e=>e.r);
+  const sum=fn=>paired.reduce((n,e)=>n+fn(e),0);
+  const sales=sum(e=>e.x.sold28);
+  const excluded=rows.reduce((n,e)=>n+e.x.sold28,0)-sales;
+  return {n:paired.length,sales,excluded,forecast:Math.round(sum(e=>e.r.forecast)*10)/10,
+    error:Math.round(sum(e=>Math.abs(e.x.sold28-e.r.forecast))*10)/10};
+}
+function dryPriority(x,r,c){
+  if(c?.fromSquare||dryNumber(c?.stock)!==null||!(x.sold28>0)) return false;
+  if(x.invoiced_week||x.pending||x.standing_order||x.issue) return false;
+  return x.balance==null||x.balance<=0||r.late||r.target>0&&x.balance<r.target;
+}
+function dryExclusions(rows,day){
+  const bins=[[0,0],[0,0],[0,0],[0,0]];
+  for(const {x} of rows){
+    if(dryReplay(x,day)) continue;
+    const age=(Date.parse(day)-Date.parse(x.prior_first))/86400000-28;
+    const i=!(age>=28)?0:!(x.prior28>0)?1:!(Number.isSafeInteger(x.prior_balance)&&x.prior_balance>=0)?2:3;
+    bins[i][0]++;
+    bins[i][1]+=x.sold28;
+  }
+  return bins;
+}
 function dryLine(x,params,counts,day){
   const age=t=>(Date.parse(day)-Date.parse(String(t).slice(0,10)))/86400000;
   const rate=dryRate(age(x.first_seen),x.sold7,x.sold28,x.sold56);
@@ -842,6 +895,7 @@ function dryLine(x,params,counts,day){
     ? (String(counts.incoming??"").trim()?null:dryInbound(dryParse(counts.orders),day,lead))
     : dryNumber(counts?.incoming);
   const pct=dryNumber(params.school===undefined?100:params.school,150);
+  const multiple=dryBuyingUnits(x);
   const stock=physical??x.balance;
   const cover=rate>0&&stock!=null?Math.max(0,stock)/rate:null;
   const days=lead!==null&&cycle>0?lead+cycle+3:null;
@@ -849,7 +903,12 @@ function dryLine(x,params,counts,day){
   if(physical===null) reasons.push("Verify shelf and back stock");
   if(x.invoiced_week && !counts?.reconciled) reasons.push("Match invoice to receipt or incoming");
   if(!(pct>=75)) reasons.push("Use 75–150% for school holidays");
-  if(incoming===null) reasons.push("Check deliveries on order");
+  const target=days&&pct>=75?Math.ceil(rate*drySeason(params.calendar,day,days,pct).weighted-1e-9):null;
+  // Missing incoming units can never create a positive suggestion. When stock
+  // alone already covers demand there is no need to make staff enter a zero.
+  const covered=physical!==null&&target>0&&physical>=target&&
+    !String(counts?.incoming??"").trim()&&!counts?.orders?.trim()&&!x.pending;
+  if(incoming===null&&!covered) reasons.push("Check deliveries on order");
   if(x.pending && !(incoming>0)) reasons.push("Open order needs checking");
   if(x.issue||x.standing_order) reasons.push("Review delivery or standing order");
   if(!x.sale_unit_ok||x.sources!==1||!x.unique_pack||!dryNumber(x.pack)||x.pack!==x.price_pack||x.needs_review!==false) reasons.push("Verify supplier and pack");
@@ -858,20 +917,20 @@ function dryLine(x,params,counts,day){
   if(!(rate>0)||x.sold28<=0||x.sold7<0||x.sold56<0||!(age(x.first_seen)>=28)) reasons.push("Check sales history");
   let packs=null;
   if(!reasons.length){
-    const season=drySeason(params.calendar,day,days,pct);
-    const target=Math.ceil(rate*season.weighted-1e-9);
-    const n=Math.ceil(Math.max(0,target-physical-incoming)/x.pack);
+    const need=covered?0:Math.max(0,target-physical-incoming);
+    const n=need&&multiple?Math.ceil(need/multiple):0;
     const cap=Math.min(56,x.shelf_life_days??56);
-    if(n>0&&(physical+incoming+n*x.pack)/rate>cap) reasons.push("Pack would exceed "+cap+" days of cover");
+    if(need&&!multiple) reasons.push("Confirm buying multiple");
+    else if(n>0&&(physical+incoming+n*multiple)/rate>cap) reasons.push("Pack would exceed "+cap+" days of cover");
     else packs=n;
   }
-  return {rate,stock,cover,reasons,packs,value:packs?Math.round(packs*x.pack_cost*100):0,
+  return {rate,stock,cover:rate&&x.sold28>0?cover:null,reasons,packs,multiple,target,covered,value:packs?Math.round(packs*multiple/x.pack*x.pack_cost*100):0,
     risk:stock==null||stock<=0?-1:cover??Infinity,late:cover!==null&&lead!==null&&cover<lead};
 }
 function dryStart(data){
   const vendors=[...new Map(data.items.map(x=>[x.vendor,x])).values()];
-  dryTrial={data,vendors,params:{},counts:{},filter:"checks",vendor:"all"};
-  for(const x of vendors) dryTrial.params[x.vendor]={lead:x.lead_days,cycle:x.order_cycle_days,school:100,calendar:data.calendar};
+  dryTrial={data,vendors,params:{},counts:drySeed(data),filter:"checks",vendor:"all"};
+  for(const x of vendors) dryTrial.params[x.vendor]={lead:x.lead_days,cycle:x.schedule_confirmed_on?x.order_cycle_days??x.typical_days:x.typical_days??x.order_cycle_days,school:100,calendar:data.calendar};
   dryDraw();
 }
 async function dryOpen(){
@@ -884,18 +943,20 @@ async function dryOpen(){
   dryStart(r.body);
 }
 function dryField(label,group,id,key,value){
-  return `<label>${label}<input type="text" inputmode="numeric" maxlength="4" placeholder="Unknown" value="${esc(value??"")}" oninput="dryEdit(this,'${group}',${Number(id)},'${key}')"></label>`;
+  return `<label>${label}<input id="dry-${key}-${Number(id)}" type="text" inputmode="numeric" maxlength="4" placeholder="Unknown" value="${esc(value??"")}" oninput="dryEdit(this,'${group}',${Number(id)},'${key}')"></label>`;
 }
 function dryEdit(el,group,id,key){
   const entry=dryTrial[group][id]??={};
+  if(key==="incoming") delete entry.groupZero;
   entry[key]=el.value.trim();
-  const limit=key==="lead"?60:key==="cycle"?90:9999;
-  el.setAttribute("aria-invalid",entry[key]!==""&&(dryNumber(entry[key],limit)===null||(key==="cycle"&&Number(entry[key])===0)));
+  const limit=key==="lead"?60:key==="cycle"?90:key==="school"?150:9999;
+  el.setAttribute("aria-invalid",entry[key]!==""&&(dryNumber(entry[key],limit)===null||(key==="cycle"&&Number(entry[key])===0)||(key==="school"&&Number(entry[key])<75)));
   dryRefresh();
 }
 function dryResult(r){
-  return (r.cover==null?"":Math.floor(r.cover)+" days of cover · ")+(r.late?'<b class="dry-risk">May run out before delivery</b> · ':"")+
-    (r.reasons.length?esc(r.reasons.join(" · ")):r.packs?`<strong>${plural(r.packs,"pack")} · ${money(r.value/100)}</strong>`:"No top-up needed");
+  return (r.cover==null?"":(r.cover>180?"180+":Math.floor(r.cover))+" days of cover · ")+
+    (r.target>0?"Target "+r.target+" units · ":"")+(r.late?'<b class="dry-risk">May run out before delivery</b> · ':"")+
+    (r.reasons.length?esc(r.reasons.join(" · ")):r.packs?`<strong>${plural(r.packs,"pack")} × ${r.multiple} · ${money(r.value/100)}</strong>`:r.covered?"Stock alone covers target":"No top-up needed");
 }
 function dryModel(){
   const t=dryTrial;
@@ -909,13 +970,13 @@ function dryRefresh(){
     if(target) target.innerHTML=dryResult(r);
   }
   const ready=rows.filter(e=>e.r.packs>0), held=rows.filter(e=>e.r.reasons.length);
-  document.getElementById("dry-summary").innerHTML=`<b>${rows.length} products</b><span>${held.length} to check</span><span>${held.length===rows.length?"Awaiting checks":ready.length+" top-ups · "+money(ready.reduce((n,e)=>n+e.r.value,0)/100)}</span>`;
+  document.getElementById("dry-summary").innerHTML=`<b>${rows.length} products</b><span>${held.length} to check</span><span>${held.length===rows.length?"Awaiting checks":ready.length+" top-ups · "+money(ready.reduce((n,e)=>n+e.r.value,0)/100)}</span><span>${rows.filter(e=>e.r.packs===0).length} covered</span>`;
   for(const x of dryTrial.vendors){
     const el=document.getElementById("dry-total-"+x.vendor);
     if(!el) continue;
     const group=rows.filter(e=>e.x.vendor===x.vendor);
     const cost=group.reduce((n,e)=>n+e.r.value,0)/100;
-    const units=group.reduce((n,e)=>n+(e.r.packs||0)*e.x.pack,0);
+    const units=group.reduce((n,e)=>n+(e.r.packs||0)*e.r.multiple,0);
     const gaps=[];
     if(!x.min_order_confirmed) gaps.push("Confirm minimum");
     else if(x.min_order_value>cost) gaps.push(money(x.min_order_value-cost)+" below minimum");
@@ -924,6 +985,7 @@ function dryRefresh(){
     if(x.free_delivery_over>cost) gaps.push(money(x.free_delivery_over-cost)+" below free delivery");
     if(!x.schedule_confirmed_on||!x.cutoff_local) gaps.push("Verify schedule");
     if(!x.payment_terms) gaps.push("Check payment terms");
+    if(!x.payment_terms&&x.observed_terms!=null) gaps.push("Last two invoices due "+(x.observed_terms===0?"on invoice date":x.observed_terms+" days from invoice"));
     const p=dryTrial.params[x.vendor], lead=dryNumber(p.lead,60),cycle=dryNumber(p.cycle,90);
     if(lead!==null&&cycle>0){
       const period=drySeason(p.calendar,dryTrial.data.day,lead+cycle+3,100);
@@ -937,31 +999,41 @@ function dryRefresh(){
 }
 function dryDraw(){
   const t=dryTrial, rows=dryModel();
-  const list=t.filter==="checks"?rows.filter(({x,r})=>dryNumber(t.counts[x.id]?.stock)===null||(t.counts[x.id]?.orders?.trim()?r.reasons.includes("Check deliveries on order"):dryNumber(t.counts[x.id]?.incoming)===null)||!!(x.invoiced_week&&!t.counts[x.id]?.reconciled)).slice(0,8):t.filter==="basket"?rows.filter(e=>e.r.packs>0):rows;
+  const stats=dryReplaySummary(rows,t.data.day);
+  const seeded=rows.filter(e=>t.counts[e.x.id]?.fromSquare);
+  const priority=rows.filter(({x,r})=>dryPriority(x,r,t.counts[x.id]));
+  const list=t.filter==="priority"?priority:t.filter==="square"?seeded:t.filter==="checks"?rows.filter(({x,r})=>r.packs===null&&(dryNumber(t.counts[x.id]?.stock)===null||r.reasons.includes("Check deliveries on order")||!!(x.invoiced_week&&!t.counts[x.id]?.reconciled))).slice(0,8):t.filter==="basket"?rows.filter(e=>e.r.packs>0):rows;
   const vendors=t.vendors.filter(x=>t.vendor==="all"||x.vendor===+t.vendor);
   const selected=(a,b)=>a===b?"selected":"";
   $(`<section id="dry"><div class="shift-head"><h2>Dry goods</h2><button class="secondary small" onclick="homeScreen()">Back</button></div>
     <p class="muted">Owner preview · ${esc(t.data.day)} Melbourne<br>Trial entries disappear when you leave. No orders or stock changes.</p>
     <div id="dry-summary"></div>
-    <details class="dry-rules"><summary>28-day shadow comparison · ${rows.filter(e=>dryReplay(e.x,t.data.day)).length} eligible</summary>
+    <p class="muted">${t.data.sync_ok?seeded.length+" recent Square counts used as starting values. Later sales are deducted.":"Square sync unverified. No counts filled automatically."} Review incoming orders by supplier below.</p>
+    <button class="secondary" onclick="dryTrial.filter='priority';dryDraw()">${priority.length} priority checks in Square</button>
+    ${t.filter==="priority"?'<p class="muted">Check these first in Square, including back stock. Lines with a recent invoice, open order or delivery issue are held separately. Reopen this preview after the half-hourly sync. Trial edits will clear.</p>':""}
+    <details class="dry-rules"><summary>28-day shadow comparison · ${stats.n} of ${rows.length} eligible</summary>
+    <p><b>${stats.forecast} forecast · ${stats.sales} sold</b><br>Total absolute error ${stats.error} units · ${stats.excluded} sales on excluded lines.</p>
+    ${dryExclusions(rows,t.data.day).map(([n,sales],i)=>n?`<div class="muted">${["Short or missing history","No sales in prior 28 days","Unreliable opening stock","Other sales anomaly"][i]} · ${plural(n,"line")} · ${sales} sold</div>`:"").join("")}
     <p>Starting 28 days ago, using records available then. Target covers 28 days plus 3 buffer days, less opening ledger units. Before packs or open orders. Bookings are invoice or delivery entries, not proof of arrival. A gap can reflect stock errors or orders already in transit.</p>
     ${rows.map(({x})=>{const r=dryReplay(x,t.data.day);return r?`<p><b>${esc(x.name)}</b><br>Forecast ${r.forecast} · Sold ${esc(x.sold28)}<br>Shadow top-up ${r.units} units · Booked ${esc(x.booked28)}</p>`:""}).join("")}</details>
     <div class="dry-pair"><label>Supplier<select onchange="dryTrial.vendor=this.value;dryDraw()"><option value="all">All suppliers</option>${t.vendors.map(x=>`<option value="${Number(x.vendor)}" ${selected(t.vendor,String(x.vendor))}>${esc(x.supplier)}</option>`).join("")}</select></label>
-    <label>Show<select onchange="dryTrial.filter=this.value;dryDraw()"><option value="checks">Next 8 checks</option><option value="all" ${selected(t.filter,"all")}>All products</option><option value="basket" ${selected(t.filter,"basket")}>Draft top-ups</option></select></label></div>
+    <label>Show<select onchange="dryTrial.filter=this.value;dryDraw()"><option value="checks">Next 8 checks</option><option value="priority" ${selected(t.filter,"priority")}>Count in Square</option><option value="square" ${selected(t.filter,"square")}>Square counts</option><option value="all" ${selected(t.filter,"all")}>All products</option><option value="basket" ${selected(t.filter,"basket")}>Draft top-ups</option></select></label></div>
     <details class="dry-rules" ${vendors.length===1?"open":""}><summary>Supplier settings &amp; estimated totals</summary>
     <p>Enter days until delivery and days between deliveries. Allow for cut-offs and weekends. Missing dates block quantities. School holiday demand defaults to 100% of normal. Test 75–150%. Public holidays stay at the normal rate.</p>
     ${vendors.map(x=>`<div class="card"><b>${esc(x.supplier)}</b><p class="muted">Order ${esc(x.order_days?.join(", ")||"days unknown")} · ${esc(x.cutoff_local?.slice(0,5)||"cut-off unknown")}<br>Delivery ${esc(x.delivery_days?.join(", ")||"days unknown")} · ${esc(x.payment_terms||"terms unknown")}</p>
+    ${x.typical_days?`<p class="muted">Typical gap ${esc(x.typical_days)} days across ${esc(x.bill_count)} invoice dates · last ${esc(x.last_bill)}. Unconfirmed cycles start at this estimate.</p>`:""}
+    <label><input type="checkbox" style="width:auto" ${t.params[x.vendor].ordersReviewed?"checked":""} onchange="dryCheckOrders(${Number(x.vendor)},this.checked)"> I checked this supplier. Fill blank incoming quantities with zero for lines without delivery, invoice or order flags.</label>
     <div class="dry-pair">${dryField("Until delivery","params",x.vendor,"lead",t.params[x.vendor].lead)}${dryField("Cycle days","params",x.vendor,"cycle",t.params[x.vendor].cycle)}${dryField("School holidays %","params",x.vendor,"school",t.params[x.vendor].school)}</div><p id="dry-total-${x.vendor}"></p></div>`).join("")}</details>
-    <p class="muted">Pilot subset only. Verify schedule and minimums before using totals. Use verified physical units from the existing count, including back stock. Enter only confirmed incoming units due by delivery, or 0 if none. A blank means unknown. Include each unit once, either received in the count or still incoming.</p>
-    ${list.map(({x,r})=>`<article class="card"><small>${esc(x.supplier)} · ${esc(x.pack)} per pack</small><h3>${esc(x.name)}</h3>
-    <div class="dry-facts">Ledger ${esc(x.balance??"—")} · Sold ${esc(x.sold7)} in 7 days / ${esc(x.sold28)} in 28</div>
-    <div class="dry-pair">${dryField("Verified units","counts",x.id,"stock",t.counts[x.id]?.stock)}${dryField("Incoming","counts",x.id,"incoming",t.counts[x.id]?.incoming)}</div>
+    ${t.filter==="priority"?"":`<p class="muted">Pilot subset only. Verify schedule and minimums before using totals. Use verified physical units from the existing count, including back stock. Enter only confirmed incoming units due by delivery, or 0 if none. A blank blocks a top-up. Stock that already covers the target needs no incoming entry. Include each unit once, either received in the count or still incoming.</p>`}
+    ${list.map(({x,r})=>`<article class="card"><small>${esc(x.supplier)} · ${r.multiple?esc(r.multiple)+" per pack"+(x.pack===1&&r.multiple>1?" (invoice estimate)":""):"Buying multiple unverified"}</small><h3>${esc(x.name)}</h3>
+    <div class="dry-facts">${t.counts[x.id]?.fromSquare?"Square count "+esc(String(x.counted).slice(0,10))+" · ":""}Ledger ${esc(x.balance??"—")} · Sold ${esc(x.sold7)} in 7 days / ${esc(x.sold28)} in 28</div>
+    ${t.filter==="priority"?`<p class="dry-risk">${x.balance==null?"Missing balance":x.balance<0?"Negative ledger":x.balance===0?"Zero ledger":"Low cover"} · Count in Square${x.barcode_end?" · Barcode ending "+esc(x.barcode_end):""}</p>`:`<div class="dry-pair">${dryField("Verified units","counts",x.id,"stock",t.counts[x.id]?.stock)}${dryField("Incoming","counts",x.id,"incoming",t.counts[x.id]?.incoming)}</div>
     ${x.invoiced_week?`<p><label><input type="checkbox" style="width:auto" ${t.counts[x.id]?.reconciled?"checked":""} onchange="(dryTrial.counts[${Number(x.id)}]??={}).reconciled=this.checked;dryRefresh()"> Matched ${esc(x.invoiced_week)} units booked from recent invoices · latest delivery entry ${esc(String(x.received).slice(0,10))} against stock and incoming</label></p>`:""}
     <details><summary>Track orders by reference</summary><p class="muted">Leave Incoming blank when using this. One row per order for this item. Enter reference, ordered units, received, cancelled and arrival date separated by spaces. Duplicate references or open units outside the delivery window hold the line.</p>
     <textarea style="width:100%;font:inherit" aria-label="Order lines" placeholder="PO1 12 4 0 YYYY-MM-DD" oninput="dryOrders(${Number(x.id)},this.value)">${esc(t.counts[x.id]?.orders??"")}</textarea></details>
-    <div role="status" id="dry-result-${Number(x.id)}">${dryResult(r)}</div></article>`).join("")||'<p>No matching lines. Check supplier settings and counts.</p>'}
+    <div role="status" id="dry-result-${Number(x.id)}">${dryResult(r)}</div>`}</article>`).join("")||'<p>No matching lines. See All products for any remaining holds.</p>'}
     <button class="secondary" onclick="dryDraw()">${t.filter==="checks"?"Show next checks":"Refresh list"}</button>
-    <details><summary>How estimates work</summary><p>Sales per day use 25% of the last 7-day rate, 50% of 28 days and 25% of 56 days. If only 28–55 days are available, the first two rates get one-third and two-thirds. Three buffer days. Rounded up to packs. More than 56 days of cover or a shorter shelf life requires review. Estimates exclude freight, payment timing and unmodelled closures. Confirm actual buying units and prices before ordering.</p></details></section>`);
+    <details><summary>How estimates work</summary><p>Sales per day use 25% of the last 7-day rate, 50% of 28 days and 25% of 56 days. If only 28–55 days are available, the first two rates get one-third and two-thirds. Three buffer days. Rounded up to packs. For unit-priced items, consistent carton markings and purchase quantities are provisional evidence. Mixed cartons or no evidence of single-unit buying hold a top-up. More than 56 days of cover or a shorter shelf life requires review. Estimates exclude freight, payment timing and unmodelled closures. Confirm actual buying units and prices before ordering.</p></details></section>`);
   dryRefresh();
 }
 

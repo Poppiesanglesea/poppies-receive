@@ -1,13 +1,45 @@
 -- Additive, read-only owner preview. Does not touch order settings, counts or purchasing.
 begin;
 create function public.grocer_shadow_v1() returns jsonb
-language sql stable security invoker set search_path=pg_catalog,public as $pilot$
+-- service_role has no direct ledger privileges. This fixed, parameterless
+-- SELECT is executable by service_role alone. Keep every relation qualified.
+language sql stable security definer set search_path=pg_catalog,pg_temp as $pilot$
 with clock as (
   select (now() at time zone 'Australia/Melbourne')::date as d
+), sync as (
+  select st.checked_at, st.last_error is null and st.checked_at between now()-interval '45 minutes' and now()
+    and coalesce((select not partial and status='ok' and ran_at between now()-interval '45 minutes' and now()
+      from public.square_poll_log where not dry_run order by ran_at desc limit 1),false) healthy
+  from square_count_guard.state st where st.singleton
+), purchases as (
+  select supplier,invoice_date,invoice_date-lag(invoice_date) over(partition by supplier order by invoice_date) gap
+  from (select distinct supplier,invoice_date from public.processed_invoices cross join clock
+    where invoice_date between d-105 and d and invoice_number is not null
+      and (booked_count>0 or line_count>0) and invoice_number !~* '^BR?O[0-9]+$') f
+), frequency as (
+  select supplier,count(*) bill_count,max(invoice_date) last_bill,
+    case when count(*)>=4 then round((percentile_cont(.5) within group(order by gap))::numeric)::int end typical_days
+  from purchases group by supplier
+), billing as (
+  select supplier,case when count(*)=2 and min(days)=max(days) and min(days) between 0 and 120
+    then min(days) end observed_terms
+  from (
+    select supplier,days,row_number() over(partition by supplier order by invoice_date desc,invoice_number) rn
+    from (select supplier,invoice_number,invoice_date,
+      case when min(due_date)=max(due_date) then min(due_date)-invoice_date end days
+      from public.processed_invoices cross join clock
+      where invoice_date between d-105 and d and invoice_number is not null
+        and (booked_count>0 or line_count>0) and invoice_number !~* '^BR?O[0-9]+$'
+      group by supplier,invoice_number,invoice_date) bills
+  ) recent where rn<=2 group by supplier
 ), pilot as (
   -- Closed list. New products need explicit review, even within Pantry.
   select i.id,i.name,i.count_unit,i.shelf_life_days, m.vendor,m.pack,m.unique_pack,
-         m.sources, s.name supplier, a.payment_terms, sch.lead_days,sch.order_cycle_days,
+         m.sources, s.name supplier, f.typical_days,f.bill_count,f.last_bill,b.observed_terms,
+         (select case when count(*)=1 and min(vi.upc) ~ '^[0-9]{8,14}$' then right(min(vi.upc),4) end
+          from public.square_sync_map sm join public.square_variation_identity vi on vi.variation_id=sm.square_variation_id
+          where sm.stock_item_id=i.id and sm.sync_inventory and vi.live) barcode_end,
+         carton.carton_size,carton.carton_consistent,carton.smallest_qty, a.payment_terms, sch.lead_days,sch.order_cycle_days,
          sch.order_days,sch.delivery_days,sch.cutoff_local,sch.schedule_confirmed_on,
          sch.min_order_value,sch.min_order_confirmed,sch.min_order_units,
          sch.free_delivery_over,sch.delivery_fee,sch.standing_order,
@@ -20,6 +52,16 @@ with clock as (
       count(distinct supplier_id)+max((supplier_id is null)::int) sources
     from public.supplier_product_map where stock_item_id=i.id) m on true
   join public.suppliers s on s.id=m.vendor and s.id in (22,38,39,67)
+  left join billing b on b.supplier=s.name
+  left join frequency f on f.supplier=s.name
+  left join lateral (
+    select max(ctn) carton_size, min(il.qty) smallest_qty,
+      count(*)=count(ctn) and count(distinct ctn)=1 and bool_and(mod(il.qty,nullif(ctn,0))=0) carton_consistent
+    from public.invoice_lines il cross join clock
+    cross join lateral (select substring(upper(il.description) from '[(]CTN[ ]*([0-9]{1,4})[)]')::int ctn) parsed
+    where il.stock_item_id=i.id and il.supplier=s.name and il.booked and il.qty>0
+      and il.invoice_date between d-105 and d
+  ) carton on true
   left join public.supplier_accounts a on a.supplier_id=s.id
   left join public.supplier_schedules sch on sch.supplier_key=case s.id when 67 then 'unique' else lower(s.name) end
   left join lateral (select pack_cost,pack_grams,last_seen_on,needs_review from public.supplier_prices
@@ -33,16 +75,16 @@ with clock as (
 ), anchors as (
   -- A stocktake replaces the previous balance. Apply only strictly later
   -- movements, matching v_stock_on_hand including its ID tie-breaker.
-  select p.id, a.occurred_at live_at,a.qty_base live_qty,
+  select p.id, a.occurred_at live_at,a.qty_base live_qty,a.source live_source,
     b.occurred_at prior_at,b.qty_base prior_qty
   from pilot p cross join clock
   left join lateral (
-    select occurred_at,qty_base from public.stock_ledger
+    select occurred_at,qty_base,source from public.stock_ledger
     where stock_item_id=p.id and movement_type='stocktake' and occurred_at<=now()
     order by occurred_at desc,id desc limit 1
   ) a on true
   left join lateral (
-    select occurred_at,qty_base from public.stock_ledger
+    select occurred_at,qty_base,source from public.stock_ledger
     where stock_item_id=p.id and movement_type='stocktake'
       and occurred_at<((d-28)::timestamp at time zone 'Australia/Melbourne')
       and created_at<((d-28)::timestamp at time zone 'Australia/Melbourne')
@@ -74,15 +116,25 @@ with clock as (
   where l.stock_item_id in(select id from pilot) and l.occurred_at<=now()
   group by l.stock_item_id
 ), rows as (
-  select p.*,m.prior_first,m.prior_balance,coalesce(m.prior7,0) prior7,
+  select p.*,
+    coalesce((select healthy from sync),false) and a.live_at between now()-interval '7 days' and now()
+      and m.balance between 0 and 9999 and m.balance=trunc(m.balance)
+      and exists(select from square_count_guard.events e
+        join public.square_sync_map sm on sm.square_variation_id=e.variation and sm.sync_inventory and sm.stock_item_id=e.item_id
+        where e.item_id=p.id and e.outcome in ('imported','recovered') and e.counted_at=a.live_at
+          and a.live_source='square-count:'||e.event_id and e.units=a.live_qty
+          and not exists(select from square_count_guard.events h where h.variation=e.variation and h.outcome like 'review%'))
+      and not exists(select from public.stock_ledger l where l.stock_item_id=p.id and l.movement_type<>'sale'
+        and (l.occurred_at>a.live_at or (l.created_at>a.live_at and l.movement_type='delivery'))) square_ready,
+    m.prior_first,m.prior_balance,coalesce(m.prior7,0) prior7,
     coalesce(m.prior28,0) prior28,coalesce(m.prior56,0) prior56,
     coalesce(m.booked28,0) booked28,coalesce(m.invoiced_week,0) invoiced_week,m.balance,m.counted,m.received,m.first_seen,coalesce(m.sold7,0) sold7,
     coalesce(m.sold28,0) sold28,coalesce(m.sold56,0) sold56,
     exists(select 1 from public.v_order_requests r where r.stock_item_id=p.id and r.effective_status='on_order') pending,
     exists(select 1 from public.delivery_tasks t where t.stock_item_id=p.id and t.status='open' and t.kind in ('count','boxsize')) issue
-  from pilot p left join movements m using(id)
+  from pilot p join anchors a using(id) left join movements m using(id)
 )
-select jsonb_build_object('asof',now(),'day',(select d from clock),'calendar',
+select jsonb_build_object('asof',now(),'sync_checked',(select checked_at from sync),'sync_ok',(select healthy from sync),'day',(select d from clock),'calendar',
   (select jsonb_object_agg(cal_date,day_type) from public.demand_calendar cross join clock
     where cal_date>=d and cal_date<d+153),'items',
   coalesce(jsonb_agg(to_jsonb(rows) order by supplier,name),'[]'::jsonb)) from rows
