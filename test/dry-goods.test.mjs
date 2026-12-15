@@ -36,3 +36,33 @@ test('a new product does not use missing weeks as zero sales',()=>{
   assert.equal(r.packs,1);
   assert.equal(r.value,3273);
 });
+test('invoice booking needs explicit reconciliation even for a physical count',()=>{
+  assert.equal(line({invoiced_week:12}).packs,null);
+  assert.equal(line({invoiced_week:12},{stock:8,incoming:12,reconciled:true}).packs,1);
+});
+test('open balances deduct receipts and cancellations and reject double entry',()=>{
+  const orders='PO1 18 4 2 2026-12-19\nPO2 2 2 0 2026-12-14';
+  assert.equal(line({pending:true},{stock:8,orders}).packs,1);
+  assert.equal(line({},{stock:8,orders,incoming:0}).packs,null);
+  for(const bad of ['po1 4 0 0 2026-12-18','A 12 11 2 2026-12-18','B 4 0 0 2026-12-20','B 4 0 0 2026-12-14','B 4 0 0 2026-02-30','B 4 ? 0 unknown','C 2 1']){
+    assert.equal(line({},{stock:8,orders:orders+'\n'+bad}).packs,null);
+  }
+});
+test('holiday scenario only changes school days within coverage',()=>{
+  const calendar={'2026-12-15':'public_holiday','2026-12-16':'school_holiday','2026-12-29':'school_holiday'};
+  const params={lead:4,cycle:7,calendar,school:150};
+  assert.equal(line({},{stock:4,incoming:0},params).packs,3);
+  assert.equal(line({},{stock:5,incoming:0},params).packs,2);
+  assert.equal(line({},undefined,{...params,school:151}).packs,null);
+  assert.equal(line({},undefined,{...params,school:''}).packs,null);
+});
+test('replay uses old inputs only, gates short or negative histories',()=>{
+  const x={prior_first:'2026-08-01',prior_balance:4,prior7:7,prior28:28,prior56:56};
+  const replay=extra=>ctx.dryReplay({...x,...extra},'2026-12-15');
+  assert.equal(replay({sold28:900,booked28:999,balance:22}).units,27);
+  assert.equal(replay({}).forecast,28);
+  assert.equal(replay({prior_balance:-1}),null);
+  assert.equal(replay({prior_first:'2026-11-01'}),null);
+  const sql=readFileSync(new URL('../db/migrations/20261224_grocer_shadow.sql',import.meta.url),'utf8');
+  assert.match(sql,/day<d-28 and l.created_at</);
+});

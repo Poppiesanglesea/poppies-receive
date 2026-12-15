@@ -35,21 +35,35 @@ with clock as (
     max(l.occurred_at) filter(where l.movement_type='stocktake') counted,
     max(l.occurred_at) filter(where l.movement_type='delivery') received,
     min(l.occurred_at) first_seen,
+    -- Replay at the start of the last 28 complete local days. Late imports
+    -- are unavailable at that point even when their invoice is backdated.
+    min(day) filter(where known) prior_first,
+    sum(l.qty_base) filter(where known) prior_balance,
+    -sum(l.qty_base) filter(where known and l.movement_type='sale' and day>=d-35) prior7,
+    -sum(l.qty_base) filter(where known and l.movement_type='sale' and day>=d-56) prior28,
+    -sum(l.qty_base) filter(where known and l.movement_type='sale' and day>=d-84) prior56,
+    sum(l.qty_base) filter(where l.movement_type='delivery' and day>=d-28 and day<d) booked28,
+    sum(l.qty_base) filter(where l.movement_type='delivery' and day>=d-7 and l.source like 'invoice:%') invoiced_week,
     -sum(l.qty_base) filter(where l.movement_type='sale' and day>=d-7 and day<d) sold7,
     -sum(l.qty_base) filter(where l.movement_type='sale' and day>=d-28 and day<d) sold28,
     -sum(l.qty_base) filter(where l.movement_type='sale' and day>=d-56 and day<d) sold56
   from public.stock_ledger l cross join clock
   cross join lateral (select (l.occurred_at at time zone 'Australia/Melbourne')::date as day) dt
+  cross join lateral (select day<d-28 and l.created_at<((d-28)::timestamp at time zone 'Australia/Melbourne') as known) k
   where l.stock_item_id in(select id from pilot) and l.occurred_at<=now()
   group by l.stock_item_id
 ), rows as (
-  select p.*,m.balance,m.counted,m.received,m.first_seen,coalesce(m.sold7,0) sold7,
+  select p.*,m.prior_first,m.prior_balance,coalesce(m.prior7,0) prior7,
+    coalesce(m.prior28,0) prior28,coalesce(m.prior56,0) prior56,
+    coalesce(m.booked28,0) booked28,coalesce(m.invoiced_week,0) invoiced_week,m.balance,m.counted,m.received,m.first_seen,coalesce(m.sold7,0) sold7,
     coalesce(m.sold28,0) sold28,coalesce(m.sold56,0) sold56,
     exists(select 1 from public.v_order_requests r where r.stock_item_id=p.id and r.effective_status='on_order') pending,
     exists(select 1 from public.delivery_tasks t where t.stock_item_id=p.id and t.status='open' and t.kind in ('count','boxsize')) issue
   from pilot p left join movements m using(id)
 )
-select jsonb_build_object('asof',now(),'day',(select d from clock),'items',
+select jsonb_build_object('asof',now(),'day',(select d from clock),'calendar',
+  (select jsonb_object_agg(cal_date,day_type) from public.demand_calendar cross join clock
+    where cal_date>=d and cal_date<d+153),'items',
   coalesce(jsonb_agg(to_jsonb(rows) order by supplier,name),'[]'::jsonb)) from rows
 $pilot$;
 revoke all on function public.grocer_shadow_v1() from public, anon, authenticated;
