@@ -83,7 +83,7 @@ const REQ: [string, number | "num" | "any"][] = [["id", "num"], ["name", 200], [
 // v47 (15 Dec 2026): each label carries its Square name and shelf price (db/migrations/20261231_label_square_price.sql).
 // The database decides `state`; a price and unit pass only for "ok", so the page can't show a price staff shouldn't
 // print. From a database without the migration the field is absent and the page shows the row as before.
-const SQ_STATES = ["ok", "no_price", "archived", "inactive", "not_found", "not_linked"];
+const SQ_STATES = ["ok", "no_price", "archived", "inactive", "stale", "not_found", "not_linked"];
 const squareLine = (x: any) => {
   const state = SQ_STATES.includes(x?.state) ? x.state : "not_found";
   if (state === "not_found" || state === "not_linked") return { state };
@@ -97,9 +97,9 @@ const squareLine = (x: any) => {
 };
 const labelFields = (x: unknown) => {
   const o: Record<string, unknown> = pick(x, [["receipt_id", 60], ["kind", 10], ["supplier", 200], ["department", 40],
-    ["at", 40], ["description", 300], ["revision","num"]]);
+    ["at", 40], ["description", 300], ["revision","num"], ["printed_at", 40]]);
   const sq = (x as any)?.square;
-  if (Array.isArray(sq)) o.square = sq.slice(0, 50).filter(isObj).map(squareLine);
+  if (Array.isArray(sq)) o.square = sq.slice(0, 150).filter(isObj).map(squareLine);   // same 150 as the SQL, which sends problems first
   return o;
 };
 export function shapeShift(d: any) {
@@ -134,6 +134,9 @@ export async function pilotRoute(rpc: Rpc, method: string, path: string, readBod
       p_receipt: b.receipt_id, p_printed: b.printed, p_revision: b.revision
     });
     if (error || !isObj(data)) return { status: 503, body: { error: "Refresh Today to check whether this saved." } };
+    // v47: the database refuses to mark a receipt printed while any of its Square lines needs checking.
+    if (data.ok !== true && data.reason === "check_required")
+      return { status: 409, body: { error: "Some items on this delivery need checking with Josh before printing.", check_required: true } };
     if (data.ok !== true) return { status: 409, body: { error: "The label list changed. Refresh Today." } };
     return { status: 200, body: { ok: true } };
   }

@@ -187,3 +187,24 @@ test('shift v47: label `square` passes only allowlisted fields, and a price only
   assert.equal(r.body.labels_ready[0].revision, 0);
   assert.ok(!('square' in r.body.labels_printed[0]), 'older database: field stays absent');
 });
+
+test('shift v47: stale state, printed_at, the 150-line limit, and a check_required refusal (15 Dec 2026)', async () => {
+  const many = Array.from({ length: 160 }, (_, i) => ({ state: 'ok', item: 'L' + i, price: 2 }));
+  const { rpc } = rpcStub({ data: { labels_ready: [{ receipt_id: 'r', kind: 'photo', revision: 0,
+      square: [{ state: 'stale', item: 'Old Sync Honey', variation: 'Jar', price: 11, per: 'each' }] },
+    { receipt_id: 'big', kind: 'photo', revision: 0, square: many }],
+    labels_printed: [{ receipt_id: 'p', kind: 'count', revision: 1, printed_at: '2026-12-15T09:00:00Z', square: [] }] }, error: null });
+  const r = await go(rpc, 'GET', '/shift');
+  assert.deepEqual(r.body.labels_ready[0].square, [{ state: 'stale', item: 'Old Sync Honey', variation: 'Jar' }]);
+  assert.equal(r.body.labels_ready[1].square.length, 150);
+  assert.equal(r.body.labels_printed[0].printed_at, '2026-12-15T09:00:00Z');
+  const refused = rpcStub({ data: { ok: false, reason: 'check_required' }, error: null });
+  const u = '11111111-1111-4111-8111-111111111111';
+  const x = await go(refused.rpc, 'POST', '/shift/label', { receipt_id: u, printed: true, revision: 0 });
+  assert.equal(x.status, 409);
+  assert.equal(x.body.check_required, true);
+  const stale = rpcStub({ data: { ok: false }, error: null });
+  const y = await go(stale.rpc, 'POST', '/shift/label', { receipt_id: u, printed: false, revision: 0 });
+  assert.equal(y.status, 409);
+  assert.ok(!y.body.check_required);
+});

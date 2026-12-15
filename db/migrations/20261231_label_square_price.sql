@@ -1,16 +1,19 @@
 -- Labels to print: the Square item name and shelf price on each row (port of PR #70 to the v46 base, 15 Dec 2026).
--- Each label item gains `square`: one entry per Square variation on that receipt's new-stock lines (skipped lines left
+-- Each label item gains `printed_at` (when it was ticked, null otherwise) and `square`: one entry per Square variation on that receipt's new-stock lines (skipped lines left
 -- out, the same variation once). Every entry has a `state`, decided here so the page never shows a price it shouldn't:
 --   ok          linked, in the synced catalogue, live, not archived, price above $0  -> item, variation, price, per
 --   no_price    Square has no fixed price (variable pricing or not set)              -> item, variation; no price
 --   archived    archived in Square                                                    -> item, variation; no price
 --   inactive    no longer live in Square                                              -> item, variation; no price
 --   not_found   the variation id is not in the synced catalogue                       -> nothing else
+--   stale       the synced copy is missing its sync time or is over 48 hours old     -> item, variation; no price
 --   not_linked  the line has no Square variation yet                                  -> nothing else
 -- `per` is 'per kg' or 'each' only when exactly one stock item maps to the variation and its count unit says so;
 -- otherwise null and the page shows no unit (the same words the produce shelf tags use).
--- Unchanged: who may tick a label, Mark printed / Undo and the revision check (shift_label_set is not touched; the
--- guard below refuses to run if it differs from the reviewed body), and which receipts are listed (shift_handover).
+-- A receipt is resolved only when it has at least one entry and every entry is ok. shift_label_set now refuses to
+-- mark an unresolved receipt printed ({"ok":false,"reason":"check_required"}); Undo (printed=false) and the revision
+-- check are unchanged. The guard refuses to run unless both functions are the reviewed 20261220 bodies.
+-- Unchanged: which receipts are listed (shift_handover).
 -- Safe with the live Edge build (v46): its allowlist drops the new field until the v47 build ships.
 -- Roll back: db/rollback/20261231_label_square_price_rollback.sql (restores the 20261220 body, md5-checked).
 
@@ -34,14 +37,15 @@ do $guard$ begin
          ('square_variation_identity','variation_name','text'), ('square_variation_identity','price','numeric'),
          ('square_variation_identity','live','boolean'), ('square_variation_identity','is_archived','boolean'),
          ('square_sync_map','stock_item_id','bigint'), ('square_sync_map','square_variation_id','text'),
-         ('stock_items','id','bigint'), ('stock_items','count_unit','text'))) <> 14 then
+         ('square_variation_identity','synced_at','timestamp with time zone'),
+         ('stock_items','id','bigint'), ('stock_items','count_unit','text'))) <> 15 then
     raise exception 'label_square_price refused: a column this reads is missing or has another type';
   end if;
 end $guard$;
 
 insert into public.function_backup (label, fn_name, signature, definition)
 select 'pre-label-square-price-2026-12-15', p.proname, pg_get_function_identity_arguments(p.oid), pg_get_functiondef(p.oid)
-  from pg_proc p where p.oid = 'public.shift_label_board()'::regprocedure
+  from pg_proc p where p.oid in ('public.shift_label_board()'::regprocedure, 'public.shift_label_set(uuid,boolean,integer)'::regprocedure)
    and not exists (select 1 from public.function_backup b where b.label = 'pre-label-square-price-2026-12-15' and b.fn_name = p.proname);
 
 create function public.shift_label_square(p_receipt uuid)
@@ -55,6 +59,7 @@ returns jsonb language sql stable security definer set search_path = pg_catalog,
     select ln.line_no, vi.item_name, nullif(nullif(btrim(vi.variation_name), ''), 'Regular') as variation, vi.price,
            case when ln.square_variation_id is null then 'not_linked'
                 when vi.variation_id is null then 'not_found'
+                when vi.synced_at is null or vi.synced_at < now() - interval '48 hours' then 'stale'
                 when coalesce(vi.is_archived, false) then 'archived'
                 when vi.live is not true then 'inactive'
                 when vi.price is null or vi.price <= 0 then 'no_price'
@@ -70,7 +75,9 @@ returns jsonb language sql stable security definer set search_path = pg_catalog,
            when state = 'ok' then jsonb_build_object('state', state, 'item', item_name, 'variation', variation, 'price', price, 'per', per)
            else jsonb_build_object('state', state, 'item', item_name, 'variation', variation) end
          order by line_no) filter (where line_no is not null), '[]'::jsonb)
-    from (select * from shaped order by line_no limit 50) x
+    -- At most 150 (the Edge limit too), problems first, so a problem late in a long receipt is never cut off
+    -- (shift_label_set relies on this).
+    from (select * from shaped order by state = 'ok', line_no limit 150) x
 $$;
 
 create or replace function public.shift_label_board()
@@ -78,7 +85,8 @@ returns jsonb language sql stable security definer set search_path = pg_catalog,
   with h as materialized (select public.shift_handover() as data),
   items as (
     select x.item || jsonb_build_object('revision',coalesce(c.revision,0),
-                                        'square',public.shift_label_square((x.item->>'receipt_id')::uuid)) as item,
+                                        'square',public.shift_label_square((x.item->>'receipt_id')::uuid),
+                                        'printed_at',case when c.printed then c.changed_at end) as item,
            coalesce(c.printed,false) as printed,x.pos
     from h cross join lateral jsonb_array_elements(h.data->'labels_ready') with ordinality x(item,pos)
     left join public.shift_label_checks c on c.receipt_id=(x.item->>'receipt_id')::uuid
@@ -88,5 +96,32 @@ returns jsonb language sql stable security definer set search_path = pg_catalog,
     'labels_printed',coalesce((select jsonb_agg(item order by pos) from items where printed),'[]'::jsonb))
   from h
 $$;
-revoke all on function public.shift_label_square(uuid), public.shift_label_board() from public, anon, authenticated;
-grant execute on function public.shift_label_square(uuid), public.shift_label_board() to service_role;
+-- The 20261220 body plus one check: printing needs a resolved receipt (see header). Undo is never blocked.
+create or replace function public.shift_label_set(p_receipt uuid,p_printed boolean,p_revision integer)
+returns jsonb language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare v integer; sq jsonb;
+begin
+  if p_receipt is null or p_printed is null or p_revision is null or p_revision < 0 then
+    return jsonb_build_object('ok',false);
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('shift-label:'||p_receipt::text,0));
+  if not exists (select 1 from jsonb_array_elements(public.shift_handover()->'labels_ready') x
+                 where x->>'receipt_id'=p_receipt::text) then
+    return jsonb_build_object('ok',false);
+  end if;
+  if p_printed then
+    sq := public.shift_label_square(p_receipt);
+    if jsonb_array_length(sq) = 0 or exists (select 1 from jsonb_array_elements(sq) e where e->>'state' is distinct from 'ok') then
+      return jsonb_build_object('ok',false,'reason','check_required');
+    end if;
+  end if;
+  select revision into v from public.shift_label_checks where receipt_id=p_receipt;
+  if coalesce(v,0) <> p_revision or (v is null and not p_printed) then
+    return jsonb_build_object('ok',false);
+  end if;
+  insert into public.shift_label_checks(receipt_id,printed,revision) values(p_receipt,p_printed,1)
+  on conflict(receipt_id) do update set printed=p_printed,revision=shift_label_checks.revision+1,changed_at=now();
+  return jsonb_build_object('ok',true);
+end $$;
+revoke all on function public.shift_label_square(uuid), public.shift_label_board(), public.shift_label_set(uuid,boolean,integer) from public, anon, authenticated;
+grant execute on function public.shift_label_square(uuid), public.shift_label_board(), public.shift_label_set(uuid,boolean,integer) to service_role;
