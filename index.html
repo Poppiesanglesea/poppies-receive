@@ -339,11 +339,26 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 #dry h3{margin:5px 0 10px;line-height:1.3}
 #dry .card{margin:12px 0;padding:17px}
 #dry small,#dry .dry-facts{color:#585d58;font-size:14px}
+.receive-step{font-weight:600;color:var(--brand);font-size:14px;margin-bottom:16px}
+.receive-step progress{accent-color:var(--brand);display:block;width:100%;height:9px;margin:5px 0}
+.receipt-match{padding:14px 16px;background:#fff6e4;color:#563c15;border-radius:14px;line-height:1.5;margin-bottom:14px}
+.receipt-match summary{cursor:pointer;font-weight:650}
+.receipt-match button{margin-top:10px}
+#shift-next button{display:block;width:100%;margin:0 0 12px;text-align:left;white-space:normal;overflow-wrap:anywhere;border-color:#8db09c}
+#shift-next button:after{content:"→";float:right}
+.stock-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:18px}
+.stock-actions button{min-height:55px;font-size:16px;padding:10px 6px;white-space:normal}
+@media(min-width:720px){.stock-actions{grid-template-columns:repeat(4,1fr)}}
 #waste-form{background:white;border:1px solid #dedfd9;border-radius:16px;padding:14px;margin:12px 0}
 #waste-form label{display:block;margin:12px 0 6px;font-weight:600}
 #waste-form input,#waste-form select{margin-top:5px;min-width:0}
 #waste-form button{margin-top:6px}
 #waste-save,#waste-results button{width:100%}
+.waste-amount{display:grid;grid-template-columns:minmax(146px,1.6fr) minmax(78px,1fr);gap:10px}
+.waste-step{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:4px}
+#waste-form .waste-step button{font-size:22px;padding:4px;margin:0;background:#e4efe7;color:var(--brand);min-height:46px}
+#waste-form .waste-step input{text-align:center;padding:4px;margin:0}
+@media(max-width:360px){.waste-amount{grid-template-columns:1fr}}
 #waste-results button{text-align:left;overflow-wrap:anywhere}
 #waste-status{color:var(--bad)}
 #dry details summary{cursor:pointer;padding:13px 0;font-weight:600}
@@ -354,6 +369,24 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 #dry [role=status],#dry [id^=dry-total]{font-size:14px;color:#724310}
 #dry strong{color:var(--brand)}
 #dry .dry-risk{color:var(--bad)}
+@media(max-width:740px){
+  .card>table.invoice-lines{min-width:0}
+  .invoice-lines,.invoice-lines tbody,.invoice-lines td{display:block;width:100%;min-width:0}
+  .invoice-lines thead{display:none}
+  .invoice-lines tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .invoice-lines td{padding:0;border:none;overflow-wrap:anywhere}
+  .invoice-lines td:first-child,.invoice-lines td:last-child{grid-column:1/-1}
+  .invoice-lines tr:not(.sub) td:before{display:block;font-size:14px;font-weight:600}
+  .invoice-lines td:first-child:before{content:"Product"}
+  .invoice-lines td:nth-child(2):before{content:"How many"}
+  .invoice-lines td:nth-child(3):before{content:"Unit"}
+  .invoice-lines td:nth-child(4):before{content:"Cost each"}
+  .invoice-lines tr.sub{padding:8px 0 16px;margin-bottom:16px;border-bottom:1px solid #ccd5ce}
+  .invoice-lines tr.sub td:before{content:none}
+  .invoice-lines tr.sub div{flex-wrap:wrap}
+  .invoice-lines tr.sub input:first-child{flex-basis:100%!important}
+  .invoice-lines input{min-width:0;width:100%;padding:8px;font-size:16px!important}
+}
 </style>
 </head>
 <body>
@@ -457,19 +490,71 @@ function tabsShow(show, home = !show) {
   if (h) h.className = home ? "" : "hidden";
   drawTabs();
 }
+function stockDraft(){
+  if(SCREEN==="waste-entry") return wasteSession;
+  if(SCREEN==="low-entry") return LOWF;
+  return null;
+}
+function stockDirty(){
+  const f=stockDraft();
+  return !!(f&&(f.dirty||f.pending||f.payload||f.sig));
+}
+function allowStockExit(){
+  const f=stockDraft();
+  if(!f) return true;
+  if(f.pending){
+    const el=document.getElementById(SCREEN==="waste-entry"?"waste-status":"low-msg");
+    if(el) el.textContent="Saving… Please wait for confirmation before leaving.";
+    return false;
+  }
+  if(stockDirty()&&!confirm(f.payload||f.sig?
+    "Your last save wasn’t confirmed. Cancel to stay and try again (it won’t be saved twice). OK to leave and check the list later.":
+    "Discard this unfinished entry?")) return false;
+  if(SCREEN==="waste-entry"){clearTimeout(f.timer);wasteSession=null}
+  else LOWF=null;
+  SCREEN=null;
+  return true;
+}
+function stockBack(){
+  const low=SCREEN==="low-entry";
+  const back=stockDraft()?.back;
+  if(!allowStockExit()) return;
+  if(back && TAB==="find"){
+    productScreen();
+    document.getElementById("history-q").value=back.query;
+    productRun={view:VIEW,items:back.items};
+    return productDetail(back.index);
+  }
+  return low?lowScreen():homeScreen();
+}
+function productOrigin(item){
+  if(!item||productRun?.view!==VIEW||productRun.item!==item) return null;
+  const index=productRun.items?.indexOf(item)??-1;
+  return index<0?null:{index,items:productRun.items,query:document.getElementById("history-q").value};
+}
+window.addEventListener?.("beforeunload",e=>{
+  if(stockDirty()||S.preparing||S.sending||S.photos.length&&!S.receipt){e.preventDefault();e.returnValue=""}
+});
 function editingShift() {
+  if(stockDirty()) return true;
   if (typeof retailForm!=="undefined" && retailForm && document.getElementById("retail-form")) return true;
   if (SCREEN === "use-by") return !!UBF && Object.keys(UBF.picks).some(k=>!UBF.saved[k]);
   return ["note-form","claim-form","enq-form","cal-form","cal-edit"].includes(SCREEN);
 }
 function goTab(t) {
-  if (editingShift() && typeof confirm === "function" && !confirm("Leave this form? Unsaved changes will be lost.")) return;
+  if(!allowStockExit()) return false;
+  if (editingShift() && typeof confirm === "function" && !confirm("Leave this form? Unsaved changes will be lost.")) return false;
   CLAIM_PICK = false; TAB = TABS.includes(t) ? t : "today"; homeScreen(); }
 // 15 minutes idle: back to Today (never during the line check)
 let idleT; function idle(){ clearTimeout(idleT); idleT = setTimeout(() => { if (!S.receipt && !editingShift()) { TAB = "today"; homeScreen(); } }, 15*60*1000); }
 async function homeScreen() {
   dryTrial=null; // Discard private owner calculations on Back, navigation or idle reset.
   if (!KEY && !OWNER) return noKey();
+  if(S.sending||S.preparing){
+    const status=document.getElementById("photo-count");
+    if(status) status.textContent=S.sending?"Sending… Please wait before leaving.":"Preparing photo… Please wait before leaving.";
+    return;
+  }
   // Leaving the line check: the delivery can be reopened from Recent deliveries, but edits made here are lost.
   if (S.receipt && REC && REC.id === S.receipt && document.getElementById("go") && typeof confirm === "function"
       && !confirm("Leave this delivery without sending it? You can reopen it from Recent deliveries, but changes made here will be lost.")) return;
@@ -494,6 +579,24 @@ function jumpTo(id) {
 }
 // A summary only of known work. Missing replies never imply an empty queue.
 var workState;
+function deliveryQueue(cards){
+  const age=c=>Math.max(-1,...openJobs(c,["tag","count"]).map(t=>jobAge(t)??-1));
+  return cards.filter(c=>openJobs(c,["tag","count"]).length)
+    .sort((a,b)=>Number(!!a.practice)-Number(!!b.practice)||age(b)-age(a));
+}
+function nextShiftJob(w){
+  const date=w.dates?.[0];
+  const due=date&&NOTES.open.find(n=>n.id===date&&n.use_by<=melDate(0));
+  if(due) return {group:"dates",title:"Check use-by · "+(due.item||"due now")+(w.dates.length>1?" + "+(w.dates.length-1)+" more":""),run:()=>jumpTo("note"+Number(date))};
+  if(w.resume&&!w.resume.practice) return {group:"resume",title:"Resume · "+w.resume.supplier,run:resumeWork};
+  const c=w.open?.find(x=>!x.practice);
+  if(c) return {title:"Start next delivery · "+c.supplier,run:()=>deliveryScreen(c.source_id)};
+
+}
+function startShiftJob(){
+  if(workState?.view!==VIEW||document.getElementById("today-upd")?.innerHTML) return;
+  nextShiftJob(workState)?.run();
+}
 function workUpdate(key, value) {
   const box=document.getElementById("work-summary");
   if(!box || !workState || workState.view!==VIEW) return;
@@ -501,12 +604,17 @@ function workUpdate(key, value) {
   w[key]=value;
   const links=[];
   const add=(n,label,action)=>{ if(n>0) links.push('<button class="secondary small" onclick="'+action+'">'+label+' · '+n+'</button>'); };
-  add(w.dates?.length,"Check dates","jumpTo('note"+Number(w.dates?.[0])+"')");
+  const job=!document.getElementById("today-upd")?.innerHTML&&nextShiftJob(w);
+  if(job?.group!=="dates") add(w.dates?.length,"Check dates","jumpTo('note"+Number(w.dates?.[0])+"')");
   add(w.matches,"Match products","showMatches()");
   add(w.labels,"Print labels","jumpTo('labels')");
   add(w.tasks,"Handover","jumpTo('notes-head')");
   if(key==="finished" && w.open) dlvBar(w.open);
-  const resume=w.resume;
+  const next=document.getElementById("shift-next");
+  if(next){
+    next.innerHTML=job?'<button class="secondary" onclick="startShiftJob()">'+esc(job.title)+'</button>':"";
+  }
+  const resume=job?.group!=="resume"&&w.resume;
   box.innerHTML=(resume?'<button class="secondary small" onclick="resumeWork()">Resume · '+esc(resume.supplier)+'</button>':"")+
     (links.length?'<div class="quick-work">'+links.join("")+'</div>':"");
 }
@@ -557,14 +665,15 @@ function focusGuide(){
 }
 function nextGuide(c,retail=false) {
   const lines=retail ? c.lines.filter(l=>l.status==="open") : openJobs(c,["tag","count"]);
-  const first=retail ? lines[0] : lines.find(t=>t.kind==="tag")||lines[0];
+  const first=retail ? lines[0] : [...lines].sort((a,b)=>
+    (jobAge(b)??-1)-(jobAge(a)??-1)||Number(b.kind==="tag")-Number(a.kind==="tag"))[0];
   if(!first) return '<div class="note ok">No more '+(retail?"matches":"tags or counts")+' for staff on this delivery.</div>';
   const label=retail?"Check match":first.kind==="tag"?"Change shelf tag":"Check quantity";
   const name=retail?first.description:first.info?.name||first.info?.description;
   return '<button class="guide-next" onclick="jumpTo(\'job-'+Number(retail?first.unmatched_id:first.id)+'\')"><span>'+plural(lines.length,'job')+' left · '+label+'</span><strong>'+esc(name||c.supplier)+'</strong></button>';
 }
-function askJosh(context=""){
-  noteForm({kind:"unfinished",ask:true,context:String(context).slice(0,100)});
+function askJosh(context="",sid=null){
+  noteForm({kind:"unfinished",ask:true,context:String(context).slice(0,100),back:sid?{delivery:sid}:null});
 }
 async function ownerAged(v){
   if(!OWNER_OK) return;
@@ -602,10 +711,10 @@ function openQuestion(id){ requestedQuestion=id;goTab("today"); }
 function shiftStart() {
   return `<div class="shift-head"><h2>Today</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div>`;
 }
-function openEnquiries() { goTab("stock"); jumpTo("enquiry-head"); }
+function openEnquiries() { if(goTab("stock")!==false) jumpTo("enquiry-head"); }
 function todayTab() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div id="dlv-bar"></div><div id="work-summary"></div><div id="calstrip"><span class="muted">Loading calendar…</span></div>
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div id="dlv-bar"></div><div id="shift-next"></div><div id="work-summary"></div><div id="calstrip"><span class="muted">Loading calendar…</span></div>
   <div class="shift-actions today-actions"><button class="primary" onclick="calendarScreen()">Open calendar</button><button class="secondary" onclick="goTab('stock')">Low stock</button></div>
   <div class="nhead" id="notes-head"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="noteForm({ kind: 'use_soon' })">Add use-by date</button><button class="secondary small" onclick="askJosh()">Ask Josh</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
   <div id="labels"></div><div id="dlv"></div><div id="retail"></div><div id="donetoday"></div>
@@ -625,6 +734,7 @@ function todayRange() { const from = calAdd(melDate(0), -14); return { from, to:
 function todayWant(r) { return new Set(["/notes", "/deliveries", "/retail-lines", "/shift", `/calendar?from=${r.from}&to=${r.to}`]); }
 function todayLoaders() {
   workState={view:VIEW};
+  const next=document.getElementById("shift-next"); if(next) next.innerHTML="";
   const panel=document.getElementById("work-summary");
   if(panel) panel.innerHTML="";
   loadNotes(); loadRetail(); loadDeliveries(); loadShiftBits(); loadCalStrip();
@@ -659,7 +769,7 @@ async function todayLoad() {
 async function deliveriesTab() {
   const pick = CLAIM_PICK && claimPilotOpen();
   $(`${pick ? `<div class="note" id="claim-pick" style="margin:0 0 14px"><b>Report a short or damaged delivery.</b> In <b>Recent deliveries</b> below, tap the delivery it came on, then tap <b>Short/damaged</b> on that line. Josh then tracks the credit or replacement with the supplier.
-  <div class="row" style="margin-top:8px"><button class="secondary small" onclick="claimPickOff()">Cancel</button></div></div>` : ""}<h2>New delivery</h2><p class="q">Check Recent deliveries below first. If the invoice is missing, choose a department to take photos.</p>
+  <div class="row" style="margin-top:8px"><button class="secondary small" onclick="claimPickOff()">Cancel</button></div></div>` : ""}<h2>New delivery</h2><p class="q"><button class="secondary small" onclick="jumpTo('rd-head')">Check recent deliveries first</button> If the invoice is missing, choose a department to take photos.</p>
   <div class="grid">${DEPTS.map(d=>`<button class="big dept" data-d="${d}" onclick="S.dept='${d}';supplierScreen()">${d}</button>`).join("")}</div>
   <div class="row" style="margin-top:12px">${claimPilotOpen() && !pick ? '<button class="secondary" onclick="claimReport()">Report short or damaged stock</button>' : ""}<button class="secondary" id="claims-top" onclick="claimsScreen()">Supplier claims</button></div>
   <h2 id="rd-head">Recent deliveries</h2><p class="muted" style="margin:-6px 0 10px">Deliveries from the last 14 days — retail and café. Tap one to see what came in; tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
@@ -671,9 +781,11 @@ async function deliveriesTab() {
   loadRetail();   // for the "Review waiting lines" buttons in the list
   RETRY = homeScreen;
   const v = VIEW;
+  RD.checked=null;
   const [r, rd] = await Promise.all([api("/recent"), api("/recent-deliveries")]);
   if (v !== VIEW || !document.getElementById("recent")) return; // navigated away while loading
   if (r.ok && r.body && typeof r.body.owner === "boolean") ownerSeen(r.body.owner);
+  RD.checked=rd.ok&&Array.isArray(rd.body?.recent)?Date.now():null;
   RD.photos = {}; for (const x of ((r.body && r.body.items) || [])) RD.photos[x.id] = x;
   RD.recent = (rd.ok && rd.body.recent) || []; RD.months = (rd.ok && rd.body.months) || []; const reopen = Object.keys(RD.open || {}); RD.open = {}; RD.err = !rd.ok;
   drawRecent();
@@ -681,7 +793,7 @@ async function deliveriesTab() {
 }
 // Find: Shelf prices with a department chip row. Produce = the Shelf prices list as before; Garden is a placeholder
 // for now; Gift Store is hidden for now. The last chip used is remembered on this device.
-const FIND_CHIPS = [{ id: "history", label: "History" }, { id: "produce", label: "Produce" }, { id: "garden", label: "Garden" }, { id: "gift", label: "Gift Store", hidden: true }];
+const FIND_CHIPS = [{ id: "history", label: "Products" }, { id: "produce", label: "Produce" }, { id: "garden", label: "Garden" }, { id: "gift", label: "Gift Store", hidden: true }];
 function findChip() {
   let c = null; try { c = localStorage.getItem("pd_find"); } catch (e) {}
   return FIND_CHIPS.some(x => x.id === c && !x.hidden) ? c : "produce";
@@ -693,9 +805,9 @@ function findChips() {
 function findPick(id) { try { localStorage.setItem("pd_find", id); } catch (e) {} TAB = "find"; homeScreen(); }
 // History is bounded and filtered by the v42 server.
 let productRun;
-function clearHistoryResults(){productRun=null;document.getElementById('history-list').innerHTML='';}
+function clearHistoryResults(){productRun=null;document.getElementById('history-list').innerHTML='';document.getElementById('history-prices').innerHTML='';}
 function productScreen(){
-  $(''+findChips()+'<h2>Product history</h2><form class="row" onsubmit="searchHistory();return false"><input id="history-q" oninput="clearHistoryResults()" type="search" aria-label="Name or barcode" placeholder="Name or barcode" maxlength="60" style="min-width:0;flex:1 1 200px"><button class="primary">Find</button><button type="button" class="secondary" onclick="scanHistory()">Scan</button></form><div id="history-list" aria-live="polite"></div>');
+  $(''+findChips()+'<h2>Find a product</h2><p class="q">Search by name or scan a barcode to check stock, recent deliveries and requests.</p><form class="row" onsubmit="searchHistory();return false"><input id="history-q" oninput="clearHistoryResults()" type="search" aria-label="Name or barcode" placeholder="Name or barcode" maxlength="60" style="min-width:0;flex:1 1 200px"><button class="primary">Search</button><button type="button" class="secondary" onclick="scanHistory()">Scan</button></form><div id="history-prices"></div><div id="history-list" aria-live="polite"></div>');
   productRun=null;
 }
 function scanHistory(){
@@ -706,36 +818,100 @@ function scanHistory(){
     searchHistory();
   });
 }
+function findFromPrices(scan=false){
+  const q=document.getElementById("pq")?.value||"";
+  try{localStorage.setItem("pd_find","history")}catch{}
+  productScreen();
+  document.getElementById("history-q").value=q;
+  if(scan) return scanHistory();
+  if(q.trim().length>=2) return searchHistory();
+  document.getElementById("history-q").focus();
+}
+async function findPrices(run,q){
+  if(/^\d{6,}$/.test(q)) return;
+  const r=await api("/prices/all",{inline:true,...stockTimeout(10000)});
+  if(run!==productRun||VIEW!==run.view) return;
+  const box=document.getElementById("history-prices");
+  if(!box) return;
+  if(!r.ok||!r.body?.ok||!Array.isArray(r.body.rows)){
+    box.textContent="Shelf prices unavailable. Check the register.";return;
+  }
+  const matches=priceFilter(r.body.rows.filter(row=>typeof row?.i==="string"),"Grocer",q);
+  if(!matches.length){box.innerHTML="";return}
+  const at=priceAt(r.body.checked_at);
+  box.innerHTML=`<details ${run.items?.length?"":"open"}><summary>Matching shelf prices (${matches.length})</summary>
+    <p class="muted">Check the product and size.${at?" Square list checked "+esc(at)+".":""}</p>
+    ${priceTable(matches.slice(0,12),true)}${matches.length>12?"<p>Showing the first 12. Add another word to narrow results.</p>":""}</details>`;
+}
+async function findBalance(run){
+  if(run.item.department!=="Grocer") return;
+  const r=await api("/wastage?item="+run.item.stock_item_id,{inline:true,cache:"no-store",...stockTimeout(8000)});
+  if(run!==productRun||VIEW!==run.view) return;
+  const target=r.ok&&r.body?.target,box=document.getElementById("product-balance");
+  if(!box) return;
+  box.textContent=Number.isSafeInteger(target?.balance)&&target.balance>0?
+    target.balance+" on hand ("+target.unit+"). Includes back stock. Check the shelf and storeroom.":
+    "Count unavailable here. Check Square before confirming stock.";
+}
+function historyUseBy(){
+  const item=productRun?.item;
+  if(!item||productRun.view!==VIEW) return;
+  noteForm({kind:"use_soon",dept:item.department==="Grocer"?"Grocer":null,product:item});
+}
 async function searchHistory(){
   const q=document.getElementById("history-q").value.trim(), box=document.getElementById("history-list");
   const run=productRun={view:VIEW};
+  const prices=document.getElementById("history-prices");
+  prices.hidden=false;prices.innerHTML="";
   if(q.length<2) {box.textContent="Enter at least two characters.";return;}
   box.textContent="Finding products…";
-  const r=await api("/order-items/search?q="+encodeURIComponent(q));
+  findPrices(run,q);
+  const r=await api("/order-items/search?q="+encodeURIComponent(q),{inline:true,...stockTimeout(10000)});
   if(run!==productRun || run.view!==VIEW) return;
   if(document.getElementById("history-q").value.trim()!==q){box.innerHTML="";return;}
   if(!r.ok || !Array.isArray(r.body)){box.innerHTML=loadErr(r,"products","searchHistory()");return;}
   run.items=r.body.filter(x=>Number.isSafeInteger(x.stock_item_id)&&x.stock_item_id>0);
+  renderProducts(run);
+}
+function renderProducts(run){
+  if(run!==productRun||run.view!==VIEW) return;
+  const box=document.getElementById("history-list");
+  document.getElementById("history-prices").hidden=false;
+  if(run.item) productRun={view:VIEW,items:run.items};
   box.innerHTML=run.items.length?`<div class="grid">${run.items.map((x,i)=>`<button class="big" onclick="productDetail(${i})">${esc(x.name)}<br><small>${esc(x.supplier||x.department)}</small></button>`).join("")}</div>`:"No products found. Try another name.";
 }
 async function productDetail(i){
   const item=productRun?.items?.[i];
   if(!item) return;
   const run=productRun={view:VIEW,item,items:productRun.items};
+  document.getElementById("history-prices").hidden=true;
   const box=document.getElementById("history-list");
-  box.innerHTML=`<h3>${esc(item.name)}</h3><p>${esc(item.supplier||"Supplier unknown")}${item.open_request?" · Stock request open":""}</p>
-    <button class="secondary small" onclick="askJosh(${ja(item.name)})">Ask Josh about this product</button>
+  box.innerHTML=`<button class="secondary small" onclick="renderProducts(productRun)">Back to results</button>
+    <h3>${esc(item.name)}</h3><p>${esc(item.supplier||"Supplier unknown")}${item.open_request?.status==="on_order"?" · On order":item.open_request?" · Stock request open":""}</p>
+    <p class="muted" id="product-balance" role="status">${item.department==="Grocer"?"Checking stock…":""}</p>
+    <div class="row"><button class="secondary small" onclick="historyLow()">Running low</button>
+    <button class="secondary small" onclick="wasteScreen('',false,productRun.item)">Log wastage</button>
+    ${item.department==="Grocer"?'<button class="secondary small" onclick="historyUseBy()">Add use-by date</button>':""}
+    <button class="secondary small" onclick="askJosh(${ja(item.name)})">Ask Josh about this product</button></div>
     <h3>Last 90 days</h3><div id="history-rows">Checking deliveries…</div>`;
-  const r=await api("/product-history/"+item.stock_item_id);
+  findBalance(run);
+  const r=await api("/product-history/"+item.stock_item_id,{inline:true,...stockTimeout(10000)});
   if(run!==productRun || VIEW!==run.view) return;
   const rows=document.getElementById("history-rows"), b=r.body;
   if(!r.ok||b?.stock_item_id!==item.stock_item_id||!Array.isArray(b.deliveries)||!Array.isArray(b.shelf_changes)){
     rows.innerHTML=loadErr(r,"product history","productDetail("+i+")");return;
   }
-  rows.innerHTML=`<p>${esc(b.open_jobs)} open tag or count jobs</p>
+  rows.innerHTML=`<p>${esc(b.open_jobs)} shelf tags or counts still to do</p>
     <details><summary>Shelf tag changes · latest ${b.shelf_changes.length}</summary>${b.shelf_changes.map(t=>
       `<p>${esc(priceAt(t.at))} · ${esc(t.status)}<br>${t.old==null?"—":money(t.old)} → ${t.new==null?"—":money(t.new)} ${esc(t.per)}</p>`).join("")}</details>
-    <h3>Booked lines · latest ${b.deliveries.length}</h3>${bookedRows(b,item).join("")||"No booked lines in this period."}`;
+    <h3>Delivery history · latest ${b.deliveries.length}</h3>${bookedRows(b,item).join("")||"No deliveries in this period."}`;
+}
+function historyLow(){
+  const item=productRun?.item;
+  if(!item||productRun.view!==VIEW) return;
+  // Same rule as Running low search: a request closed on this device no longer counts as open.
+  LOW.results=[item.open_request&&CLOSED.has(item.open_request.id)?{...item,open_request:null}:item];
+  lowPick(0,productOrigin(item));
 }
 function bookedRows(b,item){
   if(b.stock_item_id!==item.stock_item_id) return [];
@@ -1506,6 +1682,7 @@ async function pricesScreen() {
   const at = priceAt(PL.at);
   $(`${findChips()}<h2>Shelf prices</h2><p class="q">Retail produce — what the register charges, from Square${at ? ` (as at ${esc(at)})` : ""}. Type to filter.</p>
   <input id="pq" type="search" placeholder="Filter, e.g. strawberries" autocomplete="off" oninput="clearTimeout(priceT);priceT=setTimeout(priceDraw,200)">
+  <div class="row"><button class="secondary" onclick="findFromPrices()">Search all products</button><button class="secondary" onclick="findFromPrices(true)">Scan barcode</button></div>
   <div id="pres" style="margin-top:14px"></div>`);
   priceDraw();
   // The server hands back its saved copy at once and fetches a fresh one from Square when it is >10 min old; look again
@@ -1994,7 +2171,8 @@ async function loadDeliveries() {
   }
   if (v !== VIEW) return; // navigated away while loading
   const box = document.getElementById("dlv"); if (!box) return;
-  const open = DLV.cards.filter(c => openJobs(c, ["tag", "count"]).length);
+  const queue = deliveryQueue(DLV.cards);
+  const open=queue.filter(c=>!c.practice);
   dlvBar(open);
 
   for(const c of DLV.cards) for(const t of jobs(c,["count"])) {
@@ -2007,6 +2185,7 @@ async function loadDeliveries() {
       const t = openJobs(c, ["tag"]).length, n = openJobs(c, ["count"]).length;
       return `<button class="big" onclick="deliveryScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b><br><span class="muted">${esc(dday(c.invoice_date))}</span><br>${[t ? t + " tag" + (t > 1 ? "s" : "") : "", n ? n + " to count" : ""].filter(Boolean).join(" · ")}</button>`;
     }).join("")}</div></details>` : "")
+    + queue.filter(c=>c.practice).map(c=>`<button class="secondary small" onclick="deliveryScreen(${ja(c.source_id)})">Practice delivery · ${esc(c.supplier)}</button>`).join("")
     + (others.length ? `<details class="ndone"><summary>Report an unusual box size</summary><div class="row" style="margin:0 0 24px">${others.map(c =>
       `<button class="secondary small" onclick="deliveryScreen(${ja(c.source_id)})">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</button>`).join("")}</div></details>` : "");
 }
@@ -2019,7 +2198,7 @@ function carriedBadge(t){return carried(t)?'<span class="pill">Carried over</spa
 function dlvBar(open) {
   const bar = document.getElementById("dlv-bar"); if (!bar) return;
   const w=workState?.view===VIEW?workState:null;
-  if(w) w.open=open;
+  if(w&&w.open!==open) workUpdate("open",open);
   const tasks=open.flatMap(c=>openJobs(c,["tag","count"])), jobs=tasks.length;
   const old=tasks.filter(carried).length;
   const details=[Number.isFinite(w?.finished)?w.finished+" done today":"",old?old+" carried over":""].filter(Boolean);
@@ -2062,6 +2241,21 @@ function pickName(then) {
    <div class="row"><button class="secondary" onclick="deliveryScreen(S.delivery)">Back</button></div>`);
 }
 function nameChosen(i) { WHO = DLV.staff[i]; const f = PENDING; PENDING = null; if (f) f(); }
+function deliveryHelp(sid){
+  const c=DLV.cards.find(c=>c.source_id===sid);
+  if(!c||c.practice) return;
+  const jobsLeft=openJobs(c,["tag","count"]);
+  if(!jobsLeft.length) return;
+  for(const t of jobsLeft) if(t.kind==="count") countDraftSave(t.id);
+  countDraftKeep();
+  $(`<h2>What needs checking?</h2><p>Select the task to ask Josh. It will stay open for the next shift.</p>
+    <div class="grid">${jobsLeft.map(t=>{
+      const item=t.info?.name||t.info?.description||"Item "+t.id;
+      const label=t.kind==="count"?"Box count":"Shelf tag";
+      const context=c.supplier+(c.invoice_number?" · Invoice "+c.invoice_number:"")+" · "+label+" · "+item;
+      return `<button class="big" onclick="askJosh(${ja(context)},${ja(sid)})">${esc(item)}<br><small>${label}</small></button>`;
+    }).join("")}</div><button class="secondary" onclick="deliveryScreen(${ja(sid)})">Back to delivery</button>`);
+}
 function deliveryScreen(sid, msg) {
   const c = DLV.cards.find(x => x.source_id === sid);
   if (!c) return homeScreen();
@@ -2071,6 +2265,7 @@ function deliveryScreen(sid, msg) {
    ${c.practice ? `<div class="note">PRACTICE DELIVERY — try anything here. Nothing changes in Square, stock or costs. Josh will remove it when you're done.</div>` : ""}
    ${msg ? `<div class="note ${msg.ok ? "ok" : "err"}">${esc(msg.text)}</div>` : ""}
    ${nextGuide(c)}
+   ${!c.practice&&openJobs(c,["tag","count"]).length?`<button class="secondary small" onclick="deliveryHelp(${ja(sid)})">Can’t finish a task?</button>`:""}
    ${tags.length ? `<div class="card"><h3 style="margin-top:0">Change these shelf tags</h3><table class="tag-table"><thead><tr><th>Product</th><th>Was</th><th>Now</th><th></th></tr></thead><tbody>
      ${tags.map(tagRows).join("")}
      </tbody></table></div>` : ""}
@@ -2560,7 +2755,13 @@ async function joshScreen(msg) {
 // ---------- supplier
 let SUP = { usual: [], others: [] };
 async function supplierScreen() {
-  $(`<h2>${esc(S.dept)} — which supplier?</h2><input id="sq" placeholder="Search suppliers" oninput="drawSup()"><div class="grid" id="sup" style="margin-top:14px"><div class="spinner"></div></div>
+  if(S.sending||S.preparing) return;
+  if(DRAFT?.photos?.length&&!S.photos.length){
+    if(!confirm("Unsent photos for "+DRAFT.supplier+" are waiting on Today. Discard that draft and start another delivery?")) return;
+    DRAFT=null;
+  }
+  SUP={usual:[],others:[],loading:true};
+  $(`${receiptStep(1,"Choose supplier")}<h2>${esc(S.dept)} — which supplier?</h2><input id="sq" placeholder="Search suppliers" oninput="drawSup()"><div class="grid" id="sup" style="margin-top:14px"><div class="spinner"></div></div>
   <div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
   RETRY = supplierScreen;
   const v = VIEW;
@@ -2573,54 +2774,124 @@ async function supplierScreen() {
   SUP = r.body; drawSup();
 }
 function drawSup() {
+  if(SUP.loading) return;
   const q = (document.getElementById("sq").value || "").toLowerCase();
   const f = a => a.filter(n => n.toLowerCase().includes(q));
   const u = f(SUP.usual), o = f(SUP.others);
-  const btn = n => `<button class="big" onclick="S.supplier=${ja(n)};photoScreen()">${esc(n)}</button>`;
+  const btn = n => `<button class="big" onclick="chooseSupplier(${ja(n)})">${esc(n)}</button>`;
   const head = t => `<div style="grid-column:1/-1" class="muted">${t}</div>`;
   document.getElementById("sup").innerHTML = (u.length || o.length) ? (u.length ? head("Usual for " + esc(S.dept)) + u.map(btn).join("") : "") + (o.length ? head("All other suppliers") + o.map(btn).join("") : "") :
     `<div class="note" style="grid-column:1/-1">Not found. Leave the paperwork on Josh's desk — it may be a new supplier.</div>`;
 }
 
 // ---------- photos
+function receiptStep(step,label){
+  return `<div class="receive-step"><span>Step ${step} of 3 · ${esc(label)}</span><progress value="${step}" max="3" aria-label="Receiving progress"></progress></div>`;
+}
+function chooseSupplier(supplier){
+  if(S.sending||S.preparing) return;
+  if(S.photos.length&&S.supplier!==supplier){
+    if(!confirm("These photos are for "+S.supplier+". Discard them and start a new delivery for "+supplier+"?")) return;
+    S.photos=[];S.op=null;S.uncertain=false;
+  }
+  S.supplier=supplier;
+  photoScreen();
+}
+function receiptMatches(supplier){
+  if(!RD.checked||RD.err||Date.now()-RD.checked>15*60*1000) return '<p class="note">Couldn’t check recent deliveries (they haven’t been verified). Before sending, look for this invoice number under Deliveries › Recent deliveries.</p>';
+  const matches=RD.recent.filter(x=>norm(x.supplier)&&norm(x.supplier)===norm(supplier));
+  if(!matches.length) return "";
+  return `<details class="receipt-match" open><summary>Already received? · ${matches.length} recent</summary>
+    <p>Compare the paperwork before taking photos. If it matches, open the existing delivery instead.</p>
+    ${matches.slice(0,5).map(x=>`<div>${esc(dayFmt(x.date))} · ${x.invoice_number?"Invoice "+esc(x.invoice_number):x.kind==="photo"?"Photo delivery":"Invoice without a number"}</div>`).join("")}
+    <button class="secondary small" onclick="receiptRecent()">See recent deliveries</button></details>`;
+}
+function receiptRecent(){
+  if(S.sending||S.preparing) return;
+  if(S.photos.length){
+    if(!confirm("Keep these photos on Today and check recent deliveries?")) return;
+    DRAFT={dept:S.dept,supplier:S.supplier,photos:S.photos,op:S.op,uncertain:!!S.uncertain};
+    S.photos=[];S.op=null;S.uncertain=false;
+  }
+  TAB="deliveries"; RD.dept="All";homeScreen();jumpTo("rd-head");
+}
 function photoScreen() {
-  $(`<h2>${esc(S.supplier)}</h2><p class="q">Photograph every page of the invoice or delivery docket. Flat, good light, whole page in frame.</p>
-  <label class="primary" style="display:inline-block">📷 Take photo<input type="file" accept="image/*" capture="environment" class="hidden" onchange="addPhotos(this.files)"></label>
-  <div class="thumbs" id="th"></div><div id="pmsg"></div>
-  <div class="row"><button class="primary" id="send" disabled onclick="sendPhotos()">Send to be read</button><button class="secondary" onclick="supplierScreen()">Back</button></div>`);
+  $(`${receiptStep(2,"Photograph paperwork")}<h2>${esc(S.supplier)}</h2>${receiptMatches(S.supplier)}
+  <p class="q">Photograph each page once, in order. Keep all four corners visible.</p>
+  <label class="primary" style="display:inline-block"><span id="photo-label">Take photo</span><input id="paper-camera" type="file" accept="image/*" capture="environment" class="hidden" onchange="addPhotos(this.files);this.value=''"></label>
+  <p id="photo-count" role="status"></p><div class="thumbs" id="th"></div><div id="pmsg" role="status"></div>
+  <div class="row"><button class="primary" id="send" disabled onclick="sendPhotos()">Send to be read</button><button class="secondary" id="photo-back" onclick="supplierScreen()">Back</button></div>`);
   tabsShow(false);
   drawThumbs();
 }
-function drawThumbs(){ document.getElementById("th").innerHTML = S.photos.map((p,i)=>`<div><img src="${p}"><br><button class="secondary small" onclick="S.photos.splice(${i},1);if(S.uncertain){S.op=newOp();S.uncertain=false;}drawThumbs()">Remove</button></div>`).join(""); document.getElementById("send").disabled = !S.photos.length; }
-async function addPhotos(files) {
-  if (!S.op) S.op = newOp();
-  // changing the photo set after an uncertain send means it is a different upload
-  if (S.uncertain) { S.op = newOp(); S.uncertain = false; }
-  for (const f of files) { if (S.photos.length >= 6) break; S.photos.push(await shrink(f)); }
+function drawThumbs(){
+  const busy=!!(S.preparing||S.sending), count=S.photos.length;
+  document.getElementById("th").innerHTML=S.photos.map((p,i)=>`<div><img src="${esc(p)}" alt="Invoice page ${i+1}"><br><button class="secondary small" ${busy?"disabled":""} onclick="removePage(${i})">Remove page ${i+1}</button></div>`).join("");
+  document.getElementById("send").disabled=busy||!count;
+  const camera=document.getElementById("paper-camera"),back=document.getElementById("photo-back");
+  if(camera) camera.disabled=busy||count>=6;
+  if(back) back.disabled=busy;
+  const label=document.getElementById("photo-label"),status=document.getElementById("photo-count");
+  if(label) label.textContent=count>=6?"Six pages added":count?"Add next page":"Take photo";
+  if(status) status.textContent=S.preparing?"Preparing photo…":S.sending?"Sending… Please wait before leaving.":count+" of 6 pages added"+(count===6?". More pages? Ask Josh before sending.":"");
+}
+function removePage(i){
+  if(S.sending||S.preparing||!S.photos[i]) return;
+  S.photos.splice(i,1);
+  if(S.uncertain){S.op=newOp();S.uncertain=false;}
   drawThumbs();
 }
+async function addPhotos(files) {
+  if(S.sending||S.preparing||!files?.length||S.photos.length>=6) return;
+  const draft=S, v=VIEW, selected=Array.from(files);
+  draft.preparing=true;drawThumbs();
+  const msg=document.getElementById("pmsg");msg.textContent="";
+  try{
+    for(const file of selected){
+      if(draft.photos.length>=6) break;
+      const photo=await shrink(file);
+      if(v!==VIEW||S!==draft) return;
+      if(!draft.op||draft.uncertain){draft.op=newOp();draft.uncertain=false;}
+      draft.photos.push(photo);
+    }
+  }catch{
+    if(v===VIEW&&S===draft) msg.textContent="Couldn’t prepare that page. Take the photo again. Earlier pages are still here.";
+  }finally{
+    draft.preparing=false;
+    if(v===VIEW&&S===draft) drawThumbs();
+  }
+}
 function resumeDraft() { if (!DRAFT) return homeScreen(); S = { dept: DRAFT.dept, supplier: DRAFT.supplier, photos: DRAFT.photos, op: DRAFT.op, uncertain: DRAFT.uncertain, receipt: null }; DRAFT = null; photoScreen(); }
-function discardDraft() { DRAFT = null; homeScreen(); }
+function discardDraft() { if(DRAFT&&typeof confirm==="function"&&!confirm("Discard these unsent photos?")) return; DRAFT = null; homeScreen(); }
 function shrink(file, max = 2000, quality = 0.82) {
   return new Promise((res, rej) => {
-    const img = new Image(); img.onload = () => {
-      const k = Math.min(1, max / Math.max(img.width, img.height));
-      const c = document.createElement("canvas"); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
-      res(c.toDataURL("image/jpeg", quality));
-    }; img.onerror = rej; img.src = URL.createObjectURL(file);
+    const img = new Image();
+    const release=()=>URL.revokeObjectURL(img.src);
+    img.onload = () => {
+      try{
+        if(!img.width||!img.height) throw new Error("Empty image");
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas"); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        const encoded=c.toDataURL("image/jpeg", quality);
+        if(!encoded.startsWith("data:image/jpeg;base64,")) throw new Error("Image encoding failed");
+        res(encoded);
+      }catch(e){rej(e)}finally{release()}
+    }; img.onerror = e=>{release();rej(e)}; img.src = URL.createObjectURL(file);
   });
 }
 async function sendPhotos() {
   const v = VIEW, btn = document.getElementById("send");
-  if (!btn || btn.disabled) return;
-  btn.disabled = true;
+  if (!btn || btn.disabled||S.sending||S.preparing||!S.photos.length) return;
+  const draft=S;
+  draft.sending=true;drawThumbs();
   document.getElementById("pmsg").innerHTML = `<div class="spinner"></div>`;
   let r;
   if (!S.op) S.op = newOp();
-  try { r = await api("/receipts", { method: "POST", body: JSON.stringify({ op_id: S.op, supplier: S.supplier, department: S.dept, images: S.photos.map(p => p.split(",")[1]) }) }); }
+  try { r = await api("/receipts", { method: "POST", ...stockTimeout(90000), body: JSON.stringify({ op_id: S.op, supplier: S.supplier, department: S.dept, images: S.photos.map(p => p.split(",")[1]) }) }); }
   catch (e) { return; } // 401: the setup screen has already been shown
-  if (v !== VIEW || !document.getElementById("pmsg")) return;
+  finally {draft.sending=false;if(v===VIEW&&S===draft) drawThumbs();}
+  if (v !== VIEW || S!==draft || !document.getElementById("pmsg")) return;
   // The photos are saved but the hand-off to the invoice reader failed or wasn't recorded (500/502 with the receipt id):
   // that delivery exists and is retried automatically, so follow it instead of asking staff to send again.
   if (!r.ok && r.body && r.body.id && (r.status === 500 || r.status === 502)) {
@@ -2650,13 +2921,14 @@ async function sendPhotos() {
 
 // ---------- reading
 async function readingScreen() {
-  $(`<h2>Reading it…</h2><p class="q">Usually under a minute. You can keep unpacking.</p><div class="spinner"></div>`);
+  $(`${receiptStep(2,"Reading paperwork")}<h2>Reading it…</h2><p class="q">Usually under a minute. You can keep unpacking.</p><div class="spinner"></div>`);
   const t0 = Date.now(), v = VIEW;
   while (Date.now() - t0 < 240000) {
     await new Promise(r => setTimeout(r, 4000));
     if (v !== VIEW) return; // navigated away; the delivery shows under Recent deliveries when ready
     const r = await api("/receipts/" + S.receipt);
     if (v !== VIEW) return;
+    if (r.body.status === "submitted") {const receipt=S.receipt; S.receipt=null; S.photos=[]; return itemsScreen(receipt);}
     if (r.body.status === "ready") return linesScreen(r.body);
     if (r.body.status === "error") return $(`<h2>Couldn't read it</h2><div class="note err">${esc(r.body.hold_reason || "Unknown problem")}</div><p>The photos are saved. Leave the paperwork for Josh.</p><button class="primary" onclick="homeScreen()">Done</button>`);
   }
@@ -2685,14 +2957,14 @@ function linesScreen(rec) {
   LINES = (x.lines || []).map(l => ({ description: l.description, invoice_description: l.description, sku: l.sku, qty: l.qty, unit: l.unit, unit_price: l.unit_price, source: "invoice", note: "", barcode: "" }));
   const printed = x.supplier_printed || "";
   const supWarn = printed && !norm(printed).includes(norm(rec.supplier).slice(0,6)) && !norm(rec.supplier).includes(norm(printed).slice(0,6));
-  $(`<h2>What came in?</h2><p class="q">Make this list match what's actually on the bench. Rename a line to what the product really is, split "assorted" lines into each kind with how many, and add anything missing. Counts = what actually arrived.</p>
+  $(`${receiptStep(3,"Check before sending")}<h2>What came in?</h2><p class="q">Make this list match what's actually on the bench. Rename a line to what the product really is, split "assorted" lines into each kind with how many, and add anything missing. Counts = what actually arrived.</p>
   ${supWarn ? `<div class="note err">The paperwork says <b>${esc(printed)}</b> but you picked <b>${esc(rec.supplier)}</b>. If that's wrong, tap Cancel and start again.</div>` : ""}
-  ${x.duplicate_of ? `<div class="note">This invoice number is already in the system. Only send it if there are new products on it.</div>` : ""}
+  ${x.duplicate_of ? `<div class="note">This invoice number is already in the system. Check the supplier and invoice number. If they match, tap Cancel and leave the paperwork for Josh. If unsure, ask Josh before sending.</div>` : ""}
   ${(x.uncertain||[]).length ? `<div class="note">Claude wasn't sure about: ${x.uncertain.map(esc).join("; ")}</div>` : ""}
   <div class="card"><div class="row" style="margin:0">
     <div style="flex:1;min-width:180px"><span class="muted">Invoice / docket number</span><input id="inv" value="${esc(x.invoice_number)}"></div>
     <div style="flex:1;min-width:180px"><span class="muted">Date</span><input id="dt" type="date" value="${esc(x.invoice_date)}"></div></div></div>
-  <div class="card"><table><thead><tr><th>Product</th><th style="width:80px">How many</th><th style="width:80px">Unit</th><th style="width:96px">Cost each</th><th style="width:96px"></th></tr></thead><tbody id="ln"></tbody></table>
+  <div class="card"><table class="invoice-lines"><thead><tr><th>Product</th><th style="width:80px">How many</th><th style="width:80px">Unit</th><th style="width:96px">Cost each</th><th style="width:96px"></th></tr></thead><tbody id="ln"></tbody></table>
   <div class="row"><button class="secondary" onclick="addLine()">+ Add a product that's not listed</button></div></div>
   <div id="cmsg"></div>
   <div class="row"><button class="primary" id="go" onclick="submitLines()">Send for set-up</button><button class="secondary" id="cancel" onclick="cancelRec()">Cancel</button></div>`);
@@ -2701,13 +2973,13 @@ function linesScreen(rec) {
 }
 function drawLines() {
   document.getElementById("ln").innerHTML = LINES.map((l,i)=>`<tr>
-   <td><input value="${esc(l.description)}" onchange="LINES[${i}].description=this.value">${l.source!=="invoice"?`<span class="tag">${l.split_group ? "part of: " + esc(l.invoice_description||"") + (l.split_total!=null ? " (" + l.split_total + ")" : "") : l.source}</span>`:""}</td>
-   <td><input inputmode="decimal" value="${esc(l.qty)}" onchange="LINES[${i}].qty=this.value"></td>
-   <td><input value="${esc(l.unit)}" onchange="LINES[${i}].unit=this.value"></td>
-   <td><input inputmode="decimal" value="${esc(l.unit_price)}" onchange="LINES[${i}].unit_price=this.value"></td>
-   <td><button class="secondary small" onclick="splitLine(${i})">Split</button> <button class="secondary small" onclick="LINES.splice(${i},1);drawLines()">✕</button></td></tr>
-   <tr class="sub"><td colspan="5"><div style="display:flex;gap:8px"><input placeholder="Note for set-up (optional), e.g. 'pink flowers', 'size small'" value="${esc(l.note)}" onchange="LINES[${i}].note=this.value" style="font-size:14px;padding:6px;flex:2">
-   <input placeholder="Barcode" inputmode="numeric" value="${esc(l.barcode)}" onchange="LINES[${i}].barcode=this.value" style="font-size:14px;padding:6px;flex:1"><button class="secondary small" onclick="scanFor(${i})">Scan</button></div></td></tr>`).join("");
+   <td><input aria-label="Product ${i+1}" value="${esc(l.description)}" onchange="LINES[${i}].description=this.value">${l.source!=="invoice"?`<span class="tag">${l.split_group ? "part of: " + esc(l.invoice_description||"") + (l.split_total!=null ? " (" + l.split_total + ")" : "") : l.source}</span>`:""}</td>
+   <td><input inputmode="decimal" aria-label="How many ${i+1}" value="${esc(l.qty)}" onchange="LINES[${i}].qty=this.value"></td>
+   <td><input aria-label="Unit ${i+1}" value="${esc(l.unit)}" onchange="LINES[${i}].unit=this.value"></td>
+   <td><input inputmode="decimal" aria-label="Cost each ${i+1}" value="${esc(l.unit_price)}" onchange="LINES[${i}].unit_price=this.value"></td>
+   <td><button class="secondary small" onclick="splitLine(${i})">Split</button> <button class="secondary small" aria-label="Remove product ${i+1}" onclick="LINES.splice(${i},1);drawLines()">✕</button></td></tr>
+   <tr class="sub"><td colspan="5"><div style="display:flex;gap:8px"><input placeholder="Note for set-up (optional), e.g. 'pink flowers', 'size small'" aria-label="Set-up note ${i+1}" value="${esc(l.note)}" onchange="LINES[${i}].note=this.value" style="font-size:14px;padding:6px;flex:2">
+   <input placeholder="Barcode" inputmode="numeric" aria-label="Barcode ${i+1}" value="${esc(l.barcode)}" onchange="LINES[${i}].barcode=this.value" style="font-size:14px;padding:6px;flex:1"><button class="secondary small" onclick="scanFor(${i})">Scan</button></div></td></tr>`).join("");
 }
 function addLine(){ LINES.push({ description:"", qty:"", unit:"", unit_price:"", source:"added", note:"", barcode:"" }); drawLines(); }
 // Splitting an invoice line (e.g. "Assorted 140mm x 20") turns the original and its parts into one group.
@@ -2850,6 +3122,44 @@ const reqWho = (q) => `${ORDER_GUIDE_ENABLED && q.expected_day ? '<span class="p
 let LOW = { staff: [], requests: [], owner: false }, LOWF = null, lowT, LOW_SEQ = 0;
 // The ledger feeds the normal Square sync. Never send a second inventory write here.
 let wasteSession=null;
+// The device keeps only a warning across restarts. The private retry body stays in this tab.
+const wasteKey="pd_waste_pending_v1";
+function pendingWaste(){
+  try{return JSON.parse(localStorage.getItem(wasteKey)||"null")}catch{return {blocked:true}}
+}
+function rememberWaste(b){
+  try{
+    const old=pendingWaste();
+    if(old && old.op!==b.op) return false;
+    const mark={op:b.op,item:b.item,qty:b.qty,unit:b.unit,at:old?.at||Date.now()};
+    sessionStorage.setItem(wasteKey,JSON.stringify(b));
+    localStorage.setItem(wasteKey,JSON.stringify(mark));
+    return pendingWaste()?.op===b.op;
+  }catch{return false}
+}
+function forgetWaste(op){
+  try{
+    if(pendingWaste()?.op===op) localStorage.removeItem(wasteKey);
+    if(JSON.parse(sessionStorage.getItem(wasteKey)||"null")?.op===op) sessionStorage.removeItem(wasteKey);
+  }catch{}
+}
+function recoveryBody(mark){
+  try{
+    const b=JSON.parse(sessionStorage.getItem(wasteKey)||"null");
+    const age=Date.now()-mark.at;
+    return age>=0&&age<12*3600000&&b&&!("decision" in b)&&b.op===mark.op&&b.item===mark.item&&
+      b.qty===mark.qty&&b.unit===mark.unit&&b.confirmed===true&&b.square_status==="Deduct from Square"?b:null;
+  }catch{return null}
+}
+function resolveWaste(){
+  const s=wasteSession;
+  if(!s?.recovery||s.pending||pendingWaste()?.op!==s.op) return;
+  if(!confirm("Have you checked the log with Josh? Clear the warning only if the loss is accounted for or Josh has confirmed it was never saved. This does not change stock.")) return;
+  forgetWaste(s.op);return wasteScreen();
+}
+function stockTimeout(ms){
+  return typeof AbortSignal!=="undefined"&&typeof AbortSignal.timeout==="function" ? {signal:AbortSignal.timeout(ms)}:{};
+}
 function wasteOptions(values){
   return values.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join("");
 }
@@ -2866,25 +3176,57 @@ function wasteCards(entries,owner){
   return owner?`<h3>Check in Square (${pending.length})</h3>${cards(pending)}<details><summary>Other entries · last 28 days (${other.length})</summary>${cards(other)}</details>`:
     `<h3>Recent entries today</h3>${cards(entries)}`;
 }
-async function wasteScreen(message="",review=false){
+// Notes and products use Cafe / Garden / Gift Store; the wastage form uses Café / Nursery / Gift.
+function wasteDept(d){return ({"Cafe":"Café","Garden":"Nursery","Gift Store":"Gift"})[d]||d||"";}
+function wasteFromNote(id){
+  const n=NOTES.open.find(x=>x.id===id&&x.kind==="use_soon"&&x.item);
+  if(!n) return;
+  return wasteScreen("",false,{name:n.item,department:n.department,stock_item_id:n.stock_item_id,fromDate:n.use_by});
+}
+function wasteStep(step){
+  const input=document.getElementById("waste-qty");
+  const raw=input.value.trim().replace(",",".");
+  if(raw&&!/^\d{1,5}(\.\d{1,3})?$/.test(raw)) return input.focus();
+  const value=Number(raw||0)+step;
+  if(value<0||value>99999) return;
+  input.value=value?String(Math.round(value*1000)/1000):"";
+  wasteSession.dirty=true;
+}
+async function wasteScreen(message="",review=false,preset=null,back=productOrigin(preset)){
   wasteSession=null;
   $('<h2>Wastage</h2><p>Loading log…</p>');
   const v=VIEW,r=await api("/wastage",{inline:true});
   if(v!==VIEW) return;
   if(!r.ok||!Array.isArray(r.body?.entries)) return $(`<h2>Wastage</h2><p>${esc(message)}</p><p>Couldn’t load the log.</p><button class="primary" onclick="wasteScreen()">Retry</button><button class="secondary" onclick="homeScreen()">Back</button>`);
   const {staff,entries,owner}=r.body;
+  const mark=pendingWaste();
+  if(mark&&!review){
+    if(!mark.op) return $('<h2>Wastage</h2><p>Cannot check this device for unfinished deductions. Ask Josh before logging more.</p><button class="secondary" onclick="homeScreen()">Back</button>');
+    const payload=recoveryBody(mark);
+    wasteSession={recovery:true,op:mark.op,payload,pending:false};
+    $(`<h2>Check the last deduction</h2><p role="alert">${esc(mark.item)} · ${esc(mark.qty)} ${esc(mark.unit)}. The save was not confirmed. Don’t log it again.</p>
+      <p id="waste-status" role="status">${payload?"Retry the original save once. If it already went through, stock won’t be deducted again.":"Check the log with Josh before clearing this warning."}</p>
+      ${payload?'<button class="primary" id="waste-save" onclick="wasteSubmit()">Retry save</button>':""}
+      <button class="secondary" onclick="resolveWaste()">Checked with Josh</button>
+      <button class="secondary" onclick="stockBack()">Back</button>${wasteCards(entries,owner)}`);
+    SCREEN="waste-entry";return;
+  }
   const reviewing=review&&owner;
-  wasteSession={results:[],seq:0,pending:false,op:newOp()};
-  $(`<div class="shift-head"><h2>Wastage</h2><button class="secondary small" onclick="homeScreen()">Back</button></div>
+  wasteSession={back,dirty:false,results:[],seq:0,pending:false,op:newOp()};
+  $(`<div class="shift-head"><h2>Wastage</h2><button class="secondary small" onclick="stockBack()">Back</button></div>
     ${message?`<p class="note ok" role="status">${esc(message)}</p>`:""}
-    <p class="muted">Pick a matched product to deduct from Square at the next half-hourly sync. If you already adjusted or counted it out, select Already adjusted.</p>
+    <p class="muted">Choose a product from the list. Check the quantity before confirming a Square deduction. If you already counted it out in Square, choose Already adjusted.</p>
+    ${preset?.fromDate?'<p class="note">Enter only what was discarded. The use-by reminder stays open until all stock is gone.</p>':""}
     <details ${reviewing?"":"open"}><summary>Log wastage</summary>
-    <form id="waste-form" onsubmit="event.preventDefault();wasteSubmit()"><fieldset id="waste-fields" style="border:0;padding:0;min-width:0">
+    <form id="waste-form" oninput="wasteSession.dirty=true" onchange="wasteSession.dirty=true" onsubmit="event.preventDefault();wasteSubmit()"><fieldset id="waste-fields" style="border:0;padding:0;min-width:0">
     <label>Product or barcode<input type="search" id="waste-item" required maxlength="200" autocomplete="off" placeholder="Search or type an unlisted item" oninput="wasteSearch(this.value)"></label>
     <button type="button" class="secondary small" onclick="wasteScan()">Scan barcode</button>
     <div id="waste-results" role="status"></div>
     <label>Department<select required id="waste-dept" onchange="wasteAction()"><option value="">Choose department</option>${wasteOptions(["Grocer","Café","Kitchen","Gift","Nursery","Other"])}</select></label>
-    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"><label>Quantity<input required type="text" inputmode="decimal" id="waste-qty" maxlength="9" placeholder="How much?"></label>
+    <div class="waste-amount"><div><label for="waste-qty">Quantity</label><div class="waste-step">
+      <button type="button" aria-label="Subtract one" onclick="wasteStep(-1)">−</button>
+      <input required type="text" inputmode="decimal" id="waste-qty" maxlength="9" placeholder="Qty">
+      <button type="button" aria-label="Add one" onclick="wasteStep(1)">+</button></div></div>
     <label>Unit<select id="waste-unit" onchange="wasteAction()">${wasteOptions(["units","packs","kg","g","L","mL","portions"])}</select></label></div>
     <label>Reason<select required id="waste-why"><option value="">Choose reason</option>${wasteOptions(["Expired","Spoiled","Damaged","Prep loss","Unsold","Other"])}</select></label>
     <label>Square stock<select id="waste-square" onchange="wasteAction()">${wasteOptions(["Check needed","Already adjusted","Not tracked"])}</select></label><p class="muted" role="status" id="waste-impact"></p>
@@ -2893,17 +3235,31 @@ async function wasteScreen(message="",review=false){
     </fieldset><p id="waste-status" role="alert"></p>
     <button class="primary" id="waste-save" type="submit">Save wastage</button></form></details>
     ${wasteCards(entries,owner)}`);
+  SCREEN="waste-entry";
+  if(preset?.name){
+    const s=wasteSession;
+    document.getElementById("waste-item").value=preset.name;
+    if(preset.fromDate){
+      document.getElementById("waste-note").value="Use-by "+dday(preset.fromDate);
+      document.getElementById("waste-impact").textContent="Enter only what you discarded. The date reminder stays open.";
+    }
+    if(Number.isSafeInteger(preset.stock_item_id)&&preset.stock_item_id>0){
+      s.results=[preset];return wastePick(0,true);
+    }
+    document.getElementById("waste-dept").value=wasteDept(preset.department);
+    wasteSearch(preset.name);
+  }
 }
 function wasteScan(){
   const s=wasteSession;
   scanBarcode(code=>{
     const input=document.getElementById("waste-item");
-    if(input&&s===wasteSession){input.value=code;wasteSearch(code)}
+    if(input&&s===wasteSession){s.dirty=true;input.value=code;wasteSearch(code)}
   });
 }
 function wasteSearch(value){
   const s=wasteSession,seq=++s.seq,q=value.trim(),box=document.getElementById("waste-results");
-  s.item=null;s.results=[];document.getElementById("waste-save").disabled=false;wasteTarget(null);clearTimeout(s.timer);box.innerHTML="";
+  s.item=null;s.results=[];s.checking=false;document.getElementById("waste-save").disabled=false;wasteTarget(null);clearTimeout(s.timer);box.innerHTML="";
   if(q.length<2) return;
   s.timer=setTimeout(async()=>{
     if(s!==wasteSession||seq!==s.seq||!box.isConnected) return;
@@ -2929,28 +3285,35 @@ function wasteAction(){
   get("impact").textContent=deduct?"Use whole selling units. Square unit · "+wasteSession.target.unit+". Don’t adjust again in Square.":
     get("square").value==="Check needed"?"Josh will need to check this. No automatic deduction.":"Log only. No deduction.";
 }
-async function wastePick(i){
+async function wastePick(i,prefill=false){
   const s=wasteSession,e=s.results[i];if(!e||s.payload) return;
-  s.item=e;s.seq++;
+  s.item=e;s.seq++;if(!prefill) s.dirty=true;
   document.getElementById("waste-item").value=e.name;
   const dept=document.getElementById("waste-dept");
-  dept.value=({"Cafe":"Café","Garden":"Nursery","Gift Store":"Gift"})[e.department]||e.department;
+  dept.value=wasteDept(e.department);
   const box=document.getElementById("waste-results"),seq=s.seq;
-  if(e.department!=="Grocer"){box.textContent="Matched product · log only";wasteTarget(null);return}
+  // A use-by note may have no department: the server only returns a target for a Grocer product, so still check.
+  if(e.department&&e.department!=="Grocer"){box.textContent="Matched product · log only";wasteTarget(null);return}
+  s.checking=true;
   box.textContent="Checking Square mapping…";
   document.getElementById("waste-save").disabled=true;
-  const r=await api("/wastage?item="+Number(e.stock_item_id),{inline:true});
+  const r=await api("/wastage?item="+Number(e.stock_item_id),{inline:true,cache:"no-store",...stockTimeout(8000)});
   if(!box.isConnected||s!==wasteSession||seq!==s.seq||s.payload) return;
+  s.checking=false;
   const t=r.ok?r.body?.target:null;
+  if(t&&!dept.value) dept.value="Grocer";
   wasteTarget(t);
-  box.textContent=t?"Matched product · "+t.balance+" recorded":"No verified stock available to deduct. Log for review.";
+  box.textContent=t?"Matched product · "+t.balance+" recorded":r.ok?"No verified stock available to deduct. Log for review.":"Couldn’t check stock. Reselect the product to retry or log for review.";
   document.getElementById("waste-save").disabled=false;
 }
 async function wasteSubmit(){
   const s=wasteSession;
-  if(!s||s.pending) return;
+  if(!s||s.pending||s.checking) return;
   const get=k=>document.getElementById("waste-"+k),val=k=>get(k).value.trim();
   const status=get("status"),btn=get("save");
+  if(s.recovery&&(!s.payload||pendingWaste()?.op!==s.op||!recoveryBody(pendingWaste()))){
+    return wasteScreen();
+  }
   if(!s.payload){
     const qty=val("qty").replace(",","."),unit=val("unit");
     if(!val("item")||(!s.item&&/^\d{6,}$/.test(val("item")))){status.textContent="Select a match or type a product name.";return}
@@ -2967,38 +3330,57 @@ async function wasteSubmit(){
     s.payload={confirmed:deduct,variation:s.target?.variation,selling_unit:s.target?.unit,op:s.op,item_id:s.item?.stock_item_id??null,item:val("item"),department:val("dept"),qty,unit,
       reason:val("why"),square_status:val("square"),note:val("note"),staff:val("who"),separate:false};
   }
-  s.pending=true;get("fields").disabled=true;btn.disabled=true;status.textContent="Saving…";
-  const r=await api("/wastage",{method:"POST",inline:true,body:JSON.stringify(s.payload)});
+  if(s.payload.confirmed&&!rememberWaste(s.payload)){
+    status.textContent="Not sent. Reopen Wastage to check for a pending deduction. If storage is unavailable, ask Josh.";
+    if(!s.recovery&&!get("fields").disabled) s.payload=null;
+    return;
+  }
+  s.pending=true;if(!s.recovery) get("fields").disabled=true;btn.disabled=true;status.textContent="Saving…";
+  const r=await api("/wastage",{method:"POST",inline:true,body:JSON.stringify(s.payload),...stockTimeout(20000)});
   if(s!==wasteSession||!btn.isConnected) return;
+  if(r.ok&&r.body?.saved&&s.payload.confirmed) forgetWaste(s.op);
   if(r.ok&&r.body?.saved) return wasteScreen(s.payload.confirmed?"Wastage deducted locally. Square will update at the next successful sync. Don’t adjust it again.":"Wastage logged. Square unchanged.");
   s.pending=false;btn.disabled=false;
   if(r.status===409&&r.body?.duplicate){
-    if(confirm("A matching quantity was logged in the last five minutes. Save this as a separate loss?")){
+    if(s.recovery){status.textContent="Matching loss found. No extra deduction made. Check with Josh.";btn.disabled=true;return}
+    if(confirm(s.payload.confirmed?"A matching loss was just logged. Deduct another "+s.payload.qty+" units for a separate loss?":"A matching quantity was logged in the last five minutes. Save this as a separate loss?")){
       s.payload.separate=true;return wasteSubmit();
     }
+    if(s.payload.confirmed) forgetWaste(s.op);
     s.payload=null;get("fields").disabled=false;status.textContent="No extra entry saved.";return;
   }
   if(r.status===400){
+    if(s.recovery||(s.uncertain&&s.payload.confirmed)){status.textContent="Check the original save with Josh before logging again. "+(r.body?.error||"");btn.disabled=true;return}
+    if(s.payload.confirmed) forgetWaste(s.op);
     s.payload=null;get("fields").disabled=false;wasteAction();status.textContent=r.body.error;return;
   }
-  status.textContent="Save unconfirmed. Retry here with the same reference.";btn.textContent="Retry save";
+  s.uncertain=true;status.textContent="Not confirmed yet. Tap Retry save. It won’t be logged twice.";btn.textContent="Retry save";
 }
 async function wasteReview(op,decision){
+  if(stockDirty()) return alert("Finish your wastage entry before reviewing another one.");
   if(!confirm(decision==="Void"?"Void this entry? The record stays in the log.":"Have you checked the stock adjustment? This only closes the review.")) return;
   const v=VIEW,r=await api("/wastage",{method:"POST",inline:true,body:JSON.stringify({op,decision})});
   if(v!==VIEW)return;
+  if(stockDirty()) return alert("Check the review status after saving this entry.");
   if(!r.ok||!r.body.saved) return alert("Couldn’t confirm the review. Reopen the log to check.");
   return wasteScreen("Review saved. Square unchanged.",true);
 }
 
 async function lowScreen(msg = "") {
   LOWF = null;
-  $(`<h2>Running low</h2><p class="q">Type or scan what's running low, then tap it. Josh sees it in stock requests.</p>
+  $(`<h2>Stock</h2>
+    <div class="stock-actions" aria-label="Stock actions">
+      <button class="primary" onclick="document.getElementById('lowq').focus()">Running low</button>
+      <button class="secondary" onclick="wasteScreen()">Log wastage</button>
+      <button class="secondary" onclick="jumpTo('stock-head')">View stock requests</button>
+      <button class="secondary" onclick="jumpTo('enquiry-head')">View enquiries</button>
+    </div>
+    <h2>Running low</h2><p class="q">Type or scan what's running low, then tap it. Josh sees it in stock requests.</p>
     ${msg ? `<div class="note ok">${msg}</div>` : ""}
     <div class="row" style="margin-top:0"><input id="lowq" type="search" placeholder="Product name or barcode" autocomplete="off" style="flex:1;min-width:220px"
       oninput="clearTimeout(lowT);LOW_SEQ++;document.getElementById('lowres').innerHTML='';lowT=setTimeout(lowSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('lowq');if(i){i.value=v;lowSearch();}})">Scan barcode</button></div>
     <div id="lowres" style="margin-top:12px"></div>
-    <div class="shift-actions"><button class="secondary" onclick="wasteScreen()">Log wastage</button><button class="secondary" onclick="jumpTo('stock-head')">View stock requests</button><button class="secondary" onclick="jumpTo('enquiry-head')">View enquiries</button></div>
+
     <h2 id="enquiry-head">Customer enquiries</h2><p class="q">A customer wants us to order something, or find something we don't stock.</p>
     <div class="row" style="margin-top:0"><button class="primary" onclick="enqForm()">Add customer enquiry</button></div>
     <div id="enqlist" style="margin-top:12px"><span class="muted">Loading…</span></div>
@@ -3253,21 +3635,22 @@ async function lowSearch() {
   box.innerHTML = `<div class="grid">${LOW.results.map((x, i) => `<button class="big" style="text-align:left" onclick="lowPick(${i})"><b>${esc(x.name)}</b><br><span class="muted">${esc(x.department || "")}${x.supplier ? " · " + esc(x.supplier) : ""}</span>${x.open_request ? `<br><span class="pill warn">Already on the list</span>` : ""}</button>`).join("")}
     <button class="big" style="text-align:left" onclick="lowPick(-1)"><b>Not listed?</b><br><span class="muted">Add “${esc(q)}” as typed</span></button></div>`;
 }
-function lowPick(i) {
+function lowPick(i,back=null) {
   const q = ((document.getElementById("lowq") || {}).value || "").trim();
   const item = i >= 0 ? (LOW.results || [])[i] : null;
   if (!item && !q) return;
   if (item && item.open_request) return lowDone({ already_listed: true, request: item.open_request });
-  LOWF = { op: newOp(), item, text: item ? "" : q.slice(0, 120), pending: false };
+  LOWF = { back, op: newOp(), item, text: item ? "" : q.slice(0, 120), pending: false };
   const check=item?.department==="Grocer"&&Number.isSafeInteger(item.stock_item_id)&&item.stock_item_id>0;
   const names = LOWF.names = [...((LOW.staff && LOW.staff.length ? LOW.staff : DLV.staff) || [])];
   $(`<h2>${esc(item ? item.name : LOWF.text)}</h2><p class="q">${item ? esc([item.department, item.supplier].filter(Boolean).join(" · ")) : "Not in the product list — Josh will sort out the supplier."}</p>
     ${check?'<div id="low-room" role="status" aria-live="polite"><p class="muted">Checking Square…</p></div>':""}
-    <div class="row" style="margin-top:0"><label style="flex:1;min-width:200px">How many left? (optional)<input id="low-qty" maxlength="40" placeholder="e.g. 2 left, none"></label>
-    <label style="flex:2;min-width:240px">Note (optional)<input id="low-note" maxlength="300" placeholder="e.g. back shelf empty"></label></div>
+    <div class="row" style="margin-top:0"><label style="flex:1;min-width:200px">How many left? (optional)<input oninput="LOWF.dirty=true" id="low-qty" maxlength="40" placeholder="e.g. 2 left, none"></label>
+    <label style="flex:2;min-width:240px">Note (optional)<input oninput="LOWF.dirty=true" id="low-note" maxlength="300" placeholder="e.g. back shelf empty"></label></div>
     ${item ? "" : `<p class="q" style="margin-top:12px">Department (optional)</p><div class="row days" style="margin-top:0">${ODEPTS.map(d => `<button class="secondary small" id="low-d-${d.replace(" ", "")}" onclick="lowDept('${d}')">${d}</button>`).join("")}</div>`}
     <div id="low-names" ${check?"hidden":""}>${lowNameButtons(names)}</div>
-    <p id="low-msg" role="status"></p><div class="row"><button class="secondary" onclick="lowScreen()">Back</button></div>`);
+    <p id="low-msg" role="status"></p><div class="row"><button class="secondary" onclick="stockBack()">Back</button></div>`);
+  SCREEN="low-entry";
   if(!names.length) lowFetchNames(LOWF,VIEW);
   if(check) {
     LOWF.checking=true;
@@ -3313,13 +3696,14 @@ async function lowRoomCheck(f,v){
 function lowRoomChoice(found){
   const f=LOWF, box=document.getElementById("low-room"), names=document.getElementById("low-names");
   if(!f?.roomUnits||!box||!names||f.pending||f.continueLow) return;
-  if(found) return lowScreen("Enough stock found. No stock request added.");
+  if(found) {if(f.back) return stockBack();if(allowStockExit()) return lowScreen("Enough stock found. No stock request added.");return}
   f.continueLow=true;
   box.innerHTML='<p class="muted">Square shows '+f.roomUnits+' units. Tap your name below to report the shortage.</p>';
   names.hidden=false;
 }
 function lowDept(d) {
   if (!LOWF) return;
+  LOWF.dirty=true;
   LOWF.dept = LOWF.dept === d ? null : d;
   for (const x of ODEPTS) { const b = document.getElementById("low-d-" + x.replace(" ", "")); if (b) b.className = "secondary small" + (LOWF.dept === x ? " on" : ""); }
 }
@@ -3339,8 +3723,9 @@ async function lowSave(k) {
   if (f.sig && f.sig !== sig) f.op = body.op_id = newOp();
   f.sig = sig; f.pending = true; msg.textContent = "Saving…";
   try {
-    const r = await api("/order-requests", { method: "POST", body: JSON.stringify(body), inline: true });
-    if (LOWF !== f) return;
+    const view=VIEW;
+    const r = await api("/order-requests", { method: "POST", body: JSON.stringify(body), inline: true, ...stockTimeout(20000) });
+    if (LOWF !== f||view!==VIEW) return;
     if (r.ok && r.body.ok) { WHO = by; return lowDone(r.body); }
     // One message, here, naming the button: the same name re-sends the same request, so it can't be added twice.
     const uncertain = r.status === 0 || r.status >= 500 || (r.body && r.body.code === "uncertain");
@@ -3833,7 +4218,9 @@ function noteCard(n, done) {
   const kindPill = typePill(n.kind, urgent);
   const extra = n.kind === "use_soon" ? [n.item && !itemIsTitle ? esc(n.item) : "", n.qty != null ? "qty " + num(n.qty) : "",
     n.use_by ? `<b${urgent ? ' class="red"' : ""}>use by ${esc(noteDay(n.use_by))}</b>` : ""].filter(Boolean).join(" · ") : "";
-  const btns = done ? "" : isQuestion(n)&&!(OWNER_OK || NOTES.owner && OWNER) ? '<span class="pill">Waiting for Josh</span>' : `<div class="row" style="margin-top:10px"><button class="secondary small" onclick="noteAct(${Number(n.id)},'done')">${n.kind==="use_soon" && n.department==="Grocer"?"Stock gone":"Done"}</button>${n.kind === "heads_up"
+  const waste=!done&&n.kind==="use_soon"&&n.item&&n.use_by&&n.use_by<=melDate(0)
+    ?`<button class="secondary small" onclick="wasteFromNote(${Number(n.id)})">Log wastage</button>`:"";
+  const btns = done ? "" : isQuestion(n)&&!(OWNER_OK || NOTES.owner && OWNER) ? '<span class="pill">Waiting for Josh</span>' : `<div class="row" style="margin-top:10px"><button class="secondary small" onclick="noteAct(${Number(n.id)},'done')">${n.kind==="use_soon" && n.department==="Grocer"?"Stock gone":"Done"}</button>${waste}${n.kind === "heads_up"
     ? `<button class="secondary small" onclick="noteAct(${Number(n.id)},'${n.pinned ? "unpin" : "pin"}')">${n.pinned ? "Unpin" : "Pin"}</button>` : ""}${rmBtn("note", n.id, "today")}</div>`;
   return `<div class="card nnote${urgent ? " urgent" : ""}${done ? " done" : ""}" id="note${Number(n.id)}">${n.photo_url ? `<img class="nthumb" src="${esc(n.photo_url)}" alt="Photo" onclick="notePhoto(${Number(n.id)})">` : ""}
     <div>${kindPill}${n.department ? `<span class="pill">${esc(deptLabel(n.department))}</span>` : ""}${n.pinned ? `<span class="pill">Pinned</span>` : ""}</div>
@@ -3917,6 +4304,9 @@ async function noteActSave(k) {
 function noteForm(preset) {
   const p = preset && typeof preset === "object" ? preset : {};
   NOTEF = { op: newOp(), kind: p.kind || null, ask:p.ask===true, context:p.context||"", review:p.review||"", dept: p.dept || null, body: p.body || "", useBy: p.useBy || "", day: p.day || p.useBy || "", item: null, itemText: "", qty: "", photo: null, q: "", results: null, pending: false, sig: null, back: p.back || null };
+  if(p.kind==="use_soon"&&Number.isSafeInteger(p.product?.stock_item_id)&&p.product.stock_item_id>0){
+    NOTEF.item={stock_item_id:p.product.stock_item_id,name:p.product.name};
+  }
   drawNoteForm();
 }
 function noteKeep() {   // copy what's typed into NOTEF before a redraw
@@ -4077,6 +4467,7 @@ async function noteSave(k) {
       const flash = later ? `Note added. It's on the calendar now, and shows on Today from ${noteDay(calAdd(body.use_by, -3))}.` : "Note added. Everyone sees it on Today.";
       const back = f.back; NOTEF = null;
       if (back === "cal") return calendarScreen({ sel: body.use_by, flash });
+      if (back?.delivery) return deliveryScreen(back.delivery, { ok: true, text: "Question sent to Josh. The task stays open until it’s done." });
       NOTE_FLASH = flash; TAB = "today"; return homeScreen();
     }
     if (r.body && r.body.code === "item_stale" && f.item) {   // picked item archived/removed since the search: search again
@@ -4163,7 +4554,7 @@ function calKeepData(r) {
 }
 
 // Cancel on the Use soon form: back to the calendar when it was opened from there
-function noteBack() { const b = NOTEF && NOTEF.back; NOTEF = null; return b === "cal" ? calendarScreen() : homeScreen(); }
+function noteBack() { const b = NOTEF && NOTEF.back; NOTEF = null; return b === "cal" ? calendarScreen() : b?.delivery ? deliveryScreen(b.delivery) : homeScreen(); }
 
 // ---- Today: Coming up (next 7 days) and today's calendar notes. Fetched after Today is drawn, so it never holds it up.
 // Coming up scrolls sideways: 2 weeks back to 4 weeks ahead (one fetch, the calendar's 42-day limit), opening on today.

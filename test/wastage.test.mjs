@@ -35,11 +35,15 @@ test('save, possible duplicate and uncertain write are distinct',async()=>{
   assert.equal((await route(body,false,{duplicate:true})).status,409);
   assert.equal((await route(body,false,null)).status,503);
 });
-function mock(){
+function storage(){
+  const m=new Map();
+  return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};
+}
+function mock(localStorage=storage(),sessionStorage=storage()){
   const nodes={},calls=[];
   for(const [k,v] of Object.entries({item:'Soup',qty:'0,5',unit:'L',dept:'Kitchen',why:'Unsold',square:'Check needed',note:'',who:'Sam',status:'',save:'',fields:''}))
     nodes['waste-'+k]={value:v,isConnected:true};
-  const ctx=vm.createContext({document:{getElementById:k=>nodes[k]},api:async(path,b)=>{calls.push(JSON.parse(b.body));return {status:503,ok:false}},esc:s=>String(s).replaceAll('<','&lt;'),noteWhen:()=>''});
+  const ctx=vm.createContext({localStorage,sessionStorage,document:{getElementById:k=>nodes[k]},api:async(path,b)=>{calls.push(JSON.parse(b.body));return {status:503,ok:false}},esc:s=>String(s).replaceAll('<','&lt;'),noteWhen:()=>''});
   vm.runInContext(js+'\nwasteSession={op:"'+op+'"};',ctx);
   return {nodes,calls,ctx};
 }
@@ -88,4 +92,32 @@ test('stock deductions cannot be voided as simple log entries',()=>{
   const {ctx}=mock();
   const html=ctx.wasteCards([{...deduction,sync_note:'Check Square sync'}],true);
   assert.match(html,/Check Square sync/);assert.doesNotMatch(html,/Void entry|Mark checked/);
+});
+test('lost reply then reload after six minutes replays one confirmed operation with no automatic POST',async()=>{
+  const device=storage(),tab=storage(),first=mock(device,tab);
+  vm.runInContext('wasteSession.item={stock_item_id:123};wasteSession.target={unit:"each",balance:4,variation:"abc"}',first.ctx);
+  for(const [k,v] of Object.entries({qty:'2',unit:'units',dept:'Grocer',square:'Deduct from Square',note:'private batch'})) first.nodes['waste-'+k].value=v;
+  first.ctx.confirm=()=>true;
+  await first.ctx.wasteSubmit();
+  const key='pd_waste_pending_v1',raw=device.getItem(key);
+  assert.doesNotMatch(raw,/Sam|private batch/);
+  const mark=JSON.parse(raw);mark.at-=360000;device.setItem(key,JSON.stringify(mark));
+  assert.equal(mock(device,storage()).ctx.recoveryBody(mark),null);
+  const {ctx}=mock(device,tab),saved=new Set([first.calls[0].op]);
+  assert.equal(ctx.recoveryBody({...mark,at:Date.now()-13*3600000}),null);
+  let html='',posts=0;
+  Object.assign(ctx,{VIEW:0,$:s=>{ctx.VIEW++;html=s},productOrigin:()=>null,newOp:()=> 'fresh',wasteCards:()=>'',api:async(path,o)=>{
+    if(!o.body)return {ok:true,body:{entries:[],staff:['Sam']}};
+    posts++;const b=JSON.parse(o.body);assert.deepEqual(b,first.calls[0]);saved.add(b.op);return {ok:true,body:{saved:true}};
+  }});
+  await ctx.wasteScreen();assert.match(html,/Retry save/);assert.equal(posts,0);
+  await ctx.wasteSubmit();assert.equal(posts,1);assert.equal(saved.size,1);
+  assert.equal(device.getItem(key),null);assert.equal(tab.getItem(key),null);
+});
+test('storage failure and a different pending operation block a fresh deduction',()=>{
+  const device=storage(),{ctx}=mock(device);
+  assert.equal(ctx.rememberWaste({...body,op}),true);
+  assert.equal(ctx.rememberWaste({...body,op:'another'}),false);
+  ctx.forgetWaste('another');assert.equal(ctx.pendingWaste().op,op);
+  device.setItem=()=>{throw Error('full')};assert.equal(ctx.rememberWaste(body),false);
 });
