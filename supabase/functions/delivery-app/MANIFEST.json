@@ -1,12 +1,12 @@
 {
-  "build": "delivery-app v42 2026-12-14 guided-shifts",
+  "build": "delivery-app v43 2026-12-15 storeroom-check",
   "source_sha": {
-    "index": "a4f4e2d1fc3baa031eb44fad88651a8bef106a2bf8ac2acfe2a782f9f5c463af",
+    "index": "9f4511858412d74617ea6faf08d292a4ebc1dcb006faf890c26f5eb5fffa2fbf",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
     "retail": "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa",
-    "ordering": "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445",
+    "ordering": "4f6f83c5594a8a02968f474f7465b5bc33d399849ff62f01da44fa2a768ab663",
     "recent": "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b",
     "pilots": "c440f15e161de3824d6f517df59f7df8aef08055e9aa2ee8ac2b5fd9f6db7291",
     "notes": "74c5f16825e22c21ef3392cb27ef6ba21cecbe79a9e3f51b0e30e9ec6bb03b81",
@@ -16,12 +16,12 @@
     "cards": "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9"
   },
   "file_sha256": {
-    "index.ts": "a8b65d25581fe40026921aff3f40005b79623a26696120d3901c5bcb1ff99f41",
+    "index.ts": "a59c9bfdd6110dbab34a86ee6125c182a25d4f2d19e05f5c88ab5d721a8b2936",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
     "retail.ts": "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa",
-    "ordering.ts": "4238023579d64e781371365b63b4cc3f0c9a732607d35f9dc68236375797c445",
+    "ordering.ts": "4f6f83c5594a8a02968f474f7465b5bc33d399849ff62f01da44fa2a768ab663",
     "recent.ts": "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b",
     "pilots.ts": "c440f15e161de3824d6f517df59f7df8aef08055e9aa2ee8ac2b5fd9f6db7291",
     "notes.ts": "74c5f16825e22c21ef3392cb27ef6ba21cecbe79a9e3f51b0e30e9ec6bb03b81",

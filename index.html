@@ -2465,7 +2465,7 @@ async function lowScreen(msg = "") {
   $(`<h2>Running low</h2><p class="q">Type or scan what's running low, then tap it. Josh sees it in stock requests.</p>
     ${msg ? `<div class="note ok">${msg}</div>` : ""}
     <div class="row" style="margin-top:0"><input id="lowq" type="search" placeholder="Product name or barcode" autocomplete="off" style="flex:1;min-width:220px"
-      oninput="clearTimeout(lowT);lowT=setTimeout(lowSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('lowq');if(i){i.value=v;lowSearch();}})">Scan barcode</button></div>
+      oninput="clearTimeout(lowT);LOW_SEQ++;document.getElementById('lowres').innerHTML='';lowT=setTimeout(lowSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('lowq');if(i){i.value=v;lowSearch();}})">Scan barcode</button></div>
     <div id="lowres" style="margin-top:12px"></div>
     <div class="shift-actions"><button class="secondary" onclick="jumpTo('stock-head')">View stock requests</button><button class="secondary" onclick="jumpTo('enquiry-head')">View enquiries</button></div>
     <h2 id="enquiry-head">Customer enquiries</h2><p class="q">A customer wants us to order something, or find something we don't stock.</p>
@@ -2481,7 +2481,7 @@ async function lowScreen(msg = "") {
   const v = VIEW, r = await api("/order-requests");
   if (v !== VIEW) return;
   if (!r.ok || !Array.isArray(r.body.requests)) { document.getElementById("lowlist").innerHTML = loadErr(r, "the running-low list", "lowScreen()"); return; }
-  LOW = r.body;
+  LOW = { ...r.body, results: LOW.results };
   const tools = document.getElementById("request-tools");
   if (tools && LOW.owner === true) tools.innerHTML = `<label>Review requests
     <select id="request-view" onchange="drawLowList()" style="width:100%;margin-bottom:12px">
@@ -2716,7 +2716,7 @@ async function lowSearch() {
   const seq = ++LOW_SEQ, v = VIEW;
   box.innerHTML = `<span class="muted">Searching…</span>`;
   const r = await api("/order-items/search?q=" + encodeURIComponent(q));
-  if (seq !== LOW_SEQ || v !== VIEW || !document.getElementById("lowres")) return;
+  if (seq !== LOW_SEQ || v !== VIEW || !document.getElementById("lowres") || document.getElementById("lowq")?.value.trim()!==q) return;
   if (!r.ok || !Array.isArray(r.body)) { box.innerHTML = `<div class="note err">Search isn't working right now. Try again.</div>`; return; }
   LOW.results = r.body.map(x => x.open_request && CLOSED.has(x.open_request.id) ? { ...x, open_request: null } : x);
   box.innerHTML = `<div class="grid">${LOW.results.map((x, i) => `<button class="big" style="text-align:left" onclick="lowPick(${i})"><b>${esc(x.name)}</b><br><span class="muted">${esc(x.department || "")}${x.supplier ? " · " + esc(x.supplier) : ""}</span>${x.open_request ? `<br><span class="pill warn">Already on the list</span>` : ""}</button>`).join("")}
@@ -2728,13 +2728,64 @@ function lowPick(i) {
   if (!item && !q) return;
   if (item && item.open_request) return lowDone({ already_listed: true, request: item.open_request });
   LOWF = { op: newOp(), item, text: item ? "" : q.slice(0, 120), pending: false };
-  const names = (LOW.staff && LOW.staff.length ? LOW.staff : DLV.staff) || [];
+  const check=item?.department==="Grocer"&&Number.isSafeInteger(item.stock_item_id)&&item.stock_item_id>0;
+  const names = LOWF.names = [...((LOW.staff && LOW.staff.length ? LOW.staff : DLV.staff) || [])];
   $(`<h2>${esc(item ? item.name : LOWF.text)}</h2><p class="q">${item ? esc([item.department, item.supplier].filter(Boolean).join(" · ")) : "Not in the product list — Josh will sort out the supplier."}</p>
+    ${check?'<div id="low-room" role="status" aria-live="polite"><p class="muted">Checking Square…</p></div>':""}
     <div class="row" style="margin-top:0"><label style="flex:1;min-width:200px">How many left? (optional)<input id="low-qty" maxlength="40" placeholder="e.g. 2 left, none"></label>
     <label style="flex:2;min-width:240px">Note (optional)<input id="low-note" maxlength="300" placeholder="e.g. back shelf empty"></label></div>
     ${item ? "" : `<p class="q" style="margin-top:12px">Department (optional)</p><div class="row days" style="margin-top:0">${ODEPTS.map(d => `<button class="secondary small" id="low-d-${d.replace(" ", "")}" onclick="lowDept('${d}')">${d}</button>`).join("")}</div>`}
-    <h3>Tap your name to add it</h3><div class="grid">${names.map((n, k) => `<button class="big" onclick="lowSave(${k})">${esc(n)}</button>`).join("")}</div>
+    <div id="low-names" ${check?"hidden":""}>${lowNameButtons(names)}</div>
     <p id="low-msg" role="status"></p><div class="row"><button class="secondary" onclick="lowScreen()">Back</button></div>`);
+  if(!names.length) lowFetchNames(LOWF,VIEW);
+  if(check) {
+    LOWF.checking=true;
+    return lowRoomCheck(LOWF,VIEW);
+  }
+}
+function lowNameButtons(names){
+  return names.length?`<h3>Tap your name to add it</h3><div class="grid">${names.map((n,k)=>`<button class="big" onclick="lowSave(${k})">${esc(n)}</button>`).join("")}</div>`:"Loading names…";
+}
+async function lowFetchNames(f,v){
+  const r=await api("/order-requests",{inline:true}).catch(()=>null);
+  if(f!==LOWF||v!==VIEW) return;
+  const el=document.getElementById("low-names");
+  if(!el) return;
+  f.names=r?.ok&&Array.isArray(r.body?.staff)?r.body.staff:[];
+  el.innerHTML=f.names.length?lowNameButtons(f.names):'<p>Couldn’t load names.</p><button class="secondary" onclick="lowFetchNames(LOWF,VIEW)">Try again</button>';
+}
+async function lowRoomCheck(f,v){
+  const id=f.item.stock_item_id;
+  let timer;
+  try {
+    const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve(null),2200)});
+    const reply=await Promise.race([api("/order-items/storeroom?id="+id,{inline:true,cache:"no-store"}).catch(()=>null),timeout]);
+    if(f!==LOWF||v!==VIEW) return;
+    const box=document.getElementById("low-room"), names=document.getElementById("low-names");
+    if(!box||!names) return;
+    f.checking=false;
+    const n=reply?.body?.units;
+    if(!reply?.ok||reply.body?.stock_item_id!==id||!Number.isInteger(n)||n<3||n>9999){
+      box.innerHTML="";
+      names.hidden=false;
+      return;
+    }
+    f.roomUnits=n;
+    box.innerHTML=`<div class="card" style="border-left:5px solid #b37822;background:#fff6e4;color:#403316">
+      <h3 style="margin-top:0">Check the storeroom</h3>
+      <p>Square shows <b>${n} units</b> in total, including shelf stock.</p>
+      <p>Check out the back and refill the shelf if you can. If you’re unsure, report it to Josh.</p>
+      <div class="row"><button class="primary" onclick="lowRoomChoice(true)">Found enough</button>
+      <button class="secondary" onclick="lowRoomChoice(false)">Still low or unsure</button></div></div>`;
+  } finally { clearTimeout(timer); }
+}
+function lowRoomChoice(found){
+  const f=LOWF, box=document.getElementById("low-room"), names=document.getElementById("low-names");
+  if(!f?.roomUnits||!box||!names||f.pending||f.continueLow) return;
+  if(found) return lowScreen("Enough stock found. No stock request added.");
+  f.continueLow=true;
+  box.innerHTML='<p class="muted">Square shows '+f.roomUnits+' units. Tap your name below to report the shortage.</p>';
+  names.hidden=false;
 }
 function lowDept(d) {
   if (!LOWF) return;
@@ -2742,10 +2793,15 @@ function lowDept(d) {
   for (const x of ODEPTS) { const b = document.getElementById("low-d-" + x.replace(" ", "")); if (b) b.className = "secondary small" + (LOWF.dept === x ? " on" : ""); }
 }
 async function lowSave(k) {
-  const f = LOWF; if (!f || f.pending) return;
-  const names = (LOW.staff && LOW.staff.length ? LOW.staff : DLV.staff) || [];
+  const f = LOWF; if (!f || f.pending || f.checking || (f.roomUnits&&!f.continueLow)) return;
+  const names = f.names;
+  if(!names?.[k]) return;
   const by = names[k], msg = document.getElementById("low-msg");
   const body = { op_id: f.op, by, qty_hint: document.getElementById("low-qty").value.trim(), note: document.getElementById("low-note").value.trim() };
+  if(f.continueLow){
+    const message="Reported low despite Square showing "+f.roomUnits+" units.";
+    if(message.length+body.note.length+1<=300) body.note=[message,body.note].filter(Boolean).join(" ");
+  }
   if (f.item) body.stock_item_id = f.item.stock_item_id; else { body.free_text = f.text; if (f.dept) body.department = f.dept; }
   // the same op_id is re-sent on retry; a change of what is sent needs a new one (the database refuses a reused op_id)
   const sig = JSON.stringify({ ...body, op_id: null });
@@ -3462,7 +3518,11 @@ async function noteSave(k) {
     if (!f.useBy) return say("Pick the use-by date.");
     if (f.useBy < melDate(0) || f.useBy > melDate(60)) return say("Pick a use-by date from today up to 60 days away.");
     body.use_by = f.useBy;
-    if (f.item) body.stock_item_id = f.item.stock_item_id;
+    if(f.continueLow){
+    const message="Reported low despite Square showing "+f.roomUnits+" units.";
+    if(message.length+body.note.length+1<=300) body.note=[message,body.note].filter(Boolean).join(" ");
+  }
+  if (f.item) body.stock_item_id = f.item.stock_item_id;
     else if (!noteBlank(f.itemText)) body.item_text = f.itemText.trim();
     else return say(noteBlank(f.q) ? "Pick the item: search and tap it, or type it and tap <b>Not listed?</b>"
       : `Tap the item in the list, or tap <b>Not listed?</b> to use “${esc(f.q.trim())}”.`);
