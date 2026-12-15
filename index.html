@@ -410,7 +410,7 @@ header button.help-btn{border-color:var(--brand);color:var(--brand);font-weight:
 #help-log .hm.err{align-self:flex-start;background:var(--warn-soft);border:1px solid var(--warn)}
 #help-panel .hp-josh{padding:0 14px 8px}
 #help-panel form{display:flex;gap:8px;padding:10px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
-#help-panel textarea{flex:1;min-height:44px;max-height:120px;resize:none;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:var(--r-sm)}
+#help-panel textarea{min-width:0;flex:1;min-height:44px;max-height:120px;resize:none;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:var(--r-sm)}
 #help-panel form button{min-width:72px}
 @media (max-width:600px){#help-panel{left:0;right:0;bottom:0;top:calc(60px + env(safe-area-inset-top));width:auto;max-height:none;border-radius:var(--r) var(--r) 0 0}}
 .quick-guides {font-size:16px;line-height:1.45;overflow-wrap:anywhere;text-align:left}
@@ -425,10 +425,10 @@ header button.help-btn{border-color:var(--brand);color:var(--brand);font-weight:
 <header><div class="brand"><img class="mark" src="icons/icon-192.png" alt="" aria-hidden="true"><h1>Grocer<small>Poppie’s Anglesea</small></h1></div><div class="head-actions"><button id="help-btn" class="help-btn hidden" onclick="helpOpen()" aria-haspopup="dialog">Help</button><button id="home-btn" class="hidden" onclick="goTab('today')">Home</button></div></header>
 <div id="busy" style="max-width:960px;margin:0 auto;padding:0 24px"></div><main id="app"></main>
 <nav id="tabs" aria-label="Sections"><button id="tab-today" onclick="goTab('today')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="m9 15.5 2 2 4-4"/></svg>Today</button><button id="tab-deliveries" onclick="goTab('deliveries')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v10H2z"/><path d="M14 9h4l4 4v3h-8"/><circle cx="6" cy="17.5" r="2"/><circle cx="18" cy="17.5" r="2"/></svg>Deliveries</button><button id="tab-find" onclick="goTab('find')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Find</button><button id="tab-stock" onclick="goTab('stock')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></svg>Stock</button><button id="tab-josh" class="hidden" onclick="goTab('josh')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>Josh</button></nav>
-<div id="help-panel" class="hidden" role="dialog" aria-modal="false" aria-labelledby="help-title"><div class="hp-head"><h2 id="help-title">Help</h2><div class="row" style="margin:0;gap:8px"><button class="secondary small" onclick="helpReset(true)">New question</button><button class="secondary small" onclick="helpClose()">Close</button></div></div>
-<p class="hp-note">Help looks things up and explains. It never changes stock, prices, orders or notes.</p>
+<div id="help-panel" onkeydown="if(event.key==='Escape') helpClose()" class="hidden" role="dialog" aria-modal="false" aria-labelledby="help-title"><div class="hp-head"><h2 id="help-title">Help</h2><div class="row" style="margin:0;gap:8px"><button class="secondary small" onclick="helpReset(true)">New question</button><button class="secondary small" onclick="helpClose()">Close</button></div></div>
+<p class="hp-note">Guides work without AI. Chat is read-only. Leave out private details. Tap New question before handing over.</p>
 <div class="hp-body" id="help-body"><div id="help-guides"></div><div id="help-log" aria-live="polite"></div></div><div class="hp-josh" id="help-josh"></div>
-<form onsubmit="event.preventDefault();helpSend()"><textarea id="help-q" maxlength="800" rows="1" placeholder="Type your question" oninput="HELP.draft=this.value"></textarea><button class="primary" id="help-ask" type="submit">Ask</button></form></div>
+<form onsubmit="event.preventDefault();helpSend()"><textarea id="help-q" maxlength="800" rows="1" placeholder="Type your question" aria-label="Your question" oninput="helpTouch();HELP.draft=this.value"></textarea><button class="primary" id="help-ask" type="submit">Ask</button></form></div>
 <script>
 const API = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/delivery-app";
 const API_OWNER_TAG = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-tag-price";  // Josh's custom tag price (owner key only)
@@ -805,8 +805,8 @@ function quickTopics(){
   return ["start","labels","dates","waste"];
 }
 const QUICK_LINKS={today:"Open Today",labels:"Show labels",calendar:"Open calendar",recent:"Recent deliveries",low:"Running low",waste:"Open wastage",find:"Find a product"};
-function quickCanGo(dest,view){
-  if(view!==VIEW || !Object.hasOwn(QUICK_LINKS,dest) || TAB==="josh" || editingShift() ||
+function quickAtLanding(view){
+  if(view!==VIEW || TAB==="josh" || editingShift() ||
      S.sending || S.preparing || S.receipt || S.photos.length || CLAIM_PICK) return false;
   const root=document.getElementById("app");
   // Permit only known landing pages. Never replace a draft, task, result or recovery screen.
@@ -814,10 +814,15 @@ function quickCanGo(dest,view){
   const stock=TAB==="stock" && SCREEN==="low" && root?.querySelector("#lowq");
   const recent=TAB==="deliveries" && !SCREEN && root?.querySelector("#rd-head");
   if(!home && !stock && !recent) return false;
-  if(dest==="labels" && (!home || !root.querySelector("#labels .label-group"))) return false;
+
   if(root.querySelector('textarea, input:not([type="search"]), select, [contenteditable="true"]') ||
     [...root.querySelectorAll('input[type="search"]')].some(i=>i.value)) return false;
-  return !(dest==="today" && home);
+  return true;
+}
+function quickCanGo(dest,view){
+  if(!Object.hasOwn(QUICK_LINKS,dest) || !quickAtLanding(view)) return false;
+  if(dest==="labels") return TAB==="today" && !!document.getElementById("app").querySelector("#labels .label-group");
+  return !(dest==="today" && TAB==="today");
 }
 function quickGo(dest,view){
   if(!quickCanGo(dest,view)) return;
@@ -1462,7 +1467,7 @@ function drawJoshButtons() {
   a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", JOSH_N.price)}</button><button class="big" id="setup-btn" onclick="needsScreen('setup')">${jn("Product set-up",JOSH_N.setup)}</button>`;
   b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button>${ORDER_GUIDE_ENABLED ? `<button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button>` : `<button class="big" id="requests-btn" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button>`}<button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button><button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
   syncOwnerHints();
-  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="wasteScreen('',true)">Wastage log</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
+  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}${typeof helpOn==="function" && helpOn() && OWNER_OK && OWNER ? '<button class="secondary" onclick="helpReport()">Help report</button>' : ''}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="wasteScreen('',true)">Wastage log</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
 // Read-only owner exceptions. No contacts, invoice contents or cached inbox data on shared devices.
 let inboxRows = null;
@@ -5754,79 +5759,123 @@ const HELP_SCREENS = { "waste-entry": "Wastage", "low-entry": "Running low", "lo
 const HELP_TABS = { today: "Today", deliveries: "Deliveries", find: "Find", stock: "Stock", josh: "Josh" };
 function helpOn(){ try { return localStorage.getItem("pd_help") === "on"; } catch(e) { return false; } }
 function helpButton(){ const b = document.getElementById("help-btn"); if (b) b.classList.toggle("hidden", !(helpOn() && KEY)); }
-function helpScreenName(){
-  const sc = typeof SCREEN === "string" && SCREEN ? (HELP_SCREENS[SCREEN.split(":")[0]] || SCREEN.split(":")[0]) : "";
-  const h = document.querySelector("#app h2");
-  return [HELP_TABS[TAB] || "", sc || (h ? h.textContent.trim() : "")].filter(Boolean).join(" · ").slice(0, 60);
+async function helpReport(){
+  if(!OWNER_OK || !OWNER || TAB!=="josh" || !helpOn()) return;
+  const heading='<div class="shift-head"><h2>Help · last 14 days</h2><button class="secondary small" onclick="homeScreen()">Back</button></div>';
+  $(heading+'<p role="status">Loading report…</p>');
+  const v=VIEW, r=await api("/owner/help-report?days=14",{inline:true,cache:"no-store",...stockTimeout(12000)});
+  if(v!==VIEW || !OWNER_OK || !OWNER || TAB!=="josh") return;
+  if(!r.ok || !Array.isArray(r.body?.topics)) return $(heading+'<p>Report unavailable.</p><button class="secondary" onclick="helpReport()">Try again</button>');
+  const d=r.body, count=n=>Number.isSafeInteger(n)&&n>=0?n:0;
+  const topics=d.topics.slice().sort((a,b)=>b.questions-a.questions).map(t=>
+    '<li>'+esc(t.topic)+' · '+count(t.questions)+' questions</li>').join("");
+  $(heading+'<p>'+count(d.questions)+' chat questions across '+count(d.chats)+' chats.</p>'+
+    '<p>'+count(d.escalated)+' sent to Josh · '+count(d.unresolved)+' possible follow-ups</p>'+
+    '<p class="muted">Possible follow-ups are chats with an offer or a failed answer and no recorded handover. Staff may have solved them. Local guides are not counted.</p>'+
+    (topics?'<h3>Most asked about</h3><ol>'+topics+'</ol>':'<p>No chat topics recorded.</p>')+
+    '<p>Estimated model cost · US$'+(Number(d.cost_usd)||0).toFixed(3)+'</p>');
 }
-function helpLastMessage(){   // the most recent warning or status the screen is showing, if any
-  const els = [...document.querySelectorAll("#busy .note, #app .note.err, #app .sq-warn, #app [role=status]")].filter(e => e.offsetParent !== null && e.textContent.trim());
-  const e = els[els.length - 1];
-  return e ? e.textContent.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+function helpScreenName(){
+  // Do not copy product, customer, note or owner text from the page into the chat.
+  const sc=HELP_SCREENS[String(SCREEN||"").split(":")[0]];
+  return [HELP_TABS[TAB],sc].filter(Boolean).join(" · ");
+}
+function helpLastMessage(){
+  if(SCREEN==="waste-entry" && (wasteSession?.pending || wasteSession?.recovery || wasteSession?.uncertain || wasteSession?.payload))
+    return "Unconfirmed wastage. Do not start a new entry or change Square.";
+  if(SCREEN==="low-entry" && LOWF?.roomUnits) return "Check the storeroom first.";
+  if(TAB==="today" && document.querySelector("#labels .sq-warn")) return "A label group is blocked. Check the flagged lines.";
+  return "";
+}
+let helpTimer;
+function helpTouch(){
+  HELP.at=Date.now();
+  clearTimeout(helpTimer);
+  helpTimer=setTimeout(()=>helpReset(false),HELP_IDLE_MS);
 }
 function helpReset(focus){
+  clearTimeout(helpTimer);
+  HELP.request=null;
+  HELP.offerScreen="";
+  HELP.error="";
   Object.assign(HELP, { chatId: newOp(), msgs: [], pending: false, offer: false, summary: "", draft: "", at: Date.now() });
   const q = document.getElementById("help-q"); if (q) q.value = "";
   helpDraw(); if (focus && q) q.focus();
 }
 function helpOpen(){
+  if(!helpOn() || !KEY) return;
   if (!HELP.chatId || Date.now() - HELP.at > HELP_IDLE_MS) helpReset(false);
-  HELP.screen = helpScreenName();
+  helpTouch(); HELP.screen = helpScreenName();
   document.getElementById("help-panel").classList.remove("hidden");
   // Codex's local quick guides (no network): drawn fresh on each open, so their links match the screen underneath.
   const g = document.getElementById("help-guides");
   if (g) { try { g.innerHTML = typeof quickGuides === "function" ? quickGuides() : ""; } catch (e) { g.innerHTML = ""; } }
   const q = document.getElementById("help-q"); q.value = HELP.draft; helpDraw();
-  if (HELP.draft || HELP.msgs.length) q.focus();   // no keyboard over the guides on a fresh open
+  if (HELP.draft) q.focus();   // no keyboard over the guides on a fresh open
 }
 // Called by a quick-guide link just before it navigates: close Help, keeping the typed question, any pending reply
 // and any Send to Josh offer for when it is reopened.
 function quickDismiss(){ helpClose(); }
 function helpClose(){ HELP.draft = document.getElementById("help-q").value; document.getElementById("help-panel").classList.add("hidden"); }
-function helpDraw(msg){
+function helpDraw(msg=HELP.error){
+  HELP.error=msg;
   const log = document.getElementById("help-log"); if (!log) return;
   log.innerHTML = (HELP.msgs.length ? "" : `<p class="muted" style="margin:0">Ask how to do something, or why the app won’t let you. For example: “Why can’t I mark these labels printed?”</p>`)
     + HELP.msgs.map(m => `<div class="hm ${m.role === "user" ? "me" : "bot"}">${esc(m.text)}</div>`).join("")
     + (HELP.pending ? `<div class="hm bot muted">Looking that up…</div>` : "")
     + (msg ? `<div class="hm err">${esc(msg)}</div>` : "");
-  const body = document.getElementById("help-body"); if (body && HELP.msgs.length) body.scrollTop = body.scrollHeight;
+  const body = document.getElementById("help-body"); if(body) body.scrollTop=HELP.msgs.length || msg ? body.scrollHeight : 0;
   const j = document.getElementById("help-josh");
   j.innerHTML = HELP.offer && !HELP.pending ? `<button class="primary small" onclick="helpToJosh()">Send to Josh</button> <span class="muted" style="font-size:13px">You check the words first. Josh and everyone on Today will see it.</span>` : "";
   const ask = document.getElementById("help-ask"); if (ask) ask.disabled = HELP.pending;
 }
 async function helpSend(){
   const q = document.getElementById("help-q"), text = q.value.trim();
-  if (!text || HELP.pending) return;
+  if (!helpOn() || !KEY || !text || HELP.pending) return;
   if (Date.now() - HELP.at > HELP_IDLE_MS) helpReset(false);
-  if (HELP.msgs.length >= 11) HELP.msgs = HELP.msgs.slice(-9);   // keep the request under 12 messages, starting with a question
+  helpTouch();
+  const request=HELP.request={};
+  HELP.offer=false; HELP.summary=""; HELP.error=""; HELP.offerScreen=helpScreenName();
+  if (HELP.msgs.length > 10) HELP.msgs = HELP.msgs.slice(-10);   // keep the request under 12 messages, starting with a question
   HELP.msgs.push({ role: "user", text }); HELP.pending = true; HELP.at = Date.now(); HELP.draft = ""; q.value = "";
-  HELP.screen = helpScreenName(); const lastMessage = helpLastMessage();
+  HELP.screen = HELP.offerScreen; const lastMessage = helpLastMessage();
   helpDraw();
+  // Recovery instructions must not depend on a generated reply.
+  if(SCREEN==="waste-entry" && lastMessage){
+    HELP.pending=false;
+    HELP.msgs.push({role:"assistant",text:QUICK_GUIDES.retry.slice(2).join(" ")});
+    return helpDraw();
+  }
   let r = null, b = null;
   try {
-    r = await fetch(API + "/help", { method: "POST", headers: { "content-type": "application/json", "x-device-key": KEY || "", ...(OWNER ? { "x-owner-key": OWNER } : {}) },
+    r = await fetch(API + "/help", { ...stockTimeout(30000), method: "POST", headers: { "content-type": "application/json", "x-device-key": KEY || "", ...(OWNER ? { "x-owner-key": OWNER } : {}) },
       body: JSON.stringify({ chat_id: HELP.chatId, messages: HELP.msgs, screen: HELP.screen, last_message: lastMessage }) });
     b = await r.json().catch(() => null);
   } catch (e) { r = null; }
-  HELP.pending = false; HELP.at = Date.now();
+  if(request!==HELP.request) return;
+  HELP.pending=false; helpTouch();
   if (r && r.ok && b && b.ok && typeof b.answer === "string" && b.answer) {
     HELP.msgs.push({ role: "assistant", text: b.answer });
-    if (b.offer_josh) { HELP.offer = true; HELP.summary = typeof b.summary === "string" && b.summary ? b.summary : text; }
+    if (b.offer_josh===true) { HELP.offer = true; HELP.summary = typeof b.summary === "string" && b.summary ? b.summary : text; }
     return helpDraw();
   }
   // Not answered: take the question back off so it can be asked again, and keep the words in the box.
-  HELP.msgs.pop(); q.value = text; HELP.draft = text; HELP.offer = true; HELP.summary = HELP.summary || text;
-  const why = !r ? "No connection. Check the wifi and try again." : (b && typeof b.error === "string" ? b.error : "Help can’t answer right now. Try again, or use Ask Josh on Today.");
+  HELP.msgs.pop(); if(!q.value) q.value=text;
+  HELP.draft=q.value; HELP.offer=true; HELP.summary=text;
+  const why = !r ? "No reply. Check the connection or use a guide above." : (b && typeof b.error === "string" ? b.error : "Help can’t answer right now. Try again, or use Ask Josh on Today.");
   helpDraw(why);
 }
 function helpToJosh(){
-  if (typeof SCREEN === "string" && SCREEN === "note-form") return helpDraw("Finish or cancel the note you’re writing first, then tap Send to Josh again.");
-  if (typeof allowStockExit === "function" && !allowStockExit()) return helpDraw("Finish the entry on screen first, then tap Send to Josh again.");
-  const where = HELP.screen ? ` (from Help, on ${HELP.screen})` : " (from Help)";
+  if(!HELP.offer || HELP.pending || !HELP.summary) return;
+  if(Date.now()-HELP.at>=HELP_IDLE_MS) return helpReset(false);
+  if(!quickAtLanding(VIEW))
+    return helpDraw("Keep this question. Finish your task first, then reopen Help on Today to send it.");
+  const where = HELP.offerScreen ? ` (from Help, on ${HELP.offerScreen})` : " (from Help)";
   const room = 280 - [..."Ask Josh: "].length - [...where].length;
   const summary = [...HELP.summary.trim()].slice(0, Math.max(0, room)).join("");
   const chat = HELP.chatId;
   helpClose();
+  TAB="today";
   noteForm({ kind: "unfinished", ask: true, body: summary + where, help: chat });
 }
 function helpEscalated(chatId){
