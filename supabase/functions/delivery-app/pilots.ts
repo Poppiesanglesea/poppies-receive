@@ -80,8 +80,28 @@ const pick = (o: any, keys: [string, number | "num" | "any"][]) =>
   Object.fromEntries(keys.map(([k, t]) => [k, t === "num" ? num(o?.[k]) : t === "any" ? (o?.[k] ?? null) : str(o?.[k], t as number)]));
 const REQ: [string, number | "num" | "any"][] = [["id", "num"], ["name", 200], ["supplier", 200], ["department", 40], ["qty_hint", 60],
   ["note", 300], ["requested_by", 40], ["requested_at", 40], ["status", 20], ["closed_at", 40], ["closed_by", 40]];
-const labelFields = (x: unknown) => pick(x, [["receipt_id", 60], ["kind", 10], ["supplier", 200], ["department", 40],
-  ["at", 40], ["description", 300], ["revision","num"]]);
+// v47 (15 Dec 2026): each label carries its Square name and shelf price (db/migrations/20261231_label_square_price.sql).
+// The database decides `state`; a price and unit pass only for "ok", so the page can't show a price staff shouldn't
+// print. From a database without the migration the field is absent and the page shows the row as before.
+const SQ_STATES = ["ok", "no_price", "archived", "inactive", "stale", "not_found", "not_linked"];
+const squareLine = (x: any) => {
+  const state = SQ_STATES.includes(x?.state) ? x.state : "not_found";
+  if (state === "not_found" || state === "not_linked") return { state };
+  const o: Record<string, unknown> = { state, item: str(x?.item, 200), variation: str(x?.variation, 200) };
+  if (state === "ok") {
+    const price = num(x?.price);
+    if (price == null || !(price > 0)) return { state: "no_price", item: o.item, variation: o.variation };
+    o.price = price; o.per = ["per kg", "each"].includes(x?.per) ? x.per : null;
+  }
+  return o;
+};
+const labelFields = (x: unknown) => {
+  const o: Record<string, unknown> = pick(x, [["receipt_id", 60], ["kind", 10], ["supplier", 200], ["department", 40],
+    ["at", 40], ["description", 300], ["revision","num"], ["printed_at", 40]]);
+  const sq = (x as any)?.square;
+  if (Array.isArray(sq)) o.square = sq.slice(0, 150).filter(isObj).map(squareLine);   // same 150 as the SQL, which sends problems first
+  return o;
+};
 export function shapeShift(d: any) {
   return {
     today: str(d?.today, 10), since: str(d?.since, 40), now: str(d?.now, 40),
@@ -114,6 +134,9 @@ export async function pilotRoute(rpc: Rpc, method: string, path: string, readBod
       p_receipt: b.receipt_id, p_printed: b.printed, p_revision: b.revision
     });
     if (error || !isObj(data)) return { status: 503, body: { error: "Refresh Today to check whether this saved." } };
+    // v47: the database refuses to mark a receipt printed while any of its Square lines needs checking.
+    if (data.ok !== true && data.reason === "check_required")
+      return { status: 409, body: { error: "Some items on this delivery need checking with Josh before printing.", check_required: true } };
     if (data.ok !== true) return { status: 409, body: { error: "The label list changed. Refresh Today." } };
     return { status: 200, body: { ok: true } };
   }

@@ -279,3 +279,82 @@ test('Grocer use-by reviews follow Melbourne calendar days without writing price
   assert.doesNotMatch(hint(-1),/Review markdown/);
   assert.equal(a.posts().length,0);
 });
+
+test('Labels to print v47: laid out like shelf tags, never a price or a print button next to a Don\'t print (15 Dec 2026)', async () => {
+  const ok = (item, price, per = null, variation = null) => ({ state: 'ok', item, variation, price, per });
+  const rows = [
+    { receipt_id: 'a', kind: 'count', description: 'Lettuce', revision: 0, at: '2026-12-15T08:00:00Z', square: [ok('Cos Lettuce', 4.5, 'each', 'Baby (Organic)')] },
+    { receipt_id: 'b', kind: 'count', description: 'Kale', revision: 0, square: [ok('Kale <b>', 12.9, 'per kg')] },
+    { receipt_id: 'c', kind: 'count', description: 'Herbs', revision: 0, square: [{ state: 'no_price', item: 'Mixed Herbs', variation: null }] },
+    { receipt_id: 'd', kind: 'count', description: 'Jam', revision: 0, square: [{ state: 'archived', item: 'Old Jam', variation: 'Large', price: 8 }] },
+    { receipt_id: 'e', kind: 'count', description: 'Tea', revision: 0, square: [{ state: 'inactive', item: 'Gone Tea', variation: 'Tin' }] },
+    { receipt_id: 'f', kind: 'count', description: 'Missing', revision: 0, square: [{ state: 'not_found' }] },
+    { receipt_id: 'g', kind: 'count', description: 'Unlinked', revision: 0, square: [{ state: 'not_linked' }] },
+    { receipt_id: 'h', kind: 'count', description: 'Empty', revision: 0, square: [] },
+    { receipt_id: 'j', kind: 'photo', supplier: 'Gift Test', revision: 2, square: [1, 2, 3, 4].map(n => ok('Mug ' + n, 10 + n)).concat([{ state: 'archived', item: 'Mug 5' }]) },
+    { receipt_id: 'k', kind: 'count', description: 'Odd', revision: 0, square: [{ state: 'ok', item: 'Zero', price: 0 }, { state: 'bogus', item: 'Q', price: 3 }] },
+    { receipt_id: 's', kind: 'count', description: 'Honey', revision: 0, square: [{ state: 'stale', item: 'Old Sync Honey', variation: 'Jar', price: 11 }] },
+    { receipt_id: 'm', kind: 'photo', supplier: 'All good', revision: 3, square: [1, 2, 3, 4, 5].map(n => ok('Cup ' + n, 5 + n)) },
+  ];
+  const printed = [{ ...rows[0], receipt_id: 'p', description: 'Printed lettuce', revision: 1, printed_at: '2026-12-15T09:30:00Z' },
+    { ...rows[3], receipt_id: 'p2', description: 'Printed jam', revision: 4 }];
+  const a = page(async p => p === '/shift' ? [200, { labels_ready: rows, labels_printed: printed }] : DEFAULT);
+  await a.run('homeScreen()'); await flush();
+  const l = a.el('labels').innerHTML;
+  assert.match(l, /<h3 style="margin-top:0">Print these shelf labels<\/h3>/);
+  assert.match(l, /<th>Product<\/th><th>Shelf price<\/th>/);
+  assert.doesNotMatch(l, /In Square — print the label|Mark printed|Mark all printed/, 'new layout has one wording');
+  const parts = l.split(/class="label-(?:group|done)"/);
+  const row = key => { const r = parts.filter(x => x.includes('<b>' + key + '</b>') || x.includes('<h3>' + key + '</h3>')); assert.equal(r.length, 1, key); return r[0]; };
+  const printable = (key, id, rev, label) => { const r = row(key);
+    assert.match(r, new RegExp('saveLabel\\(&quot;' + id + '&quot;,true,' + rev + ',this\\)">' + label + '<'));
+    assert.doesNotMatch(r, /Not ready|Don’t print/); return r; };
+  const blocked = key => { const r = row(key);
+    assert.doesNotMatch(r, /saveLabel|printed<\/button>/, key);
+    assert.match(r, /Not ready to print\. Ask Josh to check the lines marked Don’t print\./, key);
+    assert.match(r, /<span class="sq-warn">Don’t print<\/span>/, key); return r; };
+  assert.match(printable('Lettuce', 'a', 0, 'Label printed'), /<td>Cos Lettuce — Baby \(Organic\)<\/td><td><b>\$4\.50<\/b> each<\/td>/);
+  assert.match(printable('Kale', 'b', 0, 'Label printed'), /<td>Kale &lt;b&gt;<\/td><td><b>\$12\.90<\/b> per kg<\/td>/);
+  assert.match(blocked('Herbs'), /Mixed Herbs<small class="sq-warn">No fixed price in Square\.<\/small>/);
+  assert.match(blocked('Jam'), /Old Jam — Large<small class="sq-warn">Archived in Square\.<\/small>/);
+  assert.match(blocked('Tea'), /Gone Tea — Tin<small class="sq-warn">No longer active in Square\.<\/small>/);
+  assert.match(blocked('Missing'), /<td><span class="muted">Square item not found<\/span><\/td>/);
+  assert.match(blocked('Unlinked'), /<td><span class="muted">Not linked to a Square item<\/span><\/td>/);
+  assert.match(blocked('Empty'), /No Square item linked/);
+  assert.match(blocked('Honey'), /Old Sync Honey — Jar<small class="sq-warn">Square details out of date\.<\/small>/);
+  assert.doesNotMatch(row('Jam') + row('Honey'), /\$8|\$11/);
+  const j = blocked('Gift Test');   // every line listed; one archived line blocks the group; View items kept
+  assert.match(j, /Mug 4<\/td><td><b>\$14\.00<\/b><\/td>[\s\S]*Mug 5<small class="sq-warn">Archived/);
+  assert.match(j, /itemsScreen\(&quot;j&quot;\)">View items/);
+  assert.doesNotMatch(blocked('Odd'), /\$0\.00|\$3\.00/);
+  const m = printable('All good', 'm', 3, 'All 5 labels printed');
+  assert.match(m, /itemsScreen\(&quot;m&quot;\)">View items/);
+  // Printed: ticked with when, Undo kept, even when a printed group now needs checking
+  assert.match(row('Printed lettuce'), /✓ Labels printed · [^<]+<\/span>[\s\S]*saveLabel\(&quot;p&quot;,false,1,this\)">Undo/);
+  assert.match(row('Printed jam'), /✓ Labels printed<\/span>[\s\S]*saveLabel\(&quot;p2&quot;,false,4,this\)">Undo/);
+  assert.doesNotMatch(row('Printed jam'), /Not ready/);
+  assert.equal(a.posts().length, 0);
+});
+
+test('Labels to print v47: older server without `square` keeps the old rows and wording', async () => {
+  const rows = [{ receipt_id: 'i', kind: 'count', description: 'Old server', revision: 0 }, { receipt_id: 'o', kind: 'photo', supplier: 'Old photo', revision: 1 }];
+  const a = page(async p => p === '/shift' ? [200, { labels_ready: rows, labels_printed: [{ receipt_id: 'q', kind: 'count', description: 'Old printed', revision: 2 }] }] : DEFAULT);
+  await a.run('homeScreen()'); await flush();
+  const l = a.el('labels').innerHTML;
+  assert.match(l, /Print in Square under Items\. Once every label in a row is printed/);
+  assert.doesNotMatch(l, /Print these shelf labels|label-table|Don’t print|sq-warn/);
+  assert.match(l, /Old server<\/b><br><span class="muted">In Square — print the label[\s\S]*saveLabel\(&quot;i&quot;,true,0,this\)">Mark printed/);
+  assert.match(l, /saveLabel\(&quot;o&quot;,true,1,this\)">Mark all printed/);
+  assert.match(l, /Old printed[\s\S]*Marked printed[\s\S]*saveLabel\(&quot;q&quot;,false,2,this\)">Undo/);
+});
+
+test('Labels to print v47: a refused Mark printed (check_required) says why and keeps the row', async () => {
+  const item = { receipt_id: 'r1', kind: 'count', description: 'Lettuce', revision: 0, square: [{ state: 'ok', item: 'Cos', price: 4, per: 'each' }] };
+  const a = page(async (p, o) => p === '/shift/label' ? [409, { error: 'x', check_required: true }]
+    : p === '/shift' ? [200, { labels_ready: [item], labels_printed: [] }] : DEFAULT);
+  await a.run('homeScreen()'); await flush();
+  assert.match(a.el('labels').innerHTML, /saveLabel\(&quot;r1&quot;,true,0,this\)">Label printed/);
+  await a.run('saveLabel("r1",true,0,{})'); await flush();
+  assert.deepEqual(a.posts().find(x => x.path === '/shift/label').body, { receipt_id: 'r1', printed: true, revision: 0 });
+  assert.match(a.el('print-result').innerHTML, /need checking with Josh before printing/);
+});
