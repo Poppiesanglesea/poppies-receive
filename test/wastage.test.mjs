@@ -56,8 +56,36 @@ test('staff display omits private metadata and escapes product text',()=>{
   assert.doesNotMatch(staff,/Private|Sam|<img>|wasteReview/);
   assert.match(ctx.wasteCards(rows,true),/Daily waste allowance/);
 });
-test('waste entries cannot directly write stock or purchase records',()=>{
+test('original log-only migration does not write stock or purchase records',()=>{
   const sql=readFileSync(new URL('../db/migrations/20261229_staff_wastage.sql',import.meta.url),'utf8');
   assert.doesNotMatch(sql,/stock_ledger|square_api|order_requests|delete from/i);
   assert.match(sql,/from public,anon,authenticated;/);
+});
+const deduction={...body,item_id:123,unit:'units',qty:'2',department:'Grocer',square_status:'Deduct from Square',variation:'fixture',selling_unit:'each',confirmed:true};
+test('only confirmed whole matched Grocer units can request an inventory movement',async()=>{
+  for(const change of [{confirmed:false},{qty:'0.5'},{unit:'packs'},{department:'Kitchen'},{variation:null},{item_id:null}]){
+    const r=await route({...deduction,...change});assert.equal(r.status,400);assert.equal(r.calls.length,0);
+  }
+  const r=await route(deduction);assert.equal(r.status,200);assert.deepEqual(r.calls,[{fn:'staff_waste_log',args:{p_entry:deduction}}]);
+});
+test('mapping lookup uses one ID and never triggers a stock write',async()=>{
+  const calls=[];
+  const run=q=>orderRoute(async(fn,args)=>{calls.push({fn,args});return {data:null,error:null}},'GET','/wastage',
+    new URL('https://example.test/wastage?'+q),async()=>null,async()=>[],false);
+  assert.equal((await run('item=1&item=2')).status,400);
+  assert.equal((await run('item=125')).body.target,null);
+  assert.deepEqual(calls,[{fn:'staff_waste_target',args:{p_item:125}}]);
+});
+test('cancelled deduction never posts, retry retains the confirmed reference and mapping',async()=>{
+  const {nodes,calls,ctx}=mock();
+  vm.runInContext('wasteSession.item={stock_item_id:123};wasteSession.target={unit:"each",balance:4,variation:"abc"}',ctx);
+  for(const [k,v] of Object.entries({qty:'2',unit:'units',dept:'Grocer',square:'Deduct from Square'})) nodes['waste-'+k].value=v;
+  ctx.confirm=()=>false;await ctx.wasteSubmit();assert.equal(calls.length,0);
+  ctx.confirm=()=>true;await ctx.wasteSubmit();ctx.confirm=()=>assert.fail('second confirmation');await ctx.wasteSubmit();
+  assert.deepEqual(calls[0],calls[1]);assert.equal(calls[0].variation,'abc');assert.equal(calls[0].confirmed,true);
+});
+test('stock deductions cannot be voided as simple log entries',()=>{
+  const {ctx}=mock();
+  const html=ctx.wasteCards([{...deduction,sync_note:'Check Square sync'}],true);
+  assert.match(html,/Check Square sync/);assert.doesNotMatch(html,/Void entry|Mark checked/);
 });

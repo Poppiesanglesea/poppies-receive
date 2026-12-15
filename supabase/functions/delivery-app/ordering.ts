@@ -46,6 +46,12 @@ export async function orderRoute(rpc: Rpc, method: string, path: string, url: UR
   if (m[1] === "wastage") {
     const failed = { status:503, body:{error:"Couldn’t load wastage. Try again."} };
     if(method==="GET"){
+      if(url.searchParams.has("item")){
+        const ids=url.searchParams.getAll("item");
+        if(ids.length!==1||!/^\d{1,12}$/.test(ids[0])) return invalid("Select a product.");
+        const {data,error}=await call(rpc,"staff_waste_target",{p_item:Number(ids[0])});
+        return error?failed:{status:200,body:{target:data}};
+      }
       const {data,error}=await call(rpc,"staff_waste_list",{p_owner:owner});
       if(error||!Array.isArray(data)) return failed;
       return {status:200,body:{entries:data,owner,staff:await staff()}};
@@ -67,6 +73,9 @@ export async function orderRoute(rpc: Rpc, method: string, path: string, url: UR
       typeof b.note!=="string"||b.note.length>240||typeof b.separate!=="boolean"||
       !["department","unit","reason","square_status"].every(k=>typeof b[k]==="string"&&String(b[k]).length<=30))
       return invalid("Check the product, quantity and unit.");
+    if(b.square_status==="Deduct from Square"&&(!b.item_id||b.department!=="Grocer"||
+      b.unit!=="units"||!Number.isInteger(Number(b.qty))||typeof b.variation!=="string"||
+      typeof b.selling_unit!=="string"||b.confirmed!==true)) return invalid("Confirm the product and whole units to deduct.");
     const {data,error}=await call(rpc,"staff_waste_log",{p_entry:b});
     if(error||!isObj(data)) return {status:503,body:ORDER_UNCERTAIN};
     if(data.duplicate===true) return {status:409,body:{duplicate:true}};

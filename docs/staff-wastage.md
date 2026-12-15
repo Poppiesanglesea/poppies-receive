@@ -1,11 +1,13 @@
-# Wastage log
+# Wastage
 
-Use Stock → Log wastage. Search or scan and choose a product, or type a name for an unlisted item. Enter the quantity discarded, unit, reason, department and staff name. Use whole units and packs. Weights, volumes and portions allow three decimal places.
+Under Stock → Log wastage, scan or search and select the matching item. Check the selling unit. For example, a retail bag counts as one unit. Enter the number of selling units discarded, choose a reason and your name, then review the deduction.
 
-Choose Check needed when unsure. Use Already adjusted if the loss has been accounted for in Square, including by a count. Use Not tracked for items outside stock tracking. This log does not adjust stock, change sales rates, raise claims or order supplies.
+**Deduct from Square** is offered for active, uniquely linked Grocer items with whole selling units, positive available stock and a healthy sync. Confirm only losses that have not already been counted out. The app records one negative waste movement together with the log entry. The existing half-hourly sync pushes the new balance to Square. The log reports when a successful inventory sync has run. This does not prove individual receipt. A later full stocktake replaces the earlier balance.
 
-Staff see the latest 15 entries today without names or notes. Retry an uncertain save on the same screen. Before re-entering after a reload check the recent list. Matching name, quantity and unit within five minutes prompt a duplicate check. Confirm only for a separate loss.
+Use **Already adjusted** if the loss is already reflected in Square. Use **Not tracked** for items outside stock tracking. Use **Check needed** for ambiguous matches, a quantity above the recorded balance, unlisted products, weighed items, partial packs or other departments. These choices only log the loss. No guessing pack sizes, changing daily allowances or placing orders.
 
-Josh → More → Wastage log shows pending checks and other entries from the last 28 days. Check daily allowances, recent counts, receipts and existing adjustments before correcting a discrepancy through the normal Square workflow. Mark checked closes review only. Void an incorrect open entry and log a replacement. Both decisions preserve the original record.
+Staff see today's last 15 entries without names or notes. Retry an uncertain save on the same screen. Before re-entering after a reload check the recent list. Matching name, quantity and unit within five minutes prompt a duplicate check. Confirm only for a separate loss.
 
-Deploy the restricted SQL, then combined Edge v45, then the page. Roll back the page and Edge before removing the functions. Keep audit records. Run the SQL tests in a transaction with rollback.
+Josh → More → Wastage log shows pending checks and other entries from the last 28 days. Check daily allowances, recent counts and adjustments before correcting a discrepancy in Square. Mark checked closes a manual review. Void applies to log-only entries. For an incorrect stock deduction, recount in Square and verify the next sync.
+
+Install the original restricted log migration once, then the Square deduction migration, Edge v45 and the page. Roll back the page and Edge first. Preserve audit records and roll forward after any live deduction. Run both SQL tests in transactions with rollback. Never call the production Square writer to test a loss.

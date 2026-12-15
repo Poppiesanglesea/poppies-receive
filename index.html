@@ -2848,20 +2848,20 @@ const reqWho = (q) => `${ORDER_GUIDE_ENABLED && q.expected_day ? '<span class="p
 
 // ---------- staff: Running low
 let LOW = { staff: [], requests: [], owner: false }, LOWF = null, lowT, LOW_SEQ = 0;
-// Wastage is an observation, never a Square adjustment.
+// The ledger feeds the normal Square sync. Never send a second inventory write here.
 let wasteSession=null;
 function wasteOptions(values){
   return values.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join("");
 }
 function wasteCards(entries,owner){
-  const open=e=>e.square_status==="Check needed"&&!e.decision;
+  const open=e=>(e.square_status==="Check needed"&&!e.decision)||e.sync_note==="Check Square sync";
   const pending=entries.filter(open),other=entries.filter(e=>!open(e));
   const cards=rows=>rows.map(e=>`<article class="card" style="padding:14px;overflow-wrap:anywhere">
     <b>${esc(e.qty)} ${esc(e.unit)} · ${esc(e.item)}</b><br>${esc(e.department)} · ${esc(e.reason)} · ${esc(new Date(e.logged).toLocaleString("en-AU",{timeZone:"Australia/Melbourne",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}))}
-    <p class="muted">${esc(e.decision||e.square_status)}${owner?" · "+esc(e.staff):""}</p>
+    <p class="muted">${esc(e.sync_note||e.decision||e.square_status)}${owner?" · "+esc(e.staff):""}</p>
     ${owner&&e.note?"<p>"+esc(e.note)+"</p>":""}
     ${owner&&e.daily_allowance?'<p class="note warn">Daily waste allowance active. Check for an existing deduction first.</p>':""}
-    ${owner&&!e.decision?`<div class="row">${open(e)?`<button class="secondary small" onclick="wasteReview('${esc(e.op)}','Checked')">Mark checked</button>`:""}<button class="secondary small" onclick="wasteReview('${esc(e.op)}','Void')">Void entry</button></div>`:""}
+    ${owner&&!e.decision&&e.square_status!=="Deduct from Square"?`<div class="row">${open(e)?`<button class="secondary small" onclick="wasteReview('${esc(e.op)}','Checked')">Mark checked</button>`:""}<button class="secondary small" onclick="wasteReview('${esc(e.op)}','Void')">Void entry</button></div>`:""}
     </article>`).join("")||'<p class="muted">No entries.</p>';
   return owner?`<h3>Check in Square (${pending.length})</h3>${cards(pending)}<details><summary>Other entries · last 28 days (${other.length})</summary>${cards(other)}</details>`:
     `<h3>Recent entries today</h3>${cards(entries)}`;
@@ -2877,17 +2877,17 @@ async function wasteScreen(message="",review=false){
   wasteSession={results:[],seq:0,pending:false,op:newOp()};
   $(`<div class="shift-head"><h2>Wastage</h2><button class="secondary small" onclick="homeScreen()">Back</button></div>
     ${message?`<p class="note ok" role="status">${esc(message)}</p>`:""}
-    <p class="muted">This log doesn’t change Square or place orders. For stock already counted out, choose Already adjusted.</p>
+    <p class="muted">Pick a matched product to deduct from Square at the next half-hourly sync. If you already adjusted or counted it out, select Already adjusted.</p>
     <details ${reviewing?"":"open"}><summary>Log wastage</summary>
     <form id="waste-form" onsubmit="event.preventDefault();wasteSubmit()"><fieldset id="waste-fields" style="border:0;padding:0;min-width:0">
     <label>Product or barcode<input type="search" id="waste-item" required maxlength="200" autocomplete="off" placeholder="Search or type an unlisted item" oninput="wasteSearch(this.value)"></label>
     <button type="button" class="secondary small" onclick="wasteScan()">Scan barcode</button>
     <div id="waste-results" role="status"></div>
-    <label>Department<select required id="waste-dept"><option value="">Choose department</option>${wasteOptions(["Grocer","Café","Kitchen","Gift","Nursery","Other"])}</select></label>
+    <label>Department<select required id="waste-dept" onchange="wasteAction()"><option value="">Choose department</option>${wasteOptions(["Grocer","Café","Kitchen","Gift","Nursery","Other"])}</select></label>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"><label>Quantity<input required type="text" inputmode="decimal" id="waste-qty" maxlength="9" placeholder="How much?"></label>
-    <label>Unit<select id="waste-unit">${wasteOptions(["units","packs","kg","g","L","mL","portions"])}</select></label></div>
+    <label>Unit<select id="waste-unit" onchange="wasteAction()">${wasteOptions(["units","packs","kg","g","L","mL","portions"])}</select></label></div>
     <label>Reason<select required id="waste-why"><option value="">Choose reason</option>${wasteOptions(["Expired","Spoiled","Damaged","Prep loss","Unsold","Other"])}</select></label>
-    <label>Square stock<select id="waste-square">${wasteOptions(["Check needed","Already adjusted","Not tracked"])}</select></label>
+    <label>Square stock<select id="waste-square" onchange="wasteAction()">${wasteOptions(["Check needed","Already adjusted","Not tracked"])}</select></label><p class="muted" role="status" id="waste-impact"></p>
     <label>Note (optional)<input id="waste-note" maxlength="240" placeholder="Batch, location or details"></label>
     <label>Your name<select id="waste-who" required><option value="">Choose your name</option>${wasteOptions(staff)}</select></label>
     </fieldset><p id="waste-status" role="alert"></p>
@@ -2903,7 +2903,7 @@ function wasteScan(){
 }
 function wasteSearch(value){
   const s=wasteSession,seq=++s.seq,q=value.trim(),box=document.getElementById("waste-results");
-  s.item=null;s.results=[];clearTimeout(s.timer);box.innerHTML="";
+  s.item=null;s.results=[];document.getElementById("waste-save").disabled=false;wasteTarget(null);clearTimeout(s.timer);box.innerHTML="";
   if(q.length<2) return;
   s.timer=setTimeout(async()=>{
     if(s!==wasteSession||seq!==s.seq||!box.isConnected) return;
@@ -2914,13 +2914,37 @@ function wasteSearch(value){
       '<p class="muted">Pick a match or keep the typed product name.</p>';
   },240);
 }
-function wastePick(i){
+function wasteTarget(target){
+  const s=wasteSession,select=document.getElementById("waste-square");
+  s.target=target;
+  const keep=["Already adjusted","Not tracked"].includes(select.value)?select.value:null;
+  select.innerHTML=wasteOptions([...(target?["Deduct from Square"]:[]),"Check needed","Already adjusted","Not tracked"]);
+  if(keep) select.value=keep;
+  wasteAction();
+}
+function wasteAction(){
+  const get=k=>document.getElementById("waste-"+k);
+  const deduct=get("square").value==="Deduct from Square";
+  get("save").textContent=deduct?"Review deduction":"Save wastage";
+  get("impact").textContent=deduct?"Use whole selling units. Square unit · "+wasteSession.target.unit+". Don’t adjust again in Square.":
+    get("square").value==="Check needed"?"Josh will need to check this. No automatic deduction.":"Log only. No deduction.";
+}
+async function wastePick(i){
   const s=wasteSession,e=s.results[i];if(!e||s.payload) return;
   s.item=e;s.seq++;
   document.getElementById("waste-item").value=e.name;
   const dept=document.getElementById("waste-dept");
-  dept.value=e.department==="Cafe"?"Café":e.department;
-  document.getElementById("waste-results").textContent="Matched product";
+  dept.value=({"Cafe":"Café","Garden":"Nursery","Gift Store":"Gift"})[e.department]||e.department;
+  const box=document.getElementById("waste-results"),seq=s.seq;
+  if(e.department!=="Grocer"){box.textContent="Matched product · log only";wasteTarget(null);return}
+  box.textContent="Checking Square mapping…";
+  document.getElementById("waste-save").disabled=true;
+  const r=await api("/wastage?item="+Number(e.stock_item_id),{inline:true});
+  if(!box.isConnected||s!==wasteSession||seq!==s.seq||s.payload) return;
+  const t=r.ok?r.body?.target:null;
+  wasteTarget(t);
+  box.textContent=t?"Matched product · "+t.balance+" recorded":"No verified stock available to deduct. Log for review.";
+  document.getElementById("waste-save").disabled=false;
 }
 async function wasteSubmit(){
   const s=wasteSession;
@@ -2933,13 +2957,20 @@ async function wasteSubmit(){
     if(!/^\d{1,5}(\.\d{1,3})?$/.test(qty)||+qty<=0||+qty>99999||(["packs","units"].includes(unit)&&!Number.isInteger(+qty))){
       status.textContent="Enter a positive quantity. Use whole numbers for packs and units.";return;
     }
-    s.payload={op:s.op,item_id:s.item?.stock_item_id??null,item:val("item"),department:val("dept"),qty,unit,
+    const deduct=val("square")==="Deduct from Square";
+    if(deduct){
+      if(!s.target||!s.item||val("dept")!=="Grocer"||unit!=="units"||+qty>s.target.balance){
+        status.textContent="Use whole Grocer selling units within the available balance, or choose Check needed.";return;
+      }
+      if(!confirm("Deduct "+qty+" selling units of "+val("item")+" at the next Square sync? Only confirm if this loss hasn’t already been counted out.")) return;
+    }
+    s.payload={confirmed:deduct,variation:s.target?.variation,selling_unit:s.target?.unit,op:s.op,item_id:s.item?.stock_item_id??null,item:val("item"),department:val("dept"),qty,unit,
       reason:val("why"),square_status:val("square"),note:val("note"),staff:val("who"),separate:false};
   }
   s.pending=true;get("fields").disabled=true;btn.disabled=true;status.textContent="Saving…";
   const r=await api("/wastage",{method:"POST",inline:true,body:JSON.stringify(s.payload)});
   if(s!==wasteSession||!btn.isConnected) return;
-  if(r.ok&&r.body?.saved) return wasteScreen("Wastage logged. Square unchanged.");
+  if(r.ok&&r.body?.saved) return wasteScreen(s.payload.confirmed?"Wastage deducted locally. Square will update at the next successful sync. Don’t adjust it again.":"Wastage logged. Square unchanged.");
   s.pending=false;btn.disabled=false;
   if(r.status===409&&r.body?.duplicate){
     if(confirm("A matching quantity was logged in the last five minutes. Save this as a separate loss?")){
@@ -2948,7 +2979,7 @@ async function wasteSubmit(){
     s.payload=null;get("fields").disabled=false;status.textContent="No extra entry saved.";return;
   }
   if(r.status===400){
-    s.payload=null;get("fields").disabled=false;status.textContent=r.body.error;return;
+    s.payload=null;get("fields").disabled=false;wasteAction();status.textContent=r.body.error;return;
   }
   status.textContent="Save unconfirmed. Retry here with the same reference.";btn.textContent="Retry save";
 }
