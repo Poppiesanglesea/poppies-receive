@@ -490,7 +490,7 @@ function allowStockExit(){
     return false;
   }
   if(stockDirty()&&!confirm(f.payload||f.sig?
-    "Save unconfirmed. Retry here to avoid duplicates. Leave and check the list instead?":
+    "Your last save wasn’t confirmed. Cancel to stay and try again (it won’t be saved twice). OK to leave and check the list later.":
     "Discard this unfinished entry?")) return false;
   if(SCREEN==="waste-entry"){clearTimeout(f.timer);wasteSession=null}
   else LOWF=null;
@@ -637,8 +637,8 @@ function nextGuide(c,retail=false) {
   const name=retail?first.description:first.info?.name||first.info?.description;
   return '<button class="guide-next" onclick="jumpTo(\'job-'+Number(retail?first.unmatched_id:first.id)+'\')"><span>'+plural(lines.length,'job')+' left · '+label+'</span><strong>'+esc(name||c.supplier)+'</strong></button>';
 }
-function askJosh(context=""){
-  noteForm({kind:"unfinished",ask:true,context:String(context).slice(0,100)});
+function askJosh(context="",sid=null){
+  noteForm({kind:"unfinished",ask:true,context:String(context).slice(0,100),back:sid?{delivery:sid}:null});
 }
 async function ownerAged(v){
   if(!OWNER_OK) return;
@@ -874,7 +874,8 @@ async function productDetail(i){
 function historyLow(){
   const item=productRun?.item;
   if(!item||productRun.view!==VIEW) return;
-  LOW.results=[item];
+  // Same rule as Running low search: a request closed on this device no longer counts as open.
+  LOW.results=[item.open_request&&CLOSED.has(item.open_request.id)?{...item,open_request:null}:item];
   lowPick(0);
 }
 function bookedRows(b,item){
@@ -2215,7 +2216,7 @@ function deliveryHelp(sid){
       const item=t.info?.name||t.info?.description||"Item "+t.id;
       const label=t.kind==="count"?"Box count":"Shelf tag";
       const context=c.supplier+" · "+label+" #"+t.id+" · "+item;
-      return `<button class="big" onclick="askJosh(${ja(context)})">${esc(item)}<br><small>${label}</small></button>`;
+      return `<button class="big" onclick="askJosh(${ja(context)},${ja(sid)})">${esc(item)}<br><small>${label}</small></button>`;
     }).join("")}</div><button class="secondary" onclick="deliveryScreen(${ja(sid)})">Back to delivery</button>`);
 }
 function deliveryScreen(sid, msg) {
@@ -2760,7 +2761,7 @@ function chooseSupplier(supplier){
   photoScreen();
 }
 function receiptMatches(supplier){
-  if(!RD.checked||RD.err||Date.now()-RD.checked>15*60*1000) return '<p class="note">Recent deliveries haven’t been verified. Check the invoice number before sending.</p>';
+  if(!RD.checked||RD.err||Date.now()-RD.checked>15*60*1000) return '<p class="note">Couldn’t check recent deliveries (they haven’t been verified). Before sending, look for this invoice number under Deliveries › Recent deliveries.</p>';
   const matches=RD.recent.filter(x=>norm(x.supplier)&&norm(x.supplier)===norm(supplier));
   if(!matches.length) return "";
   return `<details class="receipt-match" open><summary>Already received? · ${matches.length} recent</summary>
@@ -3103,6 +3104,8 @@ function wasteCards(entries,owner){
   return owner?`<h3>Check in Square (${pending.length})</h3>${cards(pending)}<details><summary>Other entries · last 28 days (${other.length})</summary>${cards(other)}</details>`:
     `<h3>Recent entries today</h3>${cards(entries)}`;
 }
+// Notes and products use Cafe / Garden / Gift Store; the wastage form uses Café / Nursery / Gift.
+function wasteDept(d){return ({"Cafe":"Café","Garden":"Nursery","Gift Store":"Gift"})[d]||d||"";}
 function wasteFromNote(id){
   const n=NOTES.open.find(x=>x.id===id&&x.kind==="use_soon"&&x.item);
   if(!n) return;
@@ -3159,7 +3162,7 @@ async function wasteScreen(message="",review=false,preset=null){
     if(Number.isSafeInteger(preset.stock_item_id)&&preset.stock_item_id>0){
       s.results=[preset];return wastePick(0);
     }
-    document.getElementById("waste-dept").value=preset.department||"";
+    document.getElementById("waste-dept").value=wasteDept(preset.department);
     s.dirty=true;wasteSearch(preset.name);
   }
 }
@@ -3203,9 +3206,10 @@ async function wastePick(i){
   s.item=e;s.seq++;s.dirty=true;
   document.getElementById("waste-item").value=e.name;
   const dept=document.getElementById("waste-dept");
-  dept.value=({"Cafe":"Café","Garden":"Nursery","Gift Store":"Gift"})[e.department]||e.department;
+  dept.value=wasteDept(e.department);
   const box=document.getElementById("waste-results"),seq=s.seq;
-  if(e.department!=="Grocer"){box.textContent="Matched product · log only";wasteTarget(null);return}
+  // A use-by note may have no department: the server only returns a target for a Grocer product, so still check.
+  if(e.department&&e.department!=="Grocer"){box.textContent="Matched product · log only";wasteTarget(null);return}
   s.checking=true;
   box.textContent="Checking Square mapping…";
   document.getElementById("waste-save").disabled=true;
@@ -3213,6 +3217,7 @@ async function wastePick(i){
   if(!box.isConnected||s!==wasteSession||seq!==s.seq||s.payload) return;
   s.checking=false;
   const t=r.ok?r.body?.target:null;
+  if(t&&!dept.value) dept.value="Grocer";
   wasteTarget(t);
   box.textContent=t?"Matched product · "+t.balance+" recorded":r.ok?"No verified stock available to deduct. Log for review.":"Couldn’t check stock. Reselect the product to retry or log for review.";
   document.getElementById("waste-save").disabled=false;
@@ -3252,7 +3257,7 @@ async function wasteSubmit(){
   if(r.status===400){
     s.payload=null;get("fields").disabled=false;wasteAction();status.textContent=r.body.error;return;
   }
-  status.textContent="Save unconfirmed. Retry here with the same reference.";btn.textContent="Retry save";
+  status.textContent="Not confirmed yet. Tap Retry save. It won’t be logged twice.";btn.textContent="Retry save";
 }
 async function wasteReview(op,decision){
   if(stockDirty()) return alert("Finish your wastage entry before reviewing another one.");
@@ -4365,6 +4370,7 @@ async function noteSave(k) {
       const flash = later ? `Note added. It's on the calendar now, and shows on Today from ${noteDay(calAdd(body.use_by, -3))}.` : "Note added. Everyone sees it on Today.";
       const back = f.back; NOTEF = null;
       if (back === "cal") return calendarScreen({ sel: body.use_by, flash });
+      if (back?.delivery) return deliveryScreen(back.delivery, { ok: true, text: "Question sent to Josh. The task stays open until it’s done." });
       NOTE_FLASH = flash; TAB = "today"; return homeScreen();
     }
     if (r.body && r.body.code === "item_stale" && f.item) {   // picked item archived/removed since the search: search again
@@ -4451,7 +4457,7 @@ function calKeepData(r) {
 }
 
 // Cancel on the Use soon form: back to the calendar when it was opened from there
-function noteBack() { const b = NOTEF && NOTEF.back; NOTEF = null; return b === "cal" ? calendarScreen() : homeScreen(); }
+function noteBack() { const b = NOTEF && NOTEF.back; NOTEF = null; return b === "cal" ? calendarScreen() : b?.delivery ? deliveryScreen(b.delivery) : homeScreen(); }
 
 // ---- Today: Coming up (next 7 days) and today's calendar notes. Fetched after Today is drawn, so it never holds it up.
 // Coming up scrolls sideways: 2 weeks back to 4 weeks ahead (one fetch, the calendar's 42-day limit), opening on today.
