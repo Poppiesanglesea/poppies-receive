@@ -48,3 +48,9 @@ The preview uses a Square balance only if the latest staff event matches the cur
 The priority list directs physical checks to Square. It omits already entered balances, recent invoices, standing or open orders and flagged delivery issues. A missing or non-positive ledger with recent sales warrants a check even without a delivery estimate. A positive balance below a known target also warrants a check. The four-digit barcode suffix is a visual aid only.
 
 Cycle estimates use the median interval across at least four distinct invoice dates over 105 days. Payment timing is shown as observed only when both latest distinct invoices have the same interval. Unit-priced lines use a carton estimate only when positive booked lines for that item and supplier agree on an explicit carton marking and the quantities divide evenly. Mixed evidence holds positive top-ups. No automatic substitution, spending or supplier communication.
+
+### Weekly sales check
+
+The owner can compare six consecutive seven-day periods ending yesterday in Melbourne. The supplier filter changes the sample. Each weeks entry contains the start date, days since first known activity, prior 7/28/56 days sold and the following seven days sold. Only activity recorded before the local start of each period informs that forecast. Late sales still count towards the observed result.
+
+Each eligible item and week gets equal weight. Compare the mean absolute unit error of the trial rate against prior 28-day sales divided by four. Held sales remain visible separately. The sample uses today's pilot catalogue. Stockouts can suppress recorded sales and past edits may have changed the ledger. This comparison cannot establish historical order needs or justify automatic purchasing.
