@@ -170,3 +170,9 @@ test('the actual owner route refuses staff, ignores writes and fails closed on b
   assert.equal(ok.data.items[0],item);
   assert.ok(calls.every(a=>a.length===1&&a[0]==='grocer_shadow_v1'));
 });
+test('Back and idle reset discard the private preview',()=>{
+  const home=src.slice(src.indexOf('async function homeScreen()'),src.indexOf('// Today: Coming up'));
+  const app=vm.createContext({dryTrial:{data:{items:[item]}},KEY:null,OWNER:null,noKey:()=>{}});
+  vm.runInContext(home,app);
+  return app.homeScreen().then(()=>assert.equal(app.dryTrial,null));
+});

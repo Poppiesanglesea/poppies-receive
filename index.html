@@ -461,6 +461,7 @@ function goTab(t) {
 // 15 minutes idle: back to Today (never during the line check)
 let idleT; function idle(){ clearTimeout(idleT); idleT = setTimeout(() => { if (!S.receipt && !editingShift()) { TAB = "today"; homeScreen(); } }, 15*60*1000); }
 async function homeScreen() {
+  dryTrial=null; // Discard private owner calculations on Back, navigation or idle reset.
   if (!KEY && !OWNER) return noKey();
   // Leaving the line check: the delivery can be reopened from Recent deliveries, but edits made here are lost.
   if (S.receipt && REC && REC.id === S.receipt && document.getElementById("go") && typeof confirm === "function"

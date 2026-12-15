@@ -41,7 +41,7 @@ Owner database checks after a poll
 
 ## Owner review and Square counts
 
-The preview depends on the live Square count guard. The fixed, parameterless function uses qualified database names and a restricted search path because the service role cannot read the underlying inventory tables directly. Only service_role can call it through the API. The owner gate must remain in place at the Edge. Verify that anonymous and signed-in staff cannot call the function before release.
+The preview depends on the live Square count guard. The fixed, parameterless function uses qualified database names and a restricted search path because the service role cannot read the underlying inventory tables directly. Only service_role can call it through the API. The owner gate must remain in place at the Edge. Run `db/tests/grocer_shadow_access.sql` in staging after installing this RPC to verify execution and role isolation before release.
 
 The preview uses a Square balance only if the latest staff event matches the current ledger anchor, the last poll and guard checks succeeded within 45 minutes, the count is at most seven days old and there are no later non-sale movements, late delivery entries or unresolved count conflicts. It subtracts subsequent sales. An active order or delivery flag prevents prefill. Incoming quantities can remain unknown only when checked stock covers the whole target and there are no other holds. Supplier confirmation can fill empty, unflagged lines with zero and is reversible.
 
