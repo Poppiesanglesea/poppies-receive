@@ -490,3 +490,81 @@ test('later dates read only the requested Melbourne day and keep uncertain timin
  assert.match(a.run('lineGuide({guide:{cover:1},planning_basis:"stock",on_hand:2},{lead_days:3,schedule_confirmed_on:"2026-12-01"})'),/less than lead time/);
  assert.doesNotMatch(a.run('lineGuide({guide:{cover:1},planning_basis:"stock",on_hand:2},{lead_days:3})'),/less than lead time/);
 });
+
+async function roomForm(hint) {
+  const a=page(async(p,b)=>{
+    if(p.startsWith('/order-items/storeroom')) return hint();
+    if(p.startsWith('/order-items/search')) return [200,[{stock_item_id:17,name:'Pantry item',department:'Grocer'}]];
+    if(p==='/order-requests'&&b) return [200,{ok:true,request:{id:19,name:'Pantry item',requested_by:b.by}}];
+    return [200,{requests:[],staff:['Fern','Rach']}];
+  });
+  await a.run('lowScreen()');
+  a.el('lowq').value='Pantry';
+  await a.run('lowSearch()');
+  return a;
+}
+test('enough stock found closes the form without adding a request or changing stock',async()=>{
+  const a=await roomForm(()=>[200,{stock_item_id:17,units:7}]);
+  await a.run('lowPick(0)');
+  assert.match(a.el('low-room').innerHTML,/Check the storeroom/);
+  assert.match(a.el('low-room').innerHTML,/7 units/);
+  await a.run('lowSave(0)');
+  await a.run('lowRoomChoice(true)');
+  assert.match(a.app(),/No stock request added/);
+  assert.ok(a.calls.every(c=>c.method==='GET'));
+});
+test('still low preserves staff details and adds a single discrepancy note',async()=>{
+  const a=await roomForm(()=>[200,{stock_item_id:17,units:9}]);
+  await a.run('lowPick(0)');
+  a.el('low-qty').value='2';a.el('low-note').value='Looked out the back';
+  a.run('lowRoomChoice(false)');
+  assert.equal(a.el('low-names').hidden,false);
+  await a.run('Promise.all([lowSave(1),lowSave(1)])');
+  const post=a.calls.filter(c=>c.method==='POST');
+  assert.equal(post.length,1);
+  assert.equal(post[0].body.note,'Reported low despite Square showing 9 units. Looked out the back');
+  assert.equal(post[0].body.qty_hint,'2');
+  assert.equal(post[0].body.by,'Rach');
+});
+test('weak, mismatched and failed lookups let a genuine shortage through',async()=>{
+  for(const hint of [()=>[503,{}],()=>[200,{stock_item_id:3,units:9}],()=>[200,{stock_item_id:17,units:1}],()=>{throw Error('offline')}]){
+    const a=await roomForm(hint);
+    await a.run('lowPick(0)');
+    assert.equal(a.el('low-names').hidden,false);
+    await a.run('lowSave(0)');
+    assert.equal(a.calls.filter(c=>c.method==='POST').length,1);
+  }
+});
+test('a late count cannot change a new view or save a stale selection',async()=>{
+  let done;
+  const a=await roomForm(()=>new Promise(resolve=>{done=resolve}));
+  const lookup=a.run('lowPick(0)');
+  await a.run('lowSave(0)');
+  await a.run('lowScreen()');
+  done([200,{stock_item_id:17,units:7}]);
+  await lookup;
+  assert.doesNotMatch(a.app(),/Check the storeroom/);
+  assert.ok(a.calls.every(c=>c.method==='GET'));
+});
+test('do not lose long notes or reassign the name if a staff list refreshes',async()=>{
+  const a=await roomForm(()=>[200,{stock_item_id:17,units:6}]);
+  await a.run('lowPick(0)');
+  a.run('lowRoomChoice(false); LOW.staff.reverse()');
+  a.el('low-note').value='A'.repeat(300);
+  await a.run('lowSave(1)');
+  const call=a.calls.find(c=>c.method==='POST');
+  assert.equal(call.body.by,'Rach');
+  assert.equal(call.body.note,'A'.repeat(300));
+});
+test('a result for a cleared query cannot repopulate Running low',async()=>{
+  let finish;
+  const a=page(async(p)=>p.startsWith('/order-items/search')?new Promise(r=>{finish=r}):[200,{staff:['Fern'],requests:[]}]);
+  await a.run('lowScreen()');
+  a.el('lowq').value='pantry';
+  const old=a.run('lowSearch()');
+  a.el('lowq').value='';
+  await a.run('lowSearch()');
+  finish([200,[{stock_item_id:17,name:'Old item'}]]);
+  await old;
+  assert.equal(a.el('lowres').innerHTML,'');
+});

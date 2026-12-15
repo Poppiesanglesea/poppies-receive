@@ -264,3 +264,18 @@ test('schedules: database 400/404 kept; a lost reply is uncertain (a re-send set
   const u = await own(rpc, 'POST', '/owner/supplier-schedules', { supplier: 'A', order_days: ['Mon'] });
   assert.equal(u.status, 503); assert.equal(u.body.code, 'uncertain');
 });
+
+test('storeroom hint permits one product, GET only, and no raw supplier or error data',async()=>{
+  const url='/order-items/storeroom?id=17';
+  const {rpc,calls}=rpcStub({data:8,error:null});
+  for(const query of ['','?id=-1','?id=0','?id=4.2','?id=5&id=6','?id=5000000000000']){
+    assert.equal((await go(rpc,'GET','/order-items/storeroom'+query)).status,400);
+  }
+  assert.equal((await go(rpc,'POST',url,{})).status,405);
+  assert.equal(calls.length,0);
+  assert.deepEqual(await go(rpc,'GET',url),{status:200,body:{stock_item_id:17,units:8}});
+  assert.deepEqual(calls,[{fn:'grocer_storeroom_hint',args:{p_stock_item_id:17}}]);
+  for(const reply of [{data:0},{data:null},{data:2},{data:4.5},{data:99999},{data:'9'},{data:{units:5,cost:14}},{data:8,error:{message:'internal'}},()=>{throw Error('offline')}]){
+    assert.deepEqual((await go(rpcStub(reply).rpc,'GET',url)).body,{stock_item_id:17,units:null});
+  }
+});

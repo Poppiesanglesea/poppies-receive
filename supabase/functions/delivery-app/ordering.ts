@@ -13,7 +13,7 @@ type Out = { status: number; body: unknown };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-export const ORDER_ROUTE = /^\/(order-requests|order-items\/search)$/;
+export const ORDER_ROUTE = /^\/(order-requests|order-items\/search|order-items\/storeroom)$/;
 export const ORDER_OWNER_ROUTE = /^\/owner\/(due-today|supplier-schedules|order-requests\/(\d{1,12})\/status)$/;
 export const ORDER_UNCERTAIN = { ok: false, code: "uncertain", retry: true,
   error: "The app couldn't confirm whether this was saved. Tap again — it won't be saved twice." };
@@ -43,6 +43,16 @@ export async function orderRoute(rpc: Rpc, method: string, path: string, url: UR
                                  staff: () => Promise<string[]>, owner: boolean): Promise<Out | null> {
   const m = path.match(ORDER_ROUTE);
   if (!m) return null;
+  if (m[1] === "order-items/storeroom") {
+    if (method !== "GET") return { status: 405, body: { error: "GET only" } };
+    const ids = url.searchParams.getAll("id");
+    if (ids.length !== 1 || !/^[1-9][0-9]{0,11}$/.test(ids[0])) return invalid("Pick the product.");
+    const id = Number(ids[0]);
+    const { data, error } = await call(rpc, "grocer_storeroom_hint", { p_stock_item_id: id });
+    // Optional prompt. Never pass raw Square replies or internal errors to staff.
+    const units = !error && Number.isInteger(data) && data >= 3 && data <= 9999 ? data : null;
+    return { status: 200, body: { stock_item_id: id, units } };
+  }
   if (m[1] === "order-items/search") {
     if (method !== "GET") return { status: 405, body: { error: "GET only" } };
     const q = (url.searchParams.get("q") ?? "").trim().slice(0, 60);
