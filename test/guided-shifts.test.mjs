@@ -109,3 +109,94 @@ test('checked use-by never suppresses a same-day warning and escapes staff text'
   assert.match(p.run('reviewControl(checked)'),/&lt;tag&gt;/);
   assert.doesNotMatch(p.run('reviewControl(checked)'),/recordReview/);
 });
+
+test('unfinished stock entries survive cancelled tab exits and idle checks',()=>{
+  for(const mode of ['low-entry','waste-entry']){
+    const p=page();
+    p.run(`SCREEN="${mode}";TAB="stock";LOWF=wasteSession={dirty:true};var prompts=0;confirm=()=>{prompts++;return false};`);
+    assert.equal(p.run('editingShift()'),true);
+    assert.equal(p.run("goTab('today')"),false);
+    assert.equal(p.run("TAB"),'stock');
+    assert.equal(p.run('stockBack();prompts'),2);
+    assert.equal(p.run('SCREEN'),mode);
+    assert.equal(p.run('stockDraft().pending=true;goTab("find")'),false);
+    assert.equal(p.run('prompts'),2);
+    assert.equal(p.run('stockDraft().pending=false;confirm=()=>true;allowStockExit()'),true);
+    assert.equal(p.run('stockDraft()'),null);
+  }
+});
+test('no exit prompt for a blank form and uncertain retries keep the reference',()=>{
+  const p=page();
+  assert.equal(p.run('SCREEN="waste-entry";wasteSession={};editingShift()'),false);
+  assert.equal(p.run('wasteSession.payload={op:"saved-reference"};confirm=()=>false;allowStockExit()'),false);
+  assert.equal(p.run('wasteSession.payload.op'),'saved-reference');
+});
+test('Today picks due dates first, then older staff jobs, never practice or owner holds',()=>{
+  const p=page();
+  const ids=p.run(`var make=(source_id,age_days,kind="count",practice=false)=>({source_id,practice,supplier:source_id,tasks:[{id:age_days,age_days,kind,status:"open"}]});
+    var cards=deliveryQueue([make('P',15,'tag',true),make('Owner',10,'hold'),make('Recent',1),make('Old',7)]);
+    cards.map(x=>x.source_id)`);
+  assert.deepEqual([...ids],['Old','Recent','P']);
+  assert.equal(p.run(`NOTES.open=[{id:42,item:"Rice",use_by:melDate(0)}];nextShiftJob({dates:[42],open:cards}).title`),'Check use-by · Rice');
+  assert.equal(p.run(`NOTES.open[0].use_by=melDate(2);nextShiftJob({dates:[42],open:cards}).title`),'Start next delivery · Old');
+  assert.equal(p.run('nextShiftJob({open:cards.slice(-1)})'),undefined);
+  assert.match(p.run('nextGuide({tasks:[...make("X",1,"tag").tasks,...make("Y",6).tasks]})'),/job-6/);
+});
+test('Today never starts an old job while updating, or after leaving Today',()=>{
+  const p=page();
+  p.run(`var opened=0; deliveryScreen=()=>opened++; workState={view:VIEW,open:[{source_id:"abc",supplier:"<script>"}]};
+    document.getElementById("today-upd").innerHTML="Updating";startShiftJob()`);
+  assert.equal(p.run('opened'),0);
+  p.run('document.getElementById("today-upd").innerHTML="";workUpdate("labels",1)');
+  assert.match(p.run('document.getElementById("shift-next").innerHTML'),/&lt;script&gt;/);
+  assert.equal(p.run('startShiftJob();VIEW++;startShiftJob();opened'),1);
+});
+test('use-by opens a wastage draft with a product, never a presumed waste quantity',()=>{
+  const p=page();
+  const a=p.run(`var draft;wasteScreen=(msg,review,preset)=>{draft=preset};NOTES.open=[{id:12,item:"Rice",department:"Grocer",kind:"use_soon",use_by:melDate(0),qty:6,stock_item_id:134}];wasteFromNote(12);draft`);
+  assert.equal(a.stock_item_id,134);assert.equal(a.qty,undefined);
+  assert.match(p.run('noteCard(NOTES.open[0],false)'),/wasteFromNote\(12\)/);
+  assert.doesNotMatch(p.run('noteCard(NOTES.open[0],true)'),/wasteFromNote/);
+  assert.doesNotMatch(p.run('NOTES.open[0].use_by=melDate(1);noteCard(NOTES.open[0],false)'),/wasteFromNote/);
+});
+test('waste stepper preserves decimals, refuses invalid values and avoids negatives',()=>{
+  const p=page();
+  assert.equal(p.run('wasteSession={};var field=document.getElementById("waste-qty");field.value="0,2";wasteStep(1);field.value'),'1.2');
+  assert.equal(p.run('wasteStep(-1);wasteStep(-1);field.value'),'0.2');
+  assert.equal(p.run('field.focus=()=>{};field.value="bad";wasteStep(1);field.value'),'bad');
+  assert.equal(p.run('field.value="1";wasteStep(-1);field.value'),'');
+});
+test('delivery help never completes a task or includes owner holds',()=>{
+  const p=page();
+  const html=p.run(`DLV.cards=[{source_id:"abc",supplier:"Milk",tasks:[{id:1,kind:"tag",status:"open",info:{name:"<Rice>"}},{id:2,kind:"hold",status:"open",info:{name:"Sensitive"}}]}];deliveryHelp("abc");document.getElementById('app').innerHTML`);
+  assert.match(html,/askJosh/);assert.match(html,/&lt;Rice&gt;/);
+  assert.doesNotMatch(html,/Sensitive|tickTag|saveCount/);
+});
+test('selecting a product for wastage rechecks the mapping and never auto-submits',async()=>{
+  const p=page();
+  await p.run(`var paths=[];document.getElementById('waste-results').isConnected=true;api=async path=>{paths.push(path);return {ok:true,body:path==="/wastage"?{entries:[],staff:["Sam"],owner:false}:{target:{unit:"each",balance:4,variation:"fixture"}}}};
+    wasteScreen("",false,{name:"Rice",department:"Grocer",stock_item_id:12,fromDate:"2026-12-15"})`);
+  assert.deepEqual([...p.run('paths')],['/wastage','/wastage?item=12']);
+  assert.equal(p.run('document.getElementById("waste-item").value'),'Rice');
+  assert.equal(p.run('document.getElementById("waste-qty").value'),'');
+  assert.equal(p.run('wasteSession.target.balance'),4);
+  assert.equal(p.run('wasteSession.dirty'),true);
+});
+test('late stock lookup cannot attach a previous product to edited wastage',async()=>{
+  const p=page();
+  p.run(`var finishLookup;api=()=>new Promise(r=>finishLookup=r);wasteSession={seq:0,results:[{stock_item_id:10,name:"Rice",department:"Grocer"}]};
+    var msg=document.getElementById('waste-results');msg.isConnected=true;var pendingPick=wastePick(0);wasteSearch("Beans")`);
+  await p.run('finishLookup({ok:true,body:{target:{balance:6}}});pendingPick');
+  assert.equal(p.run('wasteSession.target'),null);
+  assert.equal(p.run('wasteSession.item'),null);
+  assert.equal(p.run('document.getElementById("waste-save").disabled'),false);
+});
+test('a single date action or resumed job appears once on Today',()=>{
+  const p=page();
+  p.run(`workState={view:VIEW};NOTES.open=[{id:21,item:"Loaf",use_by:melDate(0)}];workUpdate("dates",[21]);`);
+  assert.match(p.run('document.getElementById("shift-next").innerHTML'),/Loaf/);
+  assert.doesNotMatch(p.run('document.getElementById("work-summary").innerHTML'),/Check dates/);
+  p.run('workUpdate("dates",[]);workUpdate("resume",{supplier:"Example"})');
+  assert.match(p.run('document.getElementById("shift-next").innerHTML'),/Resume/);
+  assert.doesNotMatch(p.run('document.getElementById("work-summary").innerHTML'),/Resume/);
+});
