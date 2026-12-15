@@ -339,6 +339,13 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 #dry h3{margin:5px 0 10px;line-height:1.3}
 #dry .card{margin:12px 0;padding:17px}
 #dry small,#dry .dry-facts{color:#585d58;font-size:14px}
+#waste-form{background:white;border:1px solid #dedfd9;border-radius:16px;padding:14px;margin:12px 0}
+#waste-form label{display:block;margin:12px 0 6px;font-weight:600}
+#waste-form input,#waste-form select{margin-top:5px;min-width:0}
+#waste-form button{margin-top:6px}
+#waste-save,#waste-results button{width:100%}
+#waste-results button{text-align:left;overflow-wrap:anywhere}
+#waste-status{color:var(--bad)}
 #dry details summary{cursor:pointer;padding:13px 0;font-weight:600}
 #dry .dry-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
 #dry label{font-size:14px;font-weight:600;min-width:0}
@@ -1150,7 +1157,7 @@ function drawJoshButtons() {
   a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", JOSH_N.price)}</button><button class="big" id="setup-btn" onclick="needsScreen('setup')">${jn("Product set-up",JOSH_N.setup)}</button>`;
   b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button>${ORDER_GUIDE_ENABLED ? `<button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button>` : `<button class="big" id="requests-btn" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button>`}<button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button><button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
   syncOwnerHints();
-  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
+  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="wasteScreen('',true)">Wastage log</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
 // Read-only owner exceptions. No contacts, invoice contents or cached inbox data on shared devices.
 let inboxRows = null;
@@ -2841,6 +2848,118 @@ const reqWho = (q) => `${ORDER_GUIDE_ENABLED && q.expected_day ? '<span class="p
 
 // ---------- staff: Running low
 let LOW = { staff: [], requests: [], owner: false }, LOWF = null, lowT, LOW_SEQ = 0;
+// Wastage is an observation, never a Square adjustment.
+let wasteSession=null;
+function wasteOptions(values){
+  return values.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join("");
+}
+function wasteCards(entries,owner){
+  const open=e=>e.square_status==="Check needed"&&!e.decision;
+  const pending=entries.filter(open),other=entries.filter(e=>!open(e));
+  const cards=rows=>rows.map(e=>`<article class="card" style="padding:14px;overflow-wrap:anywhere">
+    <b>${esc(e.qty)} ${esc(e.unit)} · ${esc(e.item)}</b><br>${esc(e.department)} · ${esc(e.reason)} · ${esc(new Date(e.logged).toLocaleString("en-AU",{timeZone:"Australia/Melbourne",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}))}
+    <p class="muted">${esc(e.decision||e.square_status)}${owner?" · "+esc(e.staff):""}</p>
+    ${owner&&e.note?"<p>"+esc(e.note)+"</p>":""}
+    ${owner&&e.daily_allowance?'<p class="note warn">Daily waste allowance active. Check for an existing deduction first.</p>':""}
+    ${owner&&!e.decision?`<div class="row">${open(e)?`<button class="secondary small" onclick="wasteReview('${esc(e.op)}','Checked')">Mark checked</button>`:""}<button class="secondary small" onclick="wasteReview('${esc(e.op)}','Void')">Void entry</button></div>`:""}
+    </article>`).join("")||'<p class="muted">No entries.</p>';
+  return owner?`<h3>Check in Square (${pending.length})</h3>${cards(pending)}<details><summary>Other entries · last 28 days (${other.length})</summary>${cards(other)}</details>`:
+    `<h3>Recent entries today</h3>${cards(entries)}`;
+}
+async function wasteScreen(message="",review=false){
+  wasteSession=null;
+  $('<h2>Wastage</h2><p>Loading log…</p>');
+  const v=VIEW,r=await api("/wastage",{inline:true});
+  if(v!==VIEW) return;
+  if(!r.ok||!Array.isArray(r.body?.entries)) return $(`<h2>Wastage</h2><p>${esc(message)}</p><p>Couldn’t load the log.</p><button class="primary" onclick="wasteScreen()">Retry</button><button class="secondary" onclick="homeScreen()">Back</button>`);
+  const {staff,entries,owner}=r.body;
+  const reviewing=review&&owner;
+  wasteSession={results:[],seq:0,pending:false,op:newOp()};
+  $(`<div class="shift-head"><h2>Wastage</h2><button class="secondary small" onclick="homeScreen()">Back</button></div>
+    ${message?`<p class="note ok" role="status">${esc(message)}</p>`:""}
+    <p class="muted">This log doesn’t change Square or place orders. For stock already counted out, choose Already adjusted.</p>
+    <details ${reviewing?"":"open"}><summary>Log wastage</summary>
+    <form id="waste-form" onsubmit="event.preventDefault();wasteSubmit()"><fieldset id="waste-fields" style="border:0;padding:0;min-width:0">
+    <label>Product or barcode<input type="search" id="waste-item" required maxlength="200" autocomplete="off" placeholder="Search or type an unlisted item" oninput="wasteSearch(this.value)"></label>
+    <button type="button" class="secondary small" onclick="wasteScan()">Scan barcode</button>
+    <div id="waste-results" role="status"></div>
+    <label>Department<select required id="waste-dept"><option value="">Choose department</option>${wasteOptions(["Grocer","Café","Kitchen","Gift","Nursery","Other"])}</select></label>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"><label>Quantity<input required type="text" inputmode="decimal" id="waste-qty" maxlength="9" placeholder="How much?"></label>
+    <label>Unit<select id="waste-unit">${wasteOptions(["units","packs","kg","g","L","mL","portions"])}</select></label></div>
+    <label>Reason<select required id="waste-why"><option value="">Choose reason</option>${wasteOptions(["Expired","Spoiled","Damaged","Prep loss","Unsold","Other"])}</select></label>
+    <label>Square stock<select id="waste-square">${wasteOptions(["Check needed","Already adjusted","Not tracked"])}</select></label>
+    <label>Note (optional)<input id="waste-note" maxlength="240" placeholder="Batch, location or details"></label>
+    <label>Your name<select id="waste-who" required><option value="">Choose your name</option>${wasteOptions(staff)}</select></label>
+    </fieldset><p id="waste-status" role="alert"></p>
+    <button class="primary" id="waste-save" type="submit">Save wastage</button></form></details>
+    ${wasteCards(entries,owner)}`);
+}
+function wasteScan(){
+  const s=wasteSession;
+  scanBarcode(code=>{
+    const input=document.getElementById("waste-item");
+    if(input&&s===wasteSession){input.value=code;wasteSearch(code)}
+  });
+}
+function wasteSearch(value){
+  const s=wasteSession,seq=++s.seq,q=value.trim(),box=document.getElementById("waste-results");
+  s.item=null;s.results=[];clearTimeout(s.timer);box.innerHTML="";
+  if(q.length<2) return;
+  s.timer=setTimeout(async()=>{
+    if(s!==wasteSession||seq!==s.seq||!box.isConnected) return;
+    const r=await api("/order-items/search?q="+encodeURIComponent(q),{inline:true});
+    if(s!==wasteSession||seq!==s.seq||!box.isConnected||s.pending||s.payload) return;
+    s.results=r.ok&&Array.isArray(r.body)?r.body.slice(0,6):[];
+    box.innerHTML=s.results.map((e,i)=>`<button class="secondary" type="button" onclick="wastePick(${i})">${esc(e.name)} · ${esc(e.department)}</button>`).join("")+
+      '<p class="muted">Pick a match or keep the typed product name.</p>';
+  },240);
+}
+function wastePick(i){
+  const s=wasteSession,e=s.results[i];if(!e||s.payload) return;
+  s.item=e;s.seq++;
+  document.getElementById("waste-item").value=e.name;
+  const dept=document.getElementById("waste-dept");
+  dept.value=e.department==="Cafe"?"Café":e.department;
+  document.getElementById("waste-results").textContent="Matched product";
+}
+async function wasteSubmit(){
+  const s=wasteSession;
+  if(!s||s.pending) return;
+  const get=k=>document.getElementById("waste-"+k),val=k=>get(k).value.trim();
+  const status=get("status"),btn=get("save");
+  if(!s.payload){
+    const qty=val("qty").replace(",","."),unit=val("unit");
+    if(!val("item")||(!s.item&&/^\d{6,}$/.test(val("item")))){status.textContent="Select a match or type a product name.";return}
+    if(!/^\d{1,5}(\.\d{1,3})?$/.test(qty)||+qty<=0||+qty>99999||(["packs","units"].includes(unit)&&!Number.isInteger(+qty))){
+      status.textContent="Enter a positive quantity. Use whole numbers for packs and units.";return;
+    }
+    s.payload={op:s.op,item_id:s.item?.stock_item_id??null,item:val("item"),department:val("dept"),qty,unit,
+      reason:val("why"),square_status:val("square"),note:val("note"),staff:val("who"),separate:false};
+  }
+  s.pending=true;get("fields").disabled=true;btn.disabled=true;status.textContent="Saving…";
+  const r=await api("/wastage",{method:"POST",inline:true,body:JSON.stringify(s.payload)});
+  if(s!==wasteSession||!btn.isConnected) return;
+  if(r.ok&&r.body?.saved) return wasteScreen("Wastage logged. Square unchanged.");
+  s.pending=false;btn.disabled=false;
+  if(r.status===409&&r.body?.duplicate){
+    if(confirm("A matching quantity was logged in the last five minutes. Save this as a separate loss?")){
+      s.payload.separate=true;return wasteSubmit();
+    }
+    s.payload=null;get("fields").disabled=false;status.textContent="No extra entry saved.";return;
+  }
+  if(r.status===400){
+    s.payload=null;get("fields").disabled=false;status.textContent=r.body.error;return;
+  }
+  status.textContent="Save unconfirmed. Retry here with the same reference.";btn.textContent="Retry save";
+}
+async function wasteReview(op,decision){
+  if(!confirm(decision==="Void"?"Void this entry? The record stays in the log.":"Have you checked the stock adjustment? This only closes the review.")) return;
+  const v=VIEW,r=await api("/wastage",{method:"POST",inline:true,body:JSON.stringify({op,decision})});
+  if(v!==VIEW)return;
+  if(!r.ok||!r.body.saved) return alert("Couldn’t confirm the review. Reopen the log to check.");
+  return wasteScreen("Review saved. Square unchanged.",true);
+}
+
 async function lowScreen(msg = "") {
   LOWF = null;
   $(`<h2>Running low</h2><p class="q">Type or scan what's running low, then tap it. Josh sees it in stock requests.</p>
@@ -2848,7 +2967,7 @@ async function lowScreen(msg = "") {
     <div class="row" style="margin-top:0"><input id="lowq" type="search" placeholder="Product name or barcode" autocomplete="off" style="flex:1;min-width:220px"
       oninput="clearTimeout(lowT);LOW_SEQ++;document.getElementById('lowres').innerHTML='';lowT=setTimeout(lowSearch,250)"><button class="secondary" onclick="scanBarcode(v=>{const i=document.getElementById('lowq');if(i){i.value=v;lowSearch();}})">Scan barcode</button></div>
     <div id="lowres" style="margin-top:12px"></div>
-    <div class="shift-actions"><button class="secondary" onclick="jumpTo('stock-head')">View stock requests</button><button class="secondary" onclick="jumpTo('enquiry-head')">View enquiries</button></div>
+    <div class="shift-actions"><button class="secondary" onclick="wasteScreen()">Log wastage</button><button class="secondary" onclick="jumpTo('stock-head')">View stock requests</button><button class="secondary" onclick="jumpTo('enquiry-head')">View enquiries</button></div>
     <h2 id="enquiry-head">Customer enquiries</h2><p class="q">A customer wants us to order something, or find something we don't stock.</p>
     <div class="row" style="margin-top:0"><button class="primary" onclick="enqForm()">Add customer enquiry</button></div>
     <div id="enqlist" style="margin-top:12px"><span class="muted">Loading…</span></div>
