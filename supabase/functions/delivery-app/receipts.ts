@@ -213,3 +213,22 @@ export async function reconcileReceipt(d: Deps, rec: Receipt): Promise<Receipt> 
   const cur = await d.getReceipt(rec.id);
   return cur.data ?? rec;
 }
+
+// Optional display only. Never guess an identity or prevent receiving on a failed lookup.
+export async function verifiedBarcodes(rec: {status?: string; supplier?: string; department?: string; extraction?: {lines?: unknown}},
+    lookup: (args: Record<string,unknown>) => Promise<unknown>) {
+  const lines = rec.extraction?.lines;
+  if (rec.status !== "ready" || !rec.supplier || !rec.department || !DEPTS.includes(rec.department)
+      || !Array.isArray(lines) || !lines.length || lines.length > 150) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const args = {p_supplier:rec.supplier, p_department:rec.department,
+      p_lines:lines.map(l=>({description:l?.description,sku:l?.sku}))};
+    const rows = await Promise.race([lookup(args), new Promise(resolve=>{timer=setTimeout(()=>resolve(null),1800)})]);
+    if (!Array.isArray(rows) || rows.length !== lines.length) return [];
+    return rows.map(x=>x && typeof x.name==="string" && x.name.trim() && x.name.length<=300 &&
+      (x.upc===null || (typeof x.upc==="string" && x.upc.trim() && x.upc.length<=64))
+      ? {name:x.name,upc:x.upc} : null);
+  } catch { return []; }
+  finally { clearTimeout(timer); }
+}

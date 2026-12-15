@@ -1,9 +1,9 @@
 {
-  "build": "delivery-app v47 2026-12-15 label-square-price",
+  "build": "delivery-app v48 2026-12-15 verified barcode preview",
   "source_sha": {
-    "index": "caa5e1c555c9652feabdffa32c06387fcaad979d8c62b96b21e827a7d9e6b7e0",
+    "index": "42ce97677a193057c81b18499557fa4178dc67753068edf40fbdc8eac0f03261",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
-    "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
+    "receipts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
     "retail": "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa",
     "ordering": "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b",
@@ -16,9 +16,9 @@
     "cards": "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9"
   },
   "file_sha256": {
-    "index.ts": "c47b4e829515ca4416e2d17c5dc724094662250f4aa8edf21b48a52c135edcd0",
+    "index.ts": "81f2d68a72d7f42b3f9cb43289059008064282639a42d00036a2566c24b3ae1d",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
-    "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
+    "receipts.ts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
     "retail.ts": "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa",
     "ordering.ts": "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b",

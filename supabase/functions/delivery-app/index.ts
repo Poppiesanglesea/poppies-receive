@@ -34,7 +34,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
 import { ConfigUnavailable, makeCfg, whoFromHeaders } from "./auth.ts";
-import { createReceipt, reconcileReceipt, type Deps, type Receipt } from "./receipts.ts";
+import { verifiedBarcodes, createReceipt, reconcileReceipt, type Deps, type Receipt } from "./receipts.ts";
 import { confirmTag, type RpcErr } from "./tags.ts";
 import { retailOwnerRoute, retailRoute } from "./retail.ts";
 import { orderOwnerRoute, orderRoute } from "./ordering.ts";
@@ -94,9 +94,10 @@ import { enquiryRoute } from "./enquiries.ts";
 //   (before it, /product-history answers 500 and /notes/:id/check 503; everything else unchanged).
 // v47 (15 Dec 2026, Claude, port of #70): GET /shift labels carry `square` (Square name, shelf price and a state) from
 //   migration 20261231_label_square_price (pilots.ts). Before it, labels show as before.
-export const BUILD = "delivery-app v47 2026-12-15 label-square-price";
+// v48: optional display-only barcode lookup for ready receipts. No change to submission.
+export const BUILD = "delivery-app v48 2026-12-15 verified barcode preview";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "caa5e1c555c9652feabdffa32c06387fcaad979d8c62b96b21e827a7d9e6b7e0", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9" };
+export const SOURCE_SHA = { index: "42ce97677a193057c81b18499557fa4178dc67753068edf40fbdc8eac0f03261", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -577,7 +578,11 @@ const handle = async (req: Request): Promise<Response> => {
         } else if (rec.status === "error") {
           Object.assign(rec, await reconcileReceipt(DEPS, rec as Receipt));     // failed reader hand-off: retry from the stored PDF
         }
-        return json({ id: rec.id, status: rec.status, supplier: rec.supplier, department: rec.department, extraction: rec.extraction, setup_status: rec.setup_status, hold_reason: rec.hold_reason });
+        const verified = await verifiedBarcodes(rec, async args => {
+          const { data, error } = await SB.rpc("delivery_line_verified", args);
+          return error ? null : data;
+        });
+        return json({ id: rec.id, status: rec.status, supplier: rec.supplier, department: rec.department, verified, extraction: rec.extraction, setup_status: rec.setup_status, hold_reason: rec.hold_reason });
       }
 
       if (req.method === "GET" && m[2] === "/items") {
