@@ -162,7 +162,8 @@ test('lost wastage reply: Help is told to offer Retry save only if shown, never 
   assert.ok(!/tap your name again: it will not save twice/i.test(HELP_GUIDE));
   assert.match(HELP_GUIDE, /Never start a new entry for the same loss/);
   assert.match(SYSTEM, /first step is always to check Recent deliveries/);
-  assert.match(HELP_GUIDE, /always \*\*Check recent deliveries first\*\*/);
+  assert.match(HELP_GUIDE, /always check \*\*Recent deliveries\*\* first/);
+  assert.ok(!HELP_GUIDE.includes('Check recent deliveries first'), 'no button by that name since 15 Dec 2026');
 });
 
 test('refusal and model failure: refusal offers Josh; a failed model call is 502 help_unavailable and logged', async () => {

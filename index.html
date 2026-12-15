@@ -903,7 +903,7 @@ async function todayLoad() {
 async function deliveriesTab() {
   const pick = CLAIM_PICK && claimPilotOpen();
   $(`${pick ? `<div class="note" id="claim-pick" style="margin:0 0 14px"><b>Report a short or damaged delivery.</b> In <b>Recent deliveries</b> below, tap the delivery it came on, then tap <b>Short/damaged</b> on that line. Josh then tracks the credit or replacement with the supplier.
-  <div class="row" style="margin-top:8px"><button class="secondary small" onclick="claimPickOff()">Cancel</button></div></div>` : ""}<h2>New delivery</h2><p class="q"><button class="secondary small" onclick="jumpTo('rd-head')">Check recent deliveries first</button> If the invoice is missing, choose a department to take photos.</p>
+  <div class="row" style="margin-top:8px"><button class="secondary small" onclick="claimPickOff()">Cancel</button></div></div>` : ""}<h2>New delivery</h2><p class="q">If the invoice is missing, choose a department to take photos.</p>
   <div class="grid">${DEPTS.map(d=>`<button class="big dept" data-d="${d}" onclick="S.dept='${d}';supplierScreen()">${d}</button>`).join("")}</div>
   <div class="row" style="margin-top:12px">${claimPilotOpen() && !pick ? '<button class="secondary" onclick="claimReport()">Report short or damaged stock</button>' : ""}<button class="secondary" id="claims-top" onclick="claimsScreen()">Supplier claims</button></div>
   <h2 id="rd-head">Recent deliveries</h2><p class="muted" style="margin:-6px 0 10px">Deliveries from the last 14 days — retail and café. Tap one to see what came in; tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
