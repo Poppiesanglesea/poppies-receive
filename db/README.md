@@ -2,6 +2,7 @@
 
 | File | Status |
 |---|---|
+| `migrations/20261226_square_batch_result.sql` | Applied 15 Dec 2026 after 4 pm. Failed batches without an errors array no longer count as successful. |
 | `migrations/20261225_square_count_guard.sql` | Applied 15 Dec 2026 as `protect_square_grocer_stocktakes`. Do not reapply. The separately staged ordering preview remains off. |
 | `migrations/20261126_provenance_01_function_backup.sql` | Applied 26 Nov 2026 |
 | `migrations/20261126_provenance_02_schema.sql` (rev 2) | **Staged, not applied** — validated locally. Original approval declined (Codex handover, 26 Nov) |
