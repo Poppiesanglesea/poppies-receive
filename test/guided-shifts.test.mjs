@@ -291,3 +291,16 @@ test('cancelling discard keeps a waiting invoice draft intact',()=>{
   p.run('DRAFT={supplier:"A",photos:["page"]};confirm=()=>false;discardDraft()');
   assert.equal(p.run('DRAFT.photos[0]'),'page');
 });
+test('wastage from a café or garden use-by note selects the matching wastage department',()=>{
+  const p=page();
+  assert.equal(p.run('wasteDept("Cafe")'),'Café');
+  assert.equal(p.run('wasteDept("Garden")'),'Nursery');
+  assert.equal(p.run('wasteDept("Gift Store")'),'Gift');
+  assert.equal(p.run('wasteDept("Grocer")'),'Grocer');
+  assert.equal(p.run('wasteDept(null)'),'');
+});
+test('running low from Find ignores a request already closed on this device',()=>{
+  const p=page();
+  p.run('var picked;lowPick=i=>{picked=LOW.results[i]};productRun={view:VIEW,item:{stock_item_id:3,name:"Oats",department:"Grocer",open_request:{id:8,status:"open"}}};CLOSED.add(8);historyLow()');
+  assert.equal(p.run('picked.open_request'),null);
+});
