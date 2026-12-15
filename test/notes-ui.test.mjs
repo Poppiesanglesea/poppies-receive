@@ -63,7 +63,7 @@ test('Today: "Notes for next shift" sits at the top of Today, in server order, w
   await a.run('homeScreen()'); await flush();
   const h = a.app();
   assert.match(h, /Notes for next shift<\/h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm\(\)">Add a note<\/button><button class="secondary small" onclick="noteForm\(\{ kind: 'use_soon' \}\)">Add use-by date/);
-  assert.ok(h.indexOf('Notes for next shift') < h.indexOf('id="dlv"'), 'notes come before Deliveries to finish');
+  assert.doesNotMatch(h, /id="dlv"|id="retail"|id="finish"/, 'the Deliveries to finish list is on the Deliveries tab now');
   const n = a.el('notes').innerHTML;
   const order = ['Open ricotta', 'Berries', 'Half the pots', 'Courier Monday', 'Till 2 sticky'].map(t => n.indexOf(t));
   assert.deepEqual([...order].sort((x, y) => x - y), order, 'kept in the server order');
@@ -90,7 +90,7 @@ test('Today: no notes, and a failed load keeps the rest of Today', async () => {
   const b = page(async p => p === '/notes' ? [500, { error: 'x' }] : DEFAULT);
   await b.run('homeScreen()'); await flush();
   assert.match(b.el('notes').innerHTML, /Couldn&#39;t load the notes[\s\S]*loadNotes\(\)">Try again/);
-  assert.match(b.app(), /Deliveries to finish|id="dlv"/);
+  assert.match(b.app(), /id="dlv-bar"/);
 });
 
 test('Melbourne dates and times: "today" follows Melbourne midnight, not UTC', async () => {
