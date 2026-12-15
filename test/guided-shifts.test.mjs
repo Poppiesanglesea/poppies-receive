@@ -313,7 +313,16 @@ test('Back restores the selected Find result for both stock forms and refreshes 
       LOWF=wasteSession={back:productOrigin(rice)};var calls=[];
       api=async path=>{calls.push(path);return {ok:true,body:{stock_item_id:4,deliveries:[],shelf_changes:[]}}};stockBack()`);
     assert.equal(p.run('productRun.item.stock_item_id'),4);
+    assert.equal(p.run('document.getElementById("tab-find").className'),'on');
+    assert.equal(p.run('document.getElementById("tab-today").className'),'');
     assert.equal(p.run('document.getElementById("history-q").value'),'ric');
     assert.deepEqual([...p.run('calls')],['/product-history/4']);
   }
+});
+test('receiving progress begins with the supplier and multiple dates use one Today action',()=>{
+  const p=page();
+  assert.match(p.run('receiptStep(1,"Choose supplier")'),/Step 1 of 3/);
+  p.run('workState={view:VIEW};NOTES.open=[{id:21,item:"Loaf",use_by:melDate(0)}];workUpdate("dates",[21,22]);');
+  assert.match(p.run('document.getElementById("shift-next").innerHTML'),/Loaf \+ 1 more/);
+  assert.doesNotMatch(p.run('document.getElementById("work-summary").innerHTML'),/Check dates/);
 });

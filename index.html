@@ -370,6 +370,7 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 #dry strong{color:var(--brand)}
 #dry .dry-risk{color:var(--bad)}
 @media(max-width:740px){
+  .card>table.invoice-lines{min-width:0}
   .invoice-lines,.invoice-lines tbody,.invoice-lines td{display:block;width:100%;min-width:0}
   .invoice-lines thead{display:none}
   .invoice-lines tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -549,7 +550,11 @@ let idleT; function idle(){ clearTimeout(idleT); idleT = setTimeout(() => { if (
 async function homeScreen() {
   dryTrial=null; // Discard private owner calculations on Back, navigation or idle reset.
   if (!KEY && !OWNER) return noKey();
-  if(S.sending||S.preparing) return;
+  if(S.sending||S.preparing){
+    const status=document.getElementById("photo-count");
+    if(status) status.textContent=S.sending?"Sending… Please wait before leaving.":"Preparing photo… Please wait before leaving.";
+    return;
+  }
   // Leaving the line check: the delivery can be reopened from Recent deliveries, but edits made here are lost.
   if (S.receipt && REC && REC.id === S.receipt && document.getElementById("go") && typeof confirm === "function"
       && !confirm("Leave this delivery without sending it? You can reopen it from Recent deliveries, but changes made here will be lost.")) return;
@@ -764,7 +769,7 @@ async function todayLoad() {
 async function deliveriesTab() {
   const pick = CLAIM_PICK && claimPilotOpen();
   $(`${pick ? `<div class="note" id="claim-pick" style="margin:0 0 14px"><b>Report a short or damaged delivery.</b> In <b>Recent deliveries</b> below, tap the delivery it came on, then tap <b>Short/damaged</b> on that line. Josh then tracks the credit or replacement with the supplier.
-  <div class="row" style="margin-top:8px"><button class="secondary small" onclick="claimPickOff()">Cancel</button></div></div>` : ""}${pick?"":receiptStep(1,"Check recent deliveries and choose department")}<h2>New delivery</h2><p class="q"><button class="secondary small" onclick="jumpTo('rd-head')">Check recent deliveries first</button> If the invoice is missing, choose a department to take photos.</p>
+  <div class="row" style="margin-top:8px"><button class="secondary small" onclick="claimPickOff()">Cancel</button></div></div>` : ""}<h2>New delivery</h2><p class="q"><button class="secondary small" onclick="jumpTo('rd-head')">Check recent deliveries first</button> If the invoice is missing, choose a department to take photos.</p>
   <div class="grid">${DEPTS.map(d=>`<button class="big dept" data-d="${d}" onclick="S.dept='${d}';supplierScreen()">${d}</button>`).join("")}</div>
   <div class="row" style="margin-top:12px">${claimPilotOpen() && !pick ? '<button class="secondary" onclick="claimReport()">Report short or damaged stock</button>' : ""}<button class="secondary" id="claims-top" onclick="claimsScreen()">Supplier claims</button></div>
   <h2 id="rd-head">Recent deliveries</h2><p class="muted" style="margin:-6px 0 10px">Deliveries from the last 14 days — retail and café. Tap one to see what came in; tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
@@ -896,10 +901,10 @@ async function productDetail(i){
   if(!r.ok||b?.stock_item_id!==item.stock_item_id||!Array.isArray(b.deliveries)||!Array.isArray(b.shelf_changes)){
     rows.innerHTML=loadErr(r,"product history","productDetail("+i+")");return;
   }
-  rows.innerHTML=`<p>${esc(b.open_jobs)} open tag or count jobs</p>
+  rows.innerHTML=`<p>${esc(b.open_jobs)} shelf tags or counts still to do</p>
     <details><summary>Shelf tag changes · latest ${b.shelf_changes.length}</summary>${b.shelf_changes.map(t=>
       `<p>${esc(priceAt(t.at))} · ${esc(t.status)}<br>${t.old==null?"—":money(t.old)} → ${t.new==null?"—":money(t.new)} ${esc(t.per)}</p>`).join("")}</details>
-    <h3>Booked lines · latest ${b.deliveries.length}</h3>${bookedRows(b,item).join("")||"No booked lines in this period."}`;
+    <h3>Delivery history · latest ${b.deliveries.length}</h3>${bookedRows(b,item).join("")||"No deliveries in this period."}`;
 }
 function historyLow(){
   const item=productRun?.item;
@@ -2247,7 +2252,7 @@ function deliveryHelp(sid){
     <div class="grid">${jobsLeft.map(t=>{
       const item=t.info?.name||t.info?.description||"Item "+t.id;
       const label=t.kind==="count"?"Box count":"Shelf tag";
-      const context=c.supplier+" · "+label+" #"+t.id+" · "+item;
+      const context=c.supplier+(c.invoice_number?" · Invoice "+c.invoice_number:"")+" · "+label+" · "+item;
       return `<button class="big" onclick="askJosh(${ja(context)},${ja(sid)})">${esc(item)}<br><small>${label}</small></button>`;
     }).join("")}</div><button class="secondary" onclick="deliveryScreen(${ja(sid)})">Back to delivery</button>`);
 }
@@ -2756,7 +2761,7 @@ async function supplierScreen() {
     DRAFT=null;
   }
   SUP={usual:[],others:[],loading:true};
-  $(`${receiptStep(2,"Choose supplier")}<h2>${esc(S.dept)} — which supplier?</h2><input id="sq" placeholder="Search suppliers" oninput="drawSup()"><div class="grid" id="sup" style="margin-top:14px"><div class="spinner"></div></div>
+  $(`${receiptStep(1,"Choose supplier")}<h2>${esc(S.dept)} — which supplier?</h2><input id="sq" placeholder="Search suppliers" oninput="drawSup()"><div class="grid" id="sup" style="margin-top:14px"><div class="spinner"></div></div>
   <div class="row"><button class="secondary" onclick="homeScreen()">Back</button></div>`);
   RETRY = supplierScreen;
   const v = VIEW;
@@ -2781,7 +2786,7 @@ function drawSup() {
 
 // ---------- photos
 function receiptStep(step,label){
-  return `<div class="receive-step"><span>Step ${step} of 4 · ${esc(label)}</span><progress value="${step}" max="4" aria-label="Receiving progress"></progress></div>`;
+  return `<div class="receive-step"><span>Step ${step} of 3 · ${esc(label)}</span><progress value="${step}" max="3" aria-label="Receiving progress"></progress></div>`;
 }
 function chooseSupplier(supplier){
   if(S.sending||S.preparing) return;
@@ -2811,7 +2816,7 @@ function receiptRecent(){
   TAB="deliveries"; RD.dept="All";homeScreen();jumpTo("rd-head");
 }
 function photoScreen() {
-  $(`${receiptStep(3,"Photograph paperwork")}<h2>${esc(S.supplier)}</h2>${receiptMatches(S.supplier)}
+  $(`${receiptStep(2,"Photograph paperwork")}<h2>${esc(S.supplier)}</h2>${receiptMatches(S.supplier)}
   <p class="q">Photograph each page once, in order. Keep all four corners visible.</p>
   <label class="primary" style="display:inline-block"><span id="photo-label">Take photo</span><input id="paper-camera" type="file" accept="image/*" capture="environment" class="hidden" onchange="addPhotos(this.files);this.value=''"></label>
   <p id="photo-count" role="status"></p><div class="thumbs" id="th"></div><div id="pmsg" role="status"></div>
@@ -2916,7 +2921,7 @@ async function sendPhotos() {
 
 // ---------- reading
 async function readingScreen() {
-  $(`${receiptStep(3,"Reading paperwork")}<h2>Reading it…</h2><p class="q">Usually under a minute. You can keep unpacking.</p><div class="spinner"></div>`);
+  $(`${receiptStep(2,"Reading paperwork")}<h2>Reading it…</h2><p class="q">Usually under a minute. You can keep unpacking.</p><div class="spinner"></div>`);
   const t0 = Date.now(), v = VIEW;
   while (Date.now() - t0 < 240000) {
     await new Promise(r => setTimeout(r, 4000));
@@ -2952,7 +2957,7 @@ function linesScreen(rec) {
   LINES = (x.lines || []).map(l => ({ description: l.description, invoice_description: l.description, sku: l.sku, qty: l.qty, unit: l.unit, unit_price: l.unit_price, source: "invoice", note: "", barcode: "" }));
   const printed = x.supplier_printed || "";
   const supWarn = printed && !norm(printed).includes(norm(rec.supplier).slice(0,6)) && !norm(rec.supplier).includes(norm(printed).slice(0,6));
-  $(`${receiptStep(4,"Check before sending")}<h2>What came in?</h2><p class="q">Make this list match what's actually on the bench. Rename a line to what the product really is, split "assorted" lines into each kind with how many, and add anything missing. Counts = what actually arrived.</p>
+  $(`${receiptStep(3,"Check before sending")}<h2>What came in?</h2><p class="q">Make this list match what's actually on the bench. Rename a line to what the product really is, split "assorted" lines into each kind with how many, and add anything missing. Counts = what actually arrived.</p>
   ${supWarn ? `<div class="note err">The paperwork says <b>${esc(printed)}</b> but you picked <b>${esc(rec.supplier)}</b>. If that's wrong, tap Cancel and start again.</div>` : ""}
   ${x.duplicate_of ? `<div class="note">This invoice number is already in the system. Check the supplier and invoice number. If they match, tap Cancel and leave the paperwork for Josh. If unsure, ask Josh before sending.</div>` : ""}
   ${(x.uncertain||[]).length ? `<div class="note">Claude wasn't sure about: ${x.uncertain.map(esc).join("; ")}</div>` : ""}
@@ -3235,7 +3240,7 @@ async function wasteScreen(message="",review=false,preset=null,back=productOrigi
     const s=wasteSession;
     document.getElementById("waste-item").value=preset.name;
     if(preset.fromDate){
-      document.getElementById("waste-note").value="Use-by "+preset.fromDate;
+      document.getElementById("waste-note").value="Use-by "+dday(preset.fromDate);
       document.getElementById("waste-impact").textContent="Enter only what you discarded. The date reminder stays open.";
     }
     if(Number.isSafeInteger(preset.stock_item_id)&&preset.stock_item_id>0){
@@ -3345,7 +3350,7 @@ async function wasteSubmit(){
     s.payload=null;get("fields").disabled=false;status.textContent="No extra entry saved.";return;
   }
   if(r.status===400){
-    if(s.recovery||s.uncertain){status.textContent="Check the original save with Josh before logging again. "+(r.body?.error||"");btn.disabled=true;return}
+    if(s.recovery||(s.uncertain&&s.payload.confirmed)){status.textContent="Check the original save with Josh before logging again. "+(r.body?.error||"");btn.disabled=true;return}
     if(s.payload.confirmed) forgetWaste(s.op);
     s.payload=null;get("fields").disabled=false;wasteAction();status.textContent=r.body.error;return;
   }
@@ -3691,7 +3696,7 @@ async function lowRoomCheck(f,v){
 function lowRoomChoice(found){
   const f=LOWF, box=document.getElementById("low-room"), names=document.getElementById("low-names");
   if(!f?.roomUnits||!box||!names||f.pending||f.continueLow) return;
-  if(found) {if(allowStockExit()) return lowScreen("Enough stock found. No stock request added.");return}
+  if(found) {if(f.back) return stockBack();if(allowStockExit()) return lowScreen("Enough stock found. No stock request added.");return}
   f.continueLow=true;
   box.innerHTML='<p class="muted">Square shows '+f.roomUnits+' units. Tap your name below to report the shortage.</p>';
   names.hidden=false;
