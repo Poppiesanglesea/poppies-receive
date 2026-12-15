@@ -302,7 +302,12 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 .work-fold{border-top:1px solid var(--line);margin-top:12px}
 .work-fold summary{cursor:pointer;font-weight:650;padding:15px 0;color:var(--brand-2)}
 .print-row,.print-buttons{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.print-row{justify-content:space-between;padding:12px 0}.print-buttons button{min-height:44px}
+.label-table{width:100%;border-collapse:collapse;margin:6px 0 10px}.label-table th{text-align:left;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+.label-table td{padding:8px;vertical-align:top;overflow-wrap:anywhere}.label-table td:last-child{white-space:nowrap;text-align:right}.label-table small{display:block}
+.label-group{padding:14px 0;border-top:1px solid var(--line)}.label-group:first-of-type{border-top:none;padding-top:0}.label-group h3{margin:0 0 2px;font-size:17px}
+.label-done{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}
+@media(max-width:420px){.label-table td,.label-table th{padding:6px 4px}}
+.print-row{justify-content:space-between;padding:12px 0}.print-row>span{min-width:0;flex:1 1 220px;overflow-wrap:anywhere}.sq-line{display:inline-block;margin-top:4px}.sq-warn{color:var(--warn);font-weight:600}.print-buttons button{min-height:44px}
 #notes-head{margin-top:8px;flex-wrap:wrap}#notes-head .row{flex-wrap:wrap}
 @media(max-width:550px){#notes-head h2{font-size:18px}#notes-head .row{width:100%}#notes-head button{flex:1}}
 #work-summary:empty, #owner-handover:empty{display:none}
@@ -5002,8 +5007,61 @@ const plural = (n, w) => `${n} ${n === 1 ? w : /[^aeiou]y$/.test(w) ? w.slice(0,
 const SETUP_DONE = { automatic: "being set up automatically", manual: "Josh will set it up" };
 const SETUP_DONE_STATE = { needs_josh: "waiting on Josh to check it", failed: "set-up problem, Josh told", ready: "set up in Square", awaiting_price: "in Square, waiting for a price" };
 const setupDone = (t) => (t.setup === "automatic" && SETUP_DONE_STATE[t.setup_status]) || SETUP_DONE[t.setup] || "sent for checking";
+// Square name and shelf price for a label row (v47, 15 Dec 2026). The server decides each entry's state and only sends a
+// price for "ok", so a row never shows a price for an archived, inactive, variable or unpriced item. Plain words for the rest.
+const SQ_WARN = {
+  no_price: "No fixed price in Square. Don’t print. Ask Josh.",
+  archived: "Archived in Square. Don’t print. Ask Josh.",
+  inactive: "No longer active in Square. Don’t print. Ask Josh.",
+  stale: "Square details out of date. Don’t print. Ask Josh.",
+  not_found: "Square item not found. Don’t print. Ask Josh.",
+  not_linked: "Not linked to a Square item yet. Don’t print. Ask Josh.",
+};
+const sqOk = (q) => !!q && q.state === "ok" && typeof q.price === "number" && q.price > 0;
+// null: server without v47 (no `square`), row as before. false: at least one line needs Josh, or nothing is linked.
+// The database refuses Mark printed for these too (shift_label_set, v47); Undo is never blocked.
+const labelResolved = (x) => Array.isArray(x.square) ? x.square.length > 0 && x.square.every(sqOk) : null;
+// Square names for a line: "Item — Variation", or plain words when the app has no Square item for it.
+function labelSquareName(q) {
+  const nm = q && [q.item, q.variation].filter(x => typeof x === "string" && x).map(esc).join(" — ");
+  if (q && (q.state === "not_linked" || q.state === "not_found") || !nm) return `<span class="muted">${q && q.state === "not_linked" ? "Not linked to a Square item" : "Square item not found"}</span>`;
+  return nm;
+}
+// The reason under a Don't print line; none when the name cell already says it (not linked / not found).
+function sqReason(q) {
+  const st = q && q.state === "ok" ? "no_price" : q && SQ_WARN[q.state] ? q.state : "not_found";
+  return st === "not_linked" || st === "not_found" ? "" : `<small class="sq-warn">${SQ_WARN[st].replace(/ Don’t print\. Ask Josh\.$/, "")}</small>`;
+}
+// v47 layout (15 Dec 2026), set out like "Change these shelf tags": one group per delivery or new product, a
+// Product | Shelf price table, one button for the group. A line that needs Josh shows "Don't print" with the reason,
+// and then the group has no print instructions and no Labels printed button (the database refuses it too).
+function labelGroup(x) {
+  const name = x.kind === "count" ? (x.description || "New product") : [x.supplier,deptLabel(x.department||"")].filter(Boolean).join(" · ");
+  const sq = x.square, ok = labelResolved(x);
+  const rows = !sq.length ? `<tr><td><span class="muted">No Square item linked</span></td><td><span class="sq-warn">Don’t print</span></td></tr>`
+    : sq.map(q => sqOk(q)
+      ? `<tr><td>${labelSquareName(q)}</td><td><b>${esc(money(q.price))}</b>${q.per === "per kg" || q.per === "each" ? " " + q.per : ""}</td></tr>`
+      : `<tr><td>${labelSquareName(q)}${sqReason(q)}</td><td><span class="sq-warn">Don’t print</span></td></tr>`).join("");
+  const ready = typeof x.receipt_id==="string" && Number.isSafeInteger(x.revision) && x.revision>=0;
+  const view = x.kind==="photo" ? `<button class="secondary small" onclick="itemsScreen(${ja(x.receipt_id)})">View items</button>` : "";
+  const act = ok
+    ? (ready ? `<button class="primary small" onclick="saveLabel(${ja(x.receipt_id)},true,${x.revision},this)">${sq.length > 1 ? `All ${sq.length} labels printed` : "Label printed"}</button>` : "")
+    : `<p class="sq-warn" style="margin:0 0 6px">Not ready to print. Ask Josh to check the lines marked Don’t print.</p>`;
+  return `<div class="label-group"><h3>${esc(name)}</h3><p class="muted" style="margin:0">Set up ${esc(tm(x.at))}</p>
+    <div style="overflow-x:auto"><table class="label-table"><thead><tr><th>Product</th><th>Shelf price</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${act}${view ? `<div class="print-buttons">${view}</div>` : ""}</div>`;
+}
+// A printed group: ticked, with when, and Undo (never blocked).
+function labelDone(x) {
+  const name = x.kind === "count" ? (x.description || "New product") : [x.supplier,deptLabel(x.department||"")].filter(Boolean).join(" · ");
+  const ready = typeof x.receipt_id==="string" && Number.isSafeInteger(x.revision) && x.revision>=0;
+  const when = typeof x.printed_at === "string" ? " · " + esc(tm(x.printed_at)) : "";
+  return `<div class="label-done"><span><b>${esc(name)}</b><br><span class="muted">✓ Labels printed${when}</span></span>
+    ${ready ? `<button class="secondary small" onclick="saveLabel(${ja(x.receipt_id)},false,${x.revision},this)">Undo</button>` : ""}</div>`;
+}
 // Confirm work already done in Square. Never infer printing from opening a receipt.
 function labelRow(x, printed) {
+  if (Array.isArray(x.square)) return printed ? labelDone(x) : labelGroup(x);   // v47; older server: the row below, as before
   const name = x.kind === "count" ? (x.description || "New product") : [x.supplier,deptLabel(x.department||"")].filter(Boolean).join(" · ");
   const action = printed ? "Undo" : x.kind==="photo" ? "Mark all printed" : "Mark printed";
   const ready = typeof x.receipt_id==="string" && Number.isSafeInteger(x.revision) && x.revision>=0;
@@ -5021,7 +5079,7 @@ async function saveLabel(id, printed, revision, button) {
     const msg=document.getElementById("print-result");
     if(!r.ok || r.body?.ok!==true) {
       button.disabled=false;
-      if(msg) msg.innerHTML='<div class="note err">Refresh Today to check the latest label status before trying again. <button class="secondary small" onclick="homeScreen()">Refresh</button></div>';
+      if(msg) msg.innerHTML='<div class="note err">'+(r.body?.check_required?"Some items on this delivery need checking with Josh before printing. ":"")+'Refresh Today to check the latest label status before trying again. <button class="secondary small" onclick="homeScreen()">Refresh</button></div>';
       return;
     }
     await loadShiftBits(printed?"Marked printed. Undo under Printed labels.":"Back on the print list.");
@@ -5039,8 +5097,11 @@ async function loadShiftBits(message="") {
   workUpdate("labels",labels.length);
   lb.innerHTML = !labels.length && !printed.length && !message ? "" : `<div id="print-result" role="status">${message?`<p class="note ok">${esc(message)}</p>`:""}</div>
     ${labels.length ? `<h2>Labels to print <span class="muted">(${labels.length})</span></h2>
-    <p class="muted">Print in Square under Items. Once every label in a row is printed, tick it off here for the whole team.</p>
-    <div class="list">${labels.map(x=>labelRow(x,false)).join("")}</div>`:""}
+    ${labels.some(x=>Array.isArray(x.square)) ? `<div class="card"><h3 style="margin-top:0">Print these shelf labels</h3>
+    <p class="muted">Print each label in Square under Items and check it shows the shelf price below, then tap the button. This list updates for the whole team.</p>
+    ${labels.map(x=>labelRow(x,false)).join("")}</div>`
+    : `<p class="muted">Print in Square under Items. Once every label in a row is printed, tick it off here for the whole team.</p>
+    <div class="list">${labels.map(x=>labelRow(x,false)).join("")}</div>`}`:""}
     ${printed.length ? `<details class="ndone"><summary>Printed labels (${printed.length})</summary>${printed.map(x=>labelRow(x,true)).join("")}</details>`:""}`;
   const counts = a(h.counts_done), arrived = a(h.low_arrived_today), tags = Number(h.tags_done_today) || 0;
   workUpdate("finished",counts.length+tags);
