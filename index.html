@@ -401,7 +401,9 @@ header button.help-btn{border-color:var(--brand);color:var(--brand);font-weight:
 #help-panel .hp-head{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
 #help-panel .hp-head h2{font-size:17px;margin:0}
 #help-panel .hp-note{font-size:13px;color:var(--quiet);margin:0;padding:8px 14px 0}
-#help-log{flex:1;overflow-y:auto;padding:10px 14px;display:flex;flex-direction:column;gap:10px;min-height:120px}
+#help-panel .hp-body{flex:1;overflow-y:auto;min-height:120px;-webkit-overflow-scrolling:touch}
+#help-guides{padding:6px 14px 0}
+#help-log{padding:10px 14px;display:flex;flex-direction:column;gap:10px}
 #help-log .hm{max-width:88%;padding:10px 12px;border-radius:12px;font-size:15px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
 #help-log .hm.me{align-self:flex-end;background:var(--brand-soft);border:1px solid var(--brand)}
 #help-log .hm.bot{align-self:flex-start;border:1px solid var(--line)}
@@ -411,6 +413,12 @@ header button.help-btn{border-color:var(--brand);color:var(--brand);font-weight:
 #help-panel textarea{flex:1;min-height:44px;max-height:120px;resize:none;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:var(--r-sm)}
 #help-panel form button{min-width:72px}
 @media (max-width:600px){#help-panel{left:0;right:0;bottom:0;top:calc(60px + env(safe-area-inset-top));width:auto;max-height:none;border-radius:var(--r) var(--r) 0 0}}
+.quick-guides {font-size:16px;line-height:1.45;overflow-wrap:anywhere;text-align:left}
+.quick-guides summary {display:list-item;min-height:44px;cursor:pointer;padding:11px 2px;color:#214d37;font-weight:650;border-bottom:1px solid #d9e3dc}
+.quick-guides details[open] > summary {color:#123723}
+.quick-guides ol {margin:8px 0 10px;padding-left:24px}
+.quick-guides li {margin:5px 0}
+.quick-guides button {min-height:44px;margin:0 0 10px;width:100%;white-space:normal}
 </style>
 </head>
 <body>
@@ -419,7 +427,7 @@ header button.help-btn{border-color:var(--brand);color:var(--brand);font-weight:
 <nav id="tabs" aria-label="Sections"><button id="tab-today" onclick="goTab('today')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="m9 15.5 2 2 4-4"/></svg>Today</button><button id="tab-deliveries" onclick="goTab('deliveries')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v10H2z"/><path d="M14 9h4l4 4v3h-8"/><circle cx="6" cy="17.5" r="2"/><circle cx="18" cy="17.5" r="2"/></svg>Deliveries</button><button id="tab-find" onclick="goTab('find')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Find</button><button id="tab-stock" onclick="goTab('stock')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></svg>Stock</button><button id="tab-josh" class="hidden" onclick="goTab('josh')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>Josh</button></nav>
 <div id="help-panel" class="hidden" role="dialog" aria-modal="false" aria-labelledby="help-title"><div class="hp-head"><h2 id="help-title">Help</h2><div class="row" style="margin:0;gap:8px"><button class="secondary small" onclick="helpReset(true)">New question</button><button class="secondary small" onclick="helpClose()">Close</button></div></div>
 <p class="hp-note">Help looks things up and explains. It never changes stock, prices, orders or notes.</p>
-<div id="help-log" aria-live="polite"></div><div class="hp-josh" id="help-josh"></div>
+<div class="hp-body" id="help-body"><div id="help-guides"></div><div id="help-log" aria-live="polite"></div></div><div class="hp-josh" id="help-josh"></div>
 <form onsubmit="event.preventDefault();helpSend()"><textarea id="help-q" maxlength="800" rows="1" placeholder="Type your question" oninput="HELP.draft=this.value"></textarea><button class="primary" id="help-ask" type="submit">Ask</button></form></div>
 <script>
 const API = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/delivery-app";
@@ -740,6 +748,99 @@ function shiftStart() {
   return `<div class="shift-head"><h2>Today</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div>`;
 }
 function openEnquiries() { if(goTab("stock")!==false) jumpTo("enquiry-head"); }
+// Staff quick guides. Local copy only, no network, no model-supplied actions.
+const QUICK_GUIDES = {
+  start:["What should I do first?", "today",
+    "Check Today for the next job and anything overdue.",
+    "Read Notes for next shift and check Coming up before starting another delivery."],
+  labels:["Why can’t I finish the labels?", "labels",
+    "If any line says Don’t print, leave that whole group open. Ask Josh to check the flagged lines.",
+    "For a separate ready group, print in Square and check every shelf price.",
+    "Only then use the printed button below that group."],
+  dates:["What needs a markdown check?", "today",
+    "Check pack dates and quantities. Remove anything past its use-by date from sale. Never discount it.",
+    "For Grocer, use Record markdown check when shown. Josh handles price changes.",
+    "Leave the reminder open until all stock is gone."],
+  addDate:["How do I add a use-by date?", "calendar",
+    "Open the calendar and choose the date on the pack.",
+    "Add a use-by date. Pick or type the item and check the date before saving."],
+  receipt:["Has this invoice arrived?", "recent",
+    "Check Recent deliveries for the supplier and invoice number first. Check All if a department filter is active.",
+    "Open a match to check the lines. If a previous upload is uncertain, ask Josh before sending another."],
+  barcode:["What if the barcode doesn’t match?", "recent",
+    "Compare the item, variant and pack size. Scan the individual product, not the carton.",
+    "A barcode on file is a reference. If it differs, don’t force a match. Leave the line for Josh."],
+  claim:["What if stock is short or damaged?", "recent",
+    "Find the original delivery and check for an existing claim first.",
+    "Use Short/damaged on the affected invoice line if available. Check quantities and include evidence. Otherwise ask Josh.",
+    "A claim doesn’t change stock. Don’t make a second adjustment for the same loss."],
+  low:["The shelf is empty. What next?", "low",
+    "Search or scan under Running low. Square’s total includes stock out the back.",
+    "Check the storeroom. Refill if possible and choose Found enough if shown.",
+    "If still short, choose Still low or unsure when shown. Check the details and select your name."],
+  waste:["How do I log wastage?", "waste",
+    "Check the log for this loss first. If a save is uncertain, stop and check with Josh.",
+    "Choose the exact product and department. Check the unit and enter only what was discarded.",
+    "If already counted out in Square, choose Already adjusted. If unsure, choose Check needed. Never deduct twice."],
+  retry:["Did my wastage save?", null,
+    "Don’t start another entry or adjust Square. Wait for any save in progress.",
+    "Only if Retry save is available, use it for the original entry. Otherwise check the log with Josh before clearing a warning."],
+  product:["How do I check a product?", "find",
+    "In Find, choose Products. Search by name or scan the individual item.",
+    "Check the variant and size. If you can’t confirm the match, ask Josh."],
+  note:["How do I leave a handover?", "today",
+    "On Today, tap Add a note. Choose the type and include the item and what still needs doing.",
+    "The team can see notes and Ask Josh questions. Leave private information out."]
+};
+function quickTopics(){
+  const has=id=>!!document.getElementById(id);
+  if(SCREEN==="waste-entry" || has("waste-status"))
+    return wasteSession?.recovery || wasteSession?.uncertain || wasteSession?.pending || wasteSession?.payload
+      ? ["retry"] : ["waste","retry","product"];
+  if(SCREEN==="low-entry" || has("lowq")) return ["low","waste","retry"];
+  if(SCREEN==="calendar" || SCREEN==="use-by" || SCREEN==="note-form") return ["addDate","dates","note"];
+  if(["claims","claim-photo","claim-form"].includes(SCREEN)) return ["claim","receipt","note"];
+  if(SCREEN==="invoice" || SCREEN?.startsWith("delivery:") || has("retail-form") || has("go") || has("photo-count") || TAB==="deliveries") return ["receipt","barcode","claim","labels"];
+  if(TAB==="find") return ["product","low","waste"];
+  return ["start","labels","dates","waste"];
+}
+const QUICK_LINKS={today:"Open Today",labels:"Show labels",calendar:"Open calendar",recent:"Recent deliveries",low:"Running low",waste:"Open wastage",find:"Find a product"};
+function quickCanGo(dest,view){
+  if(view!==VIEW || !Object.hasOwn(QUICK_LINKS,dest) || TAB==="josh" || editingShift() ||
+     S.sending || S.preparing || S.receipt || S.photos.length || CLAIM_PICK) return false;
+  const root=document.getElementById("app");
+  // Permit only known landing pages. Never replace a draft, task, result or recovery screen.
+  const home=TAB==="today" && !SCREEN && root?.querySelector("#notes-head");
+  const stock=TAB==="stock" && SCREEN==="low" && root?.querySelector("#lowq");
+  const recent=TAB==="deliveries" && !SCREEN && root?.querySelector("#rd-head");
+  if(!home && !stock && !recent) return false;
+  if(dest==="labels" && (!home || !root.querySelector("#labels .label-group"))) return false;
+  if(root.querySelector('textarea, input:not([type="search"]), select, [contenteditable="true"]') ||
+    [...root.querySelectorAll('input[type="search"]')].some(i=>i.value)) return false;
+  return !(dest==="today" && home);
+}
+function quickGo(dest,view){
+  if(!quickCanGo(dest,view)) return;
+  quickDismiss();
+  if(dest==="waste"){ TAB="stock"; return wasteScreen(); }
+  if(dest==="calendar"){ TAB="today"; return calendarScreen(); }
+  if(dest==="find") return findPick("history");
+  if(dest==="recent"){ if(TAB!=="deliveries") goTab("deliveries"); return jumpTo("rd-head"); }
+  if(dest==="low"){ if(TAB!=="stock") goTab("stock"); return document.getElementById("lowq")?.focus(); }
+  if(TAB!=="today") goTab("today");
+  if(dest==="labels") jumpTo("labels");
+}
+function quickGuides(){
+  const topics=quickTopics();
+  const row=k=>{
+    const [q,dest,...steps]=QUICK_GUIDES[k];
+    const link=quickCanGo(dest,VIEW)?'<button type="button" class="secondary small" onclick="quickGo(\''+dest+'\','+VIEW+')">'+esc(QUICK_LINKS[dest])+'</button>':'';
+    return '<details name="staff-steps"><summary>'+esc(q)+'</summary><ol>'+steps.map(s=>'<li>'+esc(s)+'</li>').join("")+'</ol>'+link+'</details>';
+  };
+  return '<section class="quick-guides" aria-label="Quick guides">'+topics.map(row).join("")+
+    (topics.length===1?'':'<details><summary>More guides</summary>'+Object.keys(QUICK_GUIDES).filter(k=>!topics.includes(k)).map(row).join("")+'</details>')+'</section>';
+}
+
 function todayTab() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
   <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div id="dlv-bar"></div><div id="shift-next"></div><div id="work-summary"></div><div id="calstrip"><span class="muted">Loading calendar…</span></div>
@@ -5672,8 +5773,15 @@ function helpOpen(){
   if (!HELP.chatId || Date.now() - HELP.at > HELP_IDLE_MS) helpReset(false);
   HELP.screen = helpScreenName();
   document.getElementById("help-panel").classList.remove("hidden");
-  const q = document.getElementById("help-q"); q.value = HELP.draft; helpDraw(); q.focus();
+  // Codex's local quick guides (no network): drawn fresh on each open, so their links match the screen underneath.
+  const g = document.getElementById("help-guides");
+  if (g) { try { g.innerHTML = typeof quickGuides === "function" ? quickGuides() : ""; } catch (e) { g.innerHTML = ""; } }
+  const q = document.getElementById("help-q"); q.value = HELP.draft; helpDraw();
+  if (HELP.draft || HELP.msgs.length) q.focus();   // no keyboard over the guides on a fresh open
 }
+// Called by a quick-guide link just before it navigates: close Help, keeping the typed question, any pending reply
+// and any Send to Josh offer for when it is reopened.
+function quickDismiss(){ helpClose(); }
 function helpClose(){ HELP.draft = document.getElementById("help-q").value; document.getElementById("help-panel").classList.add("hidden"); }
 function helpDraw(msg){
   const log = document.getElementById("help-log"); if (!log) return;
@@ -5681,7 +5789,7 @@ function helpDraw(msg){
     + HELP.msgs.map(m => `<div class="hm ${m.role === "user" ? "me" : "bot"}">${esc(m.text)}</div>`).join("")
     + (HELP.pending ? `<div class="hm bot muted">Looking that up…</div>` : "")
     + (msg ? `<div class="hm err">${esc(msg)}</div>` : "");
-  log.scrollTop = log.scrollHeight;
+  const body = document.getElementById("help-body"); if (body && HELP.msgs.length) body.scrollTop = body.scrollHeight;
   const j = document.getElementById("help-josh");
   j.innerHTML = HELP.offer && !HELP.pending ? `<button class="primary small" onclick="helpToJosh()">Send to Josh</button> <span class="muted" style="font-size:13px">You check the words first. Josh and everyone on Today will see it.</span>` : "";
   const ask = document.getElementById("help-ask"); if (ask) ask.disabled = HELP.pending;
