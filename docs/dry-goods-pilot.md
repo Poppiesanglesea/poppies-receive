@@ -60,3 +60,9 @@ Each eligible item and week gets equal weight. Compare the mean absolute unit er
 Private estimates in grocer_trial.profiles expire after 90 days. Confirmed schedule settings take precedence. Recheck actual order and receipt dates, thresholds and trading terms with suppliers. No estimates are copied into the real order settings. The basket lists only positive recommendations and shows the quantity calculation, retail units, estimated cost and holds. The subtotal excludes freight.
 
 The weekly comparison scores a lower demand scenario at 80% over three complete weeks. This is an exploratory comparison on known history. In forward planning the optional reduction applies only to ordinary weekdays and weekends. Public holidays and missing dates stay neutral. School holidays have their own control. The normal forecast remains the default. Use the earlier warning for low cover even when trying lower demand.
+
+### Six-week forward comparison
+
+Freeze on Tuesdays for six Wednesday–Tuesday weeks starting 16 December 2026. First capture on installation, then the scheduled attempt at 20.15 and retry at 21.15 Melbourne time. Each uses complete days through the preceding Monday. Never backfill a missed forecast. The job removes itself on the first Tuesday after the last capture. The only writes are private trial records. Counts and supplier orders are untouched.
+
+Score from 6 am the following Wednesday. Use the same eligible lines for the trial rate and four-week average. Show excluded sales separately. Late sales can change the observed total. Hold scores when sync is unhealthy or any two-hour period lacks a successful poll. Empty shelves can still suppress sales. Next by sales gives up to five additional Square checks after the priority items.
