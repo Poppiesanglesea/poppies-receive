@@ -28,7 +28,7 @@ function receipt(lines, networkFailure = false, alreadySent = false) {
   });
   vm.runInContext(script, app);
   vm.runInContext("REC = { id: 'test-receipt' }; LINES = fixture;", app);
-  return { submit: () => vm.runInContext('submitLines()', app), requests, element };
+  return { run:q=>vm.runInContext(q,app), submit: () => vm.runInContext('submitLines()', app), requests, element };
 }
 
 const product = { description: 'Sample product', qty: 3, source: 'invoice' };
@@ -126,4 +126,34 @@ test('a split left with one part is blocked', async () => {
   app.run("splitLine(0); LINES.splice(1,1); LINES[0].description='Correa'; LINES[0].qty=20;");
   await app.run('submitLines()');
   assert.equal(app.requests.length, 0);
+});
+
+import { verifiedBarcodes } from '../supabase/functions/delivery-app/receipts.ts';
+test('verified receipt lookup fails open to manual scan without moving positions or exposing internal fields',async()=>{
+  const rec={status:'ready',supplier:'Test',department:'Grocer',extraction:{lines:[{description:'Rice',sku:'r',cost:12},{description:'Jam'}]}};
+  const lookup=async a=>{assert.equal(a.p_lines[0].cost,undefined);return [{name:'Rice',upc:'00123',cost:3},{name:'Jam',upc:null}]};
+  assert.deepEqual(await verifiedBarcodes(rec,lookup),[{name:'Rice',upc:'00123'},{name:'Jam',upc:null}]);
+  assert.deepEqual(await verifiedBarcodes(rec,async()=>[null]),[]);
+  assert.deepEqual(await verifiedBarcodes(rec,async()=>{throw Error('unavailable')}),[]);
+  assert.deepEqual(await verifiedBarcodes(rec,async()=>[{name:'Rice',upc:12},null]),[null,null]);
+  let calls=0;
+  await verifiedBarcodes({...rec,status:'reading'},async()=>{calls++});assert.equal(calls,0);
+});
+test('barcode hints are read only, escaped and never enter submit data',async()=>{
+  const a=receipt([product,product,product]);
+  a.run('linesScreen({id:"abc",supplier:"Test",extraction:{lines:fixture},verified:[{name:"<Rice>",upc:"00123"},{name:"Jam",upc:null},null]})');
+  const html=a.element('ln').innerHTML;
+  assert.match(html,/&lt;Rice&gt;.*00123/);assert.match(html,/No barcode on file/);
+  assert.equal((html.match(/>Scan</g)||[]).length,1);
+  await a.submit();
+  assert.doesNotMatch(JSON.stringify(a.requests[0].body),/00123|verified|Rice|Jam/);
+});
+test('renaming, splitting and a stale scanner cannot carry a hint into another row',()=>{
+  const a=receipt([product,product]);
+  a.run('linesScreen({id:"abc",supplier:"Test",extraction:{lines:fixture},verified:[{name:"Rice",upc:"01234"},{name:"Jam",upc:"56789"}]})');
+  a.run('changeReceiptName(0,{value:"Pasta"});splitLine(1)');
+  assert.doesNotMatch(a.element('ln').innerHTML,/01234|56789/);
+  assert.equal((a.element('ln').innerHTML.match(/>Scan</g)||[]).length,3);
+  a.run('var cb;scanBarcode=f=>cb=f;scanFor(0);LINES.splice(0,1);cb("999")');
+  assert.equal(a.run('LINES[0].barcode'),'');
 });
