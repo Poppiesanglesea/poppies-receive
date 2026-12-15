@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v43 2026-12-15 storeroom-check",
+  "build": "delivery-app v44 2026-12-15 dry-goods-storeroom",
   "source_sha": {
-    "index": "9f4511858412d74617ea6faf08d292a4ebc1dcb006faf890c26f5eb5fffa2fbf",
+    "index": "e5a1398d5612d7ec82ee99d2606ec8ad0cb6279d000ce70db5b202f756269f43",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -16,7 +16,7 @@
     "cards": "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9"
   },
   "file_sha256": {
-    "index.ts": "a59c9bfdd6110dbab34a86ee6125c182a25d4f2d19e05f5c88ab5d721a8b2936",
+    "index.ts": "34712427e374f51d87cc2467aad023d8b5fe2a317bd445b6ad3b8bfd79754340",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
