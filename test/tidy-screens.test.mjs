@@ -146,15 +146,38 @@ function tabsPage({ owner = false, store = {}, today = false } = {}) {
 }
 const tick = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
 
-test('tabs: the app opens on Today with notes, Deliveries to finish and retail cards waiting', async () => {
+test('tabs: the app opens on Today with notes and a Deliveries to finish bar that counts tags, counts and retail matches', async () => {
   const a = tabsPage(); await tick();
   assert.equal(a.run('TAB'), 'today');
   assert.equal(a.el('tab-today').className, 'on');
   assert.doesNotMatch(a.app(), /This shift/);
   assert.match(a.app(), /id="labels"[\s\S]*id="donetoday"/);
-  assert.match(a.el('dlv').innerHTML, /Deliveries to finish/);
-  assert.match(a.el('retail').innerHTML, /Retail deliveries to finish[\s\S]*Gift Co/);
+  assert.doesNotMatch(a.app(), /id="dlv"|id="retail"|id="finish"/, 'the list itself is on the Deliveries tab');
+  assert.match(a.el('dlv-bar').innerHTML, /onclick="openDlvList\(\)">3 jobs on 2 deliveries to finish<small>Opens the Deliveries tab<\/small>/);
+  assert.doesNotMatch(a.el('work-summary').innerHTML, /Match products/, 'the bar covers retail matches');
   assert.doesNotMatch(a.app(), /New delivery|Recent deliveries|Shelf prices|Running low/);
+});
+
+test('Deliveries tab: Deliveries to finish sits at the very top, above New delivery and Supplier claims, with one count', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('openDlvList()'); await tick(10);
+  assert.equal(a.run('TAB'), 'deliveries');
+  const h = a.app();
+  assert.ok(h.indexOf('id="finish"') < h.indexOf('<h2>New delivery</h2>'), 'above New delivery');
+  assert.ok(h.indexOf('<h2>New delivery</h2>') < h.indexOf('claimsScreen()'), 'claims still under New delivery');
+  const f = a.el('finish').innerHTML;
+  assert.match(f, /<details class="work-fold" id="finish-fold" open><summary>Deliveries to finish \(2\)<\/summary>/);
+  assert.match(f, /deliveryScreen\(&quot;s1&quot;\)"><b>Veg Co<\/b>[\s\S]*1 to count/);
+  assert.match(f, /retailScreen\(&quot;r1&quot;\)"><b>Gift Co<\/b> · Gift Store[\s\S]*2 to match/);
+});
+
+test('Deliveries tab: Deliveries to finish is hidden when nothing is waiting, and a failed read says so', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("deliveries")'); await tick(10);
+  a.run('DLV.cards=[]; RETAIL.cards=[]; drawFinish()');
+  assert.equal(a.el('finish').innerHTML, '');
+  await a.run('fetchDeliveries=async()=>false; loadDeliveries()');
+  assert.match(a.el('finish').innerHTML, /Couldn&#39;t load deliveries to finish[\s\S]*loadDeliveries\(\)">Try again/);
 });
 
 test('tabs: Deliveries has New delivery (department picker), Recent deliveries with department buttons, and staff claims', async () => {
@@ -331,8 +354,7 @@ test('Today: one /today request instead of five when the server has it', async (
   const a = tabsPage({ today: true }); await tick(10);
   const gets = a.calls.filter(c => c.method === 'GET').map(c => c.path.replace(/\?.*/, ''));
   assert.deepEqual(gets, ['/today']);
-  assert.match(a.el('dlv').innerHTML, /Veg Co/);
-  assert.match(a.el('retail').innerHTML, /Gift Co/);
+  assert.match(a.el('dlv-bar').innerHTML, /3 jobs on 2 deliveries to finish/);
   assert.match(a.el('notes').innerHTML, /Till 2 sticky/);
   assert.ok(a.ls.pd_today, 'saved on the device');
 });
@@ -341,7 +363,7 @@ test('Today: an older server without /today falls back to the separate requests'
   const a = tabsPage(); await tick(10);
   const gets = a.calls.map(c => c.path.replace(/\?.*/, ''));
   for (const p of ['/today', '/notes', '/deliveries', '/retail-lines', '/shift', '/calendar']) assert.ok(gets.includes(p), p);
-  assert.match(a.el('dlv').innerHTML, /Veg Co/);
+  assert.match(a.el('dlv-bar').innerHTML, /3 jobs on 2 deliveries to finish/);
 });
 
 test('Today: a saved copy from this device is drawn at once with Updating…, then refreshed; a change drops it', async () => {
@@ -350,7 +372,7 @@ test('Today: a saved copy from this device is drawn at once with Updating…, th
   const b = tabsPage({ today: true, store: { pd_today: saved } });
   // before any reply: drawn from the saved copy
   await tick(2);
-  assert.match(b.el('dlv').innerHTML, /Veg Co/);
+  assert.match(b.el('dlv-bar').innerHTML, /3 jobs on 2 deliveries to finish/);
   await tick(10);
   assert.equal(b.el('today-upd').innerHTML, '', 'Updating… cleared after the fresh reply');
   assert.equal(b.calls.filter(c => c.path.startsWith('/today')).length, 1);
@@ -375,14 +397,15 @@ test('Today task sections use existing reads, distinguish errors from zero and h
   assert.match(a.app(),/id="calstrip"[\s\S]*calendarScreen\(\)">Open calendar[\s\S]*goTab\('stock'\)">Low stock[\s\S]*Notes for next shift/);
   assert.match(a.el('calstrip').innerHTML,/Coming up[\s\S]*class="mini-day"/);
   assert.equal((a.el('calstrip').innerHTML.match(/data-day=/g)||[]).length,42);
-  assert.match(a.el('dlv').innerHTML,/Tags &amp; counts \(1\)/);
-  assert.match(a.el('retail').innerHTML,/2 waiting/);
+  assert.match(a.el('dlv-bar').innerHTML,/3 jobs on 2 deliveries to finish/);
   a.run('NOTES.open=[{id:2,kind:"use_soon",use_by:melDate(-1),item:"Cream",created_by:"Fern",created_at:"2026-12-02T00:00:00Z"}];drawNotes()');
   assert.match(a.el('notes').innerHTML,/Past use-by/);
   await a.run('fetchDeliveries=async()=>false; loadDeliveries()');
-  assert.match(a.el('dlv').innerHTML,/Try again/);
+  assert.match(a.el('dlv-bar').innerHTML,/Couldn&#39;t load deliveries to finish[\s\S]*Try again/);
   await a.run('fetchDeliveries=async()=>{DLV.cards=[];return true}; loadDeliveries()');
-  assert.equal(a.el('dlv').innerHTML,'');
+  assert.match(a.el('dlv-bar').innerHTML,/2 jobs on 1 delivery to finish/,"retail matches still count");
+  await a.run('workState.retail=[]; loadDeliveries()');
+  assert.equal(a.el('dlv-bar').innerHTML,'',"no bar when nothing is waiting");
 });
 test('stock requests filter locally by supplier and product, without hiding enquiries', async () => {
   const a = tabsPage(); await tick(); a.run('goTab("stock")'); await tick();
