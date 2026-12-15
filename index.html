@@ -5800,9 +5800,9 @@ async function helpReport(){
   if(!r.ok || !Array.isArray(r.body?.topics)) return $(heading+'<p>Report unavailable.</p><button class="secondary" onclick="helpReport()">Try again</button>');
   const d=r.body, count=n=>Number.isSafeInteger(n)&&n>=0?n:0;
   const topics=d.topics.slice().sort((a,b)=>b.questions-a.questions).map(t=>
-    '<li>'+esc(t.topic)+' · '+count(t.questions)+' questions</li>').join("");
-  $(heading+'<p>'+count(d.questions)+' chat questions across '+count(d.chats)+' chats.</p>'+
-    '<p>'+count(d.escalated)+' sent to Josh · '+count(d.unresolved)+' possible follow-ups</p>'+
+    '<li>'+esc(t.topic)+' · '+count(t.questions)+(t.questions===1?' question':' questions')+'</li>').join("");
+  $(heading+'<p>'+count(d.questions)+(d.questions===1?' chat question across ':' chat questions across ')+count(d.chats)+(d.chats===1?' chat.':' chats.')+'</p>'+
+    '<p>'+count(d.escalated)+' sent to Josh · '+count(d.unresolved)+(d.unresolved===1?' possible follow-up':' possible follow-ups')+'</p>'+
     '<p class="muted">Possible follow-ups are chats with an offer or a failed answer and no recorded handover. Staff may have solved them. Local guides are not counted.</p>'+
     (topics?'<h3>Most asked about</h3><ol>'+topics+'</ol>':'<p>No chat topics recorded.</p>')+
     '<p>Estimated model cost · US$'+(Number(d.cost_usd)||0).toFixed(3)+'</p>');
@@ -5853,7 +5853,7 @@ function helpDraw(msg=HELP.error){
   HELP.error=msg;
   const log = document.getElementById("help-log"); if (!log) return;
   log.innerHTML = (HELP.msgs.length ? "" : `<p class="muted" style="margin:0">Ask how to do something, or why the app won’t let you. For example: “Why can’t I mark these labels printed?”</p>`)
-    + HELP.msgs.map(m => `<div class="hm ${m.role === "user" ? "me" : "bot"}">${esc(m.text)}</div>`).join("")
+    + HELP.msgs.map(m => `<div class="hm ${m.role === "user" ? "me" : "bot"}">${m.role==="assistant"?esc(m.text).replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>"):esc(m.text)}</div>`).join("")
     + (HELP.pending ? `<div class="hm bot muted">Looking that up…</div>` : "")
     + (msg ? `<div class="hm err">${esc(msg)}</div>` : "");
   const body = document.getElementById("help-body"); if(body) body.scrollTop=HELP.msgs.length || msg ? body.scrollHeight : 0;

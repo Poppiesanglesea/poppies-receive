@@ -121,3 +121,10 @@ test('an expired installation cannot ask a question',async()=>{
   const {run,requests,ask}=panel();
   run('HELP_PILOT.until=Date.now()-1000');await ask('test');assert.equal(requests.length,0);assert.equal(run('helpOn()'),false);
 });
+test('model emphasis renders without allowing markup or links',async()=>{
+  const {ask,requests,el}=panel();
+  const p=ask('test');
+  requests[0].finish({ok:true,answer:'Tap **Retry save**. **<i>**'});await p;
+  assert.match(el('help-log').innerHTML,/<strong>Retry save<\/strong>/);
+  assert.doesNotMatch(el('help-log').innerHTML,/<i>/);
+});
