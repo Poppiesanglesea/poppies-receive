@@ -99,9 +99,9 @@ import { helpOwnerRoute, helpRoute } from "./help.ts";
 // v49 (15 Dec 2026, Claude, DRAFT): staff Help chat (help.ts, help-guide.ts). POST /help, POST /help/escalated; owner
 //   GET /owner/help-report (counts only). Read-only: Help looks things up through this handler with the device key alone.
 //   Needs the ANTHROPIC_API_KEY secret (else 503 help_off) and migration 20270102_help_chat (else 503 help_unavailable).
-export const BUILD = "delivery-app v49 2026-12-15 single iPad Help pilot";
+export const BUILD = "delivery-app v49.1 2026-12-15 single iPad Help pilot";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "f58c36d22ca8c20fd293151845db591a3ed9b427d81f9394ab00721041d734e9", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9", help: "aadc23cc65b2cc7ba4bef974716e5e5353952c1eec5ebb3da3fdba9b3678717e", help_guide: "709244c5bd4fe1b969917b29ae4f00a021c3cc3408b946bc4fab3de828ba7ef6" };
+export const SOURCE_SHA = { index: "19761ea9665efd102f8c087926795cf08292cec7f931f948d1bfd7c2577d9663", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9", help: "aadc23cc65b2cc7ba4bef974716e5e5353952c1eec5ebb3da3fdba9b3678717e", help_guide: "709244c5bd4fe1b969917b29ae4f00a021c3cc3408b946bc4fab3de828ba7ef6" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -273,6 +273,11 @@ export function validateLines(raw: unknown): [Record<string, unknown>[], string 
   return [out, null];
 }
 
+// Await the lazy Supabase RPC builder before handing it to Help's Promise error handlers.
+const helpRpc = async (fn: string, args: Record<string, unknown>) => {
+  const {data,error}=await SB.rpc(fn,args);
+  return {data,error};
+};
 const handle = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const path = new URL(req.url).pathname.replace(/^.*\/delivery-app/, "") || "/";
@@ -318,7 +323,7 @@ const handle = async (req: Request): Promise<Response> => {
       if(registering) return json({ok:true,until_ms:access.data.until_ms});
       const base = req.url.replace(/\/help(\/escalated)?(\?.*)?$/, "");
       // deno-lint-ignore no-explicit-any
-      const rpc = (fn: string, args: Record<string, unknown>) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>;
+      const rpc = helpRpc;
       const out = await helpRoute({
         rpc, keySet: !!ANTHROPIC_KEY, today: melToday,
         cap: async () => Number(await cfg("help_daily_cap")),
@@ -349,7 +354,7 @@ const handle = async (req: Request): Promise<Response> => {
       // Read only. Keep this behind the server's owner check, even on a staff device.
       // v49: Help report (counts only)
       // deno-lint-ignore no-explicit-any
-      const hr = await helpOwnerRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>, req.method, path, new URL(req.url).searchParams);
+      const hr = await helpOwnerRoute(helpRpc, req.method, path, new URL(req.url).searchParams);
       if (hr) return json(hr.body, hr.status);
       if (req.method === "GET" && path === "/owner/grocer-inbox") {
         const { data, error } = await SB.rpc("grocer_owner_inbox");

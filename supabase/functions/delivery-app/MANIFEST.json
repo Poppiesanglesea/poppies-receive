@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v49 2026-12-15 single iPad Help pilot",
+  "build": "delivery-app v49.1 2026-12-15 single iPad Help pilot",
   "source_sha": {
-    "index": "f58c36d22ca8c20fd293151845db591a3ed9b427d81f9394ab00721041d734e9",
+    "index": "19761ea9665efd102f8c087926795cf08292cec7f931f948d1bfd7c2577d9663",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -18,7 +18,7 @@
     "help_guide": "709244c5bd4fe1b969917b29ae4f00a021c3cc3408b946bc4fab3de828ba7ef6"
   },
   "file_sha256": {
-    "index.ts": "ad7efa9e7459bd9c9563de07dd4c322ff7339a1d7cff128795ccf8238cf6c9eb",
+    "index.ts": "5e04031bfedbdcaa36c0dc65997cdabd4cb65b50dd4c3af1e7ea966cc10784a4",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
