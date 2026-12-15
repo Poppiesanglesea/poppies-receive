@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v49.4 2026-12-16 Help guide deliveries to finish",
+  "build": "delivery-app v49.5 2026-12-16 Help guide finish list open",
   "source_sha": {
-    "index": "15ac43d4b54923fee0e6f5bf4064a1c862ea6642895538be84fb6ddd38d97676",
+    "index": "f6c0ee085e2657d36e21f80ea4835ecb20f41fd7b7f51b19567d5b58df1cb29e",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -15,10 +15,10 @@
     "enquiries": "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710",
     "cards": "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9",
     "help": "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72",
-    "help_guide": "71e9a8e9636655265c13ccd9c51fc24399b27171a9b83538aa85019beaea4c3a"
+    "help_guide": "5aa80b9580c741cadd6c22a719eca8c047982d9c2db50e03ffe863c05eb7e9b5"
   },
   "file_sha256": {
-    "index.ts": "d3a69569c8afd18cc3d0293a40915e513989a0b3e5351e1ba6eab7cbf0fbb77c",
+    "index.ts": "312da892c7ab052bda1fc260a27fd8c385f14b2a5b5f58f95799f4d3c4154a67",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -32,6 +32,6 @@
     "enquiries.ts": "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710",
     "cards.ts": "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9",
     "help.ts": "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72",
-    "help-guide.ts": "71e9a8e9636655265c13ccd9c51fc24399b27171a9b83538aa85019beaea4c3a"
+    "help-guide.ts": "5aa80b9580c741cadd6c22a719eca8c047982d9c2db50e03ffe863c05eb7e9b5"
   }
 }

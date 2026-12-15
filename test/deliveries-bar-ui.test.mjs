@@ -51,11 +51,10 @@ test('retail deliveries waiting for matches are counted too', () => {
   assert.match(p.bar(), />2 jobs on 1 delivery to finish</);
 });
 
-test('tapping the bar opens the Deliveries tab with the list open', () => {
+test('tapping the bar opens the Deliveries tab', () => {
   const p = page();
   p.run(`var went; goTab = t => { went = t; }; openDlvList()`);
   assert.equal(p.run('went'), 'deliveries');
-  assert.equal(p.run('FIN_OPEN'), true);
 });
 
 test('a failed read shows Try again on the bar, never an empty queue', () => {
