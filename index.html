@@ -5861,7 +5861,7 @@ async function helpSend(){
   }
   // Not answered: take the question back off so it can be asked again, and keep the words in the box.
   HELP.msgs.pop(); if(!q.value) q.value=text;
-  HELP.draft=q.value; HELP.offer=true; HELP.summary=text;
+  HELP.draft=q.value; HELP.offer=b?.code!=="private"; HELP.summary=HELP.offer?text:"";
   const why = !r ? "No reply. Check the connection or use a guide above." : (b && typeof b.error === "string" ? b.error : "Help can’t answer right now. Try again, or use Ask Josh on Today.");
   helpDraw(why);
 }

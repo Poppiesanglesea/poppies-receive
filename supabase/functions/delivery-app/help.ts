@@ -142,8 +142,15 @@ export function dropKey(k: string): boolean {
 }
 // Free text that can hold a customer's details: an enquiry's note goes with its customer fields.
 const TOOL_DROP: Record<string, Set<string>> = { customer_enquiries: new Set(["note", "notes"]) };
+// A note or typed question can also contain contact details outside the named fields.
+// Suppress the whole string so a nearby name isn't kept. Preserve ordinary product barcodes.
+function privateText(s: string): string {
+  return /https?:\/\/|[^\s@]+@[^\s@]+\.[^\s@]+|\b[a-f\d]{48}\b|(?:^|[^\d])(?:\+61[ .-]?|\(?0)[23478]\)?(?:[ .-]?\d){8}(?!\d)/i.test(s)
+    ? "[private details omitted]" : s;
+}
 export function redact(v: unknown, tool = "", depth = 0): unknown {
   if (depth > 12) return null;
+  if (typeof v === "string") return privateText(v);
   if (Array.isArray(v)) return v.map((x) => redact(x, tool, depth + 1));
   if (v && typeof v === "object") {
     const extra = TOOL_DROP[tool];
@@ -173,12 +180,12 @@ export function parseHelp(b: any): { chatId: string; msgs: { role: "user" | "ass
   for (let i = 0; i < b.messages.length; i++) {
     const m = b.messages[i], want = i % 2 === 0 ? "user" : "assistant";
     if (!m || m.role !== want) return "Start a new question.";
-    const text = clean(m.text, want === "user" ? 800 : 2000);
+    const text = privateText(clean(m.text, want === "user" ? 800 : 2000));
     if (!text) return want === "user" ? "Type a question." : "Start a new question.";
     msgs.push({ role: want, text });
   }
   if (msgs[msgs.length - 1].role !== "user") return "Type a question.";
-  return { chatId: b.chat_id, msgs, screen: clean(b.screen, 60), lastMessage: clean(b.last_message, 300) };
+  return { chatId: b.chat_id, msgs, screen: privateText(clean(b.screen, 60)), lastMessage: privateText(clean(b.last_message, 300)) };
 }
 
 export async function helpRoute(d: HelpDeps, method: string, path: string, body: () => Promise<unknown>): Promise<Out | null> {
@@ -194,6 +201,9 @@ export async function helpRoute(d: HelpDeps, method: string, path: string, body:
   if (method !== "POST") return { status: 405, body: { error: "POST only" } };
   const p = parseHelp(await body().catch(() => null));
   if (typeof p === "string") return { status: 400, body: { ok: false, code: "invalid", error: p } };
+  if (p.msgs[p.msgs.length - 1].text === "[private details omitted]") {
+    return { status: 400, body: {ok:false,code:"private",error:"Remove contact details and links before asking Help."} };
+  }
   if (!d.keySet) return { status: 503, body: HELP_OFF };
 
   let cap = HELP_DEFAULT_CAP;
@@ -227,13 +237,18 @@ export async function helpRoute(d: HelpDeps, method: string, path: string, body:
     if (r.body.stop_reason === "refusal") { outcome = "refusal"; answer = FALLBACK; offer = true; break; }
     const text = r.body.content.filter((c: any) => c?.type === "text" && typeof c.text === "string").map((c: any) => c.text).join("\n").trim();
     const calls = r.body.content.filter((c: any) => c?.type === "tool_use");
-    if (r.body.stop_reason !== "tool_use" || !calls.length) { answer = text; break; }
+    // A clipped instruction can lose a warning. Only show a complete end-of-turn answer.
+    if (r.body.stop_reason === "end_turn" && !calls.length) {
+      if (text.length <= 2000 && privateText(text)===text) answer = text;
+      break;
+    }
+    if (r.body.stop_reason !== "tool_use" || !calls.length) break;
     messages.push({ role: "assistant", content: r.body.content });
     const results = await Promise.all(calls.map(async (c: any) => {
       tools.push(String(c.name).slice(0, 40));
       if (c.name === "suggest_send_to_josh") {
         const s = clean(c.input?.summary, SUMMARY_MAX);
-        if (s) { summary = s; offer = true; }
+        offer = true; summary = s && privateText(s)===s ? s : "";
         return { type: "tool_result", tool_use_id: c.id, content: "The page will show a Send to Josh button with that summary. Nothing has been sent. Tell the person they can tap it." };
       }
       if (++lookups > MAX_LOOKUPS) return { type: "tool_result", tool_use_id: c.id, is_error: true, content: "Look-up limit reached. Answer with what you have." };
@@ -254,7 +269,7 @@ export async function helpRoute(d: HelpDeps, method: string, path: string, body:
     cache_read_tokens: usage.cacheRead, cache_write_tokens: usage.cacheWrite, cost_usd: Number(cost.toFixed(6)) } }).catch(() => null);
 
   if (outcome === "model_error") return { status: 502, body: { ok: false, code: "help_unavailable", error: HELP_NOT_READY.error } };
-  return { status: 200, body: { ok: true, answer: answer.slice(0, 2000), offer_josh: offer, summary: summary || null, used: claim.data.used, cap } };
+  return { status: 200, body: { ok: true, answer: answer.slice(0, 2000), offer_josh: offer, summary: summary || (offer ? privateText(p.msgs[p.msgs.length - 1].text) : null), used: claim.data.used, cap } };
 }
 
 // Owner only (index.ts checks the owner key before calling): aggregated Help report, no chat text.

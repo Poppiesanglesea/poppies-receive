@@ -1,6 +1,6 @@
 # Staff Help chat: UI contract (v49 draft, 15 Dec 2026)
 
-Owner of this draft: Claude (server, guide, base page panel, tests). Codex builds on top of the page panel:
+Owner of this draft: Claude (server, guide, base page panel, tests). Codex added
 contextual suggested questions, offline step-by-step answers, safe navigation, integration tests. Nothing here is
 deployed or applied. Release = SQL 20270102_help_chat, then Edge v49 from the Mac, then merge, each on Josh's yes.
 
@@ -20,7 +20,7 @@ Request:
 { "chat_id": "<uuid, new per conversation>",
   "messages": [{"role":"user","text":"..."}, {"role":"assistant","text":"..."}, {"role":"user","text":"..."}],
   "screen": "Stock · Wastage",          // optional, <= 60 chars, plain words
-  "last_message": "Not confirmed yet..." // optional, <= 300 chars: the latest warning/status visible on screen
+  "last_message": "Not confirmed yet..." // optional, <= 300 chars: a fixed staff workflow hint
 }
 ```
 - 1-12 messages, alternating, starting and ending with `user`. User text <= 800 chars, assistant <= 2000.
@@ -50,23 +50,15 @@ Counts only, never question or answer text:
 - unresolved = chats where Help offered Send to Josh (or refused/failed) and no Ask Josh question was then saved.
 - Chats are kept 14 days, then deleted.
 
-## Page pieces (index.html, second `<script>` block at the end)
+## Page behaviour
 
-- `#help-btn` in the header (`.head-actions`), `#help-panel` overlay after `#tabs`. The panel never calls `$()`, so the
-  screen underneath and any half-filled form are untouched.
-- State `HELP = {chatId, msgs, pending, offer, summary, draft, at, screen}` in memory only. Reset on New question,
-  after 10 minutes without use (checked on open, on send and when the iPad wakes), after a confirmed escalation, and on
-  reload. Never written to localStorage, so the next person on a shared iPad starts clean.
-- Functions Codex can call or wrap: `helpOpen()`, `helpClose()`, `helpReset(focus)`, `helpSend()` (reads `#help-q`),
-  `helpDraw(errorText?)`, `helpToJosh()`, `helpEscalated(chatId)`, `helpScreenName()`, `helpLastMessage()`.
-  To pre-fill a suggested question: set `document.getElementById("help-q").value` then call `helpSend()`.
-- Send to Josh (`helpToJosh`): refuses while a note form is open or a Stock entry can't be left (`allowStockExit()`
-  shows its own prompt), then opens the normal Ask Josh form via
-  `noteForm({kind:"unfinished", ask:true, body: summary + " (from Help, on <screen>)", help: chatId})`.
-  The total saved text including "Ask Josh: " stays <= 280 characters. No transcript is sent. The form shows
-  "From Help: only the words below are sent, not the chat" above the existing "shared with staff on Today and listed in
-  Josh's inbox" note. Nothing is saved until the person taps their name. On save, `noteSave` calls `helpEscalated`.
-- A failed question is taken back off the history and left in the box, and Send to Josh is offered.
+The header button opens Help over the task. The first script provides quickGuides(), which renders local instructions without fetching anything. Navigation rechecks the view and the form state at the moment of tapping. The second script owns the panel, chat requests and the report.
+
+- The current question and chat stay in page memory. Close keeps them. New question, a confirmed handover, a reload or 10 minutes without chat activity clears them. Ignore replies from an earlier session.
+- Only send a known screen label and a short app-defined status. Never copy arbitrary headings, note text, customer details or owner screen content into the request. Keep recent turns in pairs.
+- When a wastage save is pending or uncertain, use local recovery instructions without asking the model. Use Retry save only for the original entry when available.
+- Send to Josh waits for a clean landing page. The editable summary and source screen share a 280-character limit with the Ask Josh prefix. Everyone on Today can see the note. The page calls the reporting endpoint only after the normal note save succeeds.
+- On an enabled owner device, Josh → More → Help report shows counts and estimated cost. No raw conversation text appears in this view. See [the pilot checklist](help-pilot.md).
 
 ## Rules the server enforces (not the page)
 - Look-ups are GETs through the app's own handler with the device key only (staff view); `/owner*` and `/help*` are

@@ -248,3 +248,27 @@ test('guide: present, staff-only, says one Don’t print line blocks its whole g
   assert.match(HELP_GUIDE, /whole group is blocked/i);
   assert.ok(!/xcolpextsojdtbfscvse|service_role|delivery_owner_key|[0-9a-f]{48}/.test(HELP_GUIDE));
 });
+
+test('never show instructions cut off by token limits or a partial tool reply', async()=>{
+  for (const [reason,answer] of [['max_tokens','Deduct this'],['end_turn','Partial instruction '.repeat(150)],['pause_turn','Tap Save'],['tool_use','Wait']]){
+    const reply=text(answer);
+    reply.body.stop_reason=reason;
+    const {d}=deps({script:[reply]});
+    const result=await helpRoute(d,'POST','/help',ask('Did my save work?'));
+    assert.equal(result.body.offer_josh,true);
+    assert.ok(!result.body.answer.includes(answer.slice(0,8)));
+  }
+});
+
+test('free-text contact details do not reach the model or usage log, ordinary barcodes and dates survive', async()=>{
+  const {d,log}=deps({script:[call(['today_overview',{}]),text('Check the app.')],reads:{
+    '/today':{status:200,body:{notes:[{body:'Call Test on (03) 5555 0100',item:'9300000000011',use_by:'2026-12-17'},
+      {body:'Mobile +61 400 000 000'},{body:'https://example.com/private'}]}}
+  }});
+  const blocked=await helpRoute(d,'POST','/help',ask('Test user@example.com'));
+  assert.equal(blocked.body.code,'private');assert.equal(log.model.length+log.rpc.length,0);
+  await helpRoute(d,'POST','/help',ask('What is due?',{last_message:'0400 555 555'}));
+  const sent=JSON.stringify(log);
+  assert.doesNotMatch(sent,/0400|5555|example.com|Mobile|Call Test/);
+  assert.match(sent,/9300000000011/);assert.match(sent,/2026-12-17/);
+});

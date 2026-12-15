@@ -104,3 +104,10 @@ test('a disabled device cannot send, rendered answers are text and owner content
   assert.match(el('help-log').innerHTML,/&lt;b&gt;test/);
   run('localStorage.getItem=()=>null');await ask('again');assert.equal(requests.length,1);
 });
+test('flagged contact text stays editable without offering to copy it to Today',async()=>{
+  const {ask,requests,el,run}=panel();
+  const p=ask('private@example.com');
+  requests[0].finish({code:'private',error:'Remove contact details'},false);await p;
+  assert.equal(run('HELP.offer'),false);assert.equal(el('help-q').value,'private@example.com');
+  assert.equal(el('help-josh').innerHTML,'');
+});
