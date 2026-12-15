@@ -166,7 +166,8 @@ test('Deliveries tab: Deliveries to finish sits at the very top, above New deliv
   assert.ok(h.indexOf('id="finish"') < h.indexOf('<h2>New delivery</h2>'), 'above New delivery');
   assert.ok(h.indexOf('<h2>New delivery</h2>') < h.indexOf('claimsScreen()'), 'claims still under New delivery');
   const f = a.el('finish').innerHTML;
-  assert.match(f, /<details class="work-fold" id="finish-fold" open><summary>Deliveries to finish \(2\)<\/summary>/);
+  assert.match(f, /<h2 id="finish-head">Deliveries to finish \(2\)<\/h2><div class="grid">/);
+  assert.doesNotMatch(f, /<details|<summary/, 'never folded away');
   assert.match(f, /deliveryScreen\(&quot;s1&quot;\)"><b>Veg Co<\/b>[\s\S]*1 to count/);
   assert.match(f, /retailScreen\(&quot;r1&quot;\)"><b>Gift Co<\/b> · Gift Store[\s\S]*2 to match/);
 });

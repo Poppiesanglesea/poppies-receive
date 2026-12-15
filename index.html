@@ -98,8 +98,8 @@ td.miss{background:var(--warn-soft)}
 #finish .big{text-align:left;padding:16px 48px 16px 18px;font-weight:400;position:relative;min-height:0}
 #finish .big::after{content:"";position:absolute;right:16px;top:50%;width:20px;height:20px;margin-top:-10px;background:#a8a29e;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27m9%206%206%206-6%206%27/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27m9%206%206%206-6%206%27/%3E%3C/svg%3E") center/contain no-repeat}
 #finish .big b{font-size:17px}
-#finish .work-fold{border-top:0;margin:0 0 18px}
-#finish .work-fold>summary{font-size:20px;padding:4px 0 12px}
+#finish h2{margin-top:0}
+#finish .grid{margin-bottom:24px}
 #finish .practice{margin:0 0 18px}
 .seg{display:inline-flex;gap:0;padding:4px;border-radius:12px;background:var(--line-2);margin:0 0 12px!important}
 .seg button{border:0!important;background:transparent;color:var(--quiet);min-height:36px;border-radius:9px;font-weight:500}
@@ -910,7 +910,7 @@ async function deliveriesTab() {
   <div class="list" id="recent"><span class="muted">Loading…</span></div><div id="months"></div>`);
   RETAIL = { cards: [], staff: [] };
   retailForm = null;
-  FIN = { view: VIEW, dlv: null, retail: null, open: FIN_OPEN }; FIN_OPEN = false;
+  FIN = { view: VIEW, dlv: null, retail: null };
   if (pick) { const h = document.getElementById("rd-head"); if (h && h.scrollIntoView) h.scrollIntoView({ block: "start" }); }
   loadRetail();   // Deliveries to finish (retail) and the "Review waiting lines" buttons in the list
   loadDeliveries();   // Deliveries to finish (shelf tags and counts)
@@ -2318,9 +2318,10 @@ async function loadDeliveries() {
   if (FIN.view === v) { FIN.dlv = true; drawFinish(); }
 }
 // 16 Dec 2026 (Josh): staff couldn't find Deliveries to finish on Today, so it lives at the top of the Deliveries tab:
-// one drop-down for shelf tags, counts and retail matches, with a count, hidden when nothing is waiting. It waits for
+// one always-open list (no drop-down: Josh, 16 Dec, a folded list was too easy to miss) for shelf tags, counts and retail
+// matches, with a count, hidden when nothing is waiting. It waits for
 // both reads so the count doesn't jump; a failed read shows Try again, never an empty list.
-var FIN = { view: -1 }, FIN_OPEN = false;
+var FIN = { view: -1 };
 function drawFinish() {
   const box = document.getElementById("finish");
   if (!box || FIN.view !== VIEW || FIN.dlv == null || FIN.retail == null) return;
@@ -2333,7 +2334,7 @@ function drawFinish() {
   }).concat(retail.map(c =>
     `<button class="big" onclick="retailScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br><span class="muted">${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}</span><br>${c.open ? esc(c.open) + " to match" : "View progress"}</button>`));
   const practice = queue.filter(c => c.practice);
-  box.innerHTML = (n ? `<details class="work-fold" id="finish-fold"${FIN.open || n <= 3 ? " open" : ""}><summary>Deliveries to finish (${n})</summary><div class="grid">${cards.join("")}</div></details>` : "")
+  box.innerHTML = (n ? `<h2 id="finish-head">Deliveries to finish (${n})</h2><div class="grid">${cards.join("")}</div>` : "")
     + (practice.length ? `<div class="row practice">${practice.map(c => `<button class="secondary small" onclick="deliveryScreen(${ja(c.source_id)})">Practice delivery · ${esc(c.supplier)}</button>`).join("")}</div>` : "")
     + (FIN.dlv?.err ? loadErr(FIN.dlv.err, "deliveries to finish", "loadDeliveries()") : "")
     + (FIN.retail?.err ? loadErr(FIN.retail.err, "waiting invoice lines", "loadRetail()") : "");
@@ -2361,8 +2362,7 @@ function dlvBar(open) {
   bar.innerHTML = jobs ? `<button class="primary dlv-bar" onclick="openDlvList()">${plural(jobs, "job")} on ${plural(open.length+retail.length, "delivery")} to finish<small>${details.join(" · ")}</small></button>` : "";
 }
 function openDlvList() {
-  FIN_OPEN = true;
-  if (goTab("deliveries") === false) FIN_OPEN = false;
+  goTab("deliveries");
 }
 const num = (v) => String(Number(v));
 function boxRow(b) {
