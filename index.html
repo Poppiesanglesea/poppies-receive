@@ -334,6 +334,19 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 #owner-handover .question{white-space:normal}
 @media(max-width:540px){.quick-work{gap:6px}.quick-work button.small{font-size:14px;padding:8px 10px}#own button.big{min-width:0;overflow-wrap:anywhere}}
 @media(prefers-reduced-motion:no-preference){.guide-next,.quick-work button{transition:background .16s}.guide-next:active,.quick-work button:active{background:#d4e1d7}}
+#dry{max-width:720px;margin:auto;overflow-wrap:anywhere}
+#dry-summary{display:flex;flex-wrap:wrap;gap:6px 20px;padding:18px;border-radius:14px;background:#e3eee6;color:#24533b}
+#dry h3{margin:5px 0 10px;line-height:1.3}
+#dry .card{margin:12px 0;padding:17px}
+#dry small,#dry .dry-facts{color:#585d58;font-size:14px}
+#dry details summary{cursor:pointer;padding:13px 0;font-weight:600}
+#dry .dry-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+#dry label{font-size:14px;font-weight:600;min-width:0}
+#dry input,#dry select{font-size:16px;min-height:46px;width:100%;min-width:0;margin-top:5px;padding:9px;border-radius:9px;background:white;border:1px solid #ccc;color:#252825}
+#dry [aria-invalid=true]{border-color:#ac2e20;background:#ffefeb}
+#dry [role=status],#dry [id^=dry-total]{font-size:14px;color:#724310}
+#dry strong{color:var(--brand)}
+#dry .dry-risk{color:var(--bad)}
 </style>
 </head>
 <body>
@@ -763,13 +776,133 @@ async function squareCount(v) {
   const el = document.getElementById("square-btn");
   if(el) el.textContent = jn("Square prices",JOSH_N.square);
 }
+// Owner-only dry goods trial. Everything typed is transient. No order or ledger write.
+let dryTrial;
+function dryNumber(v,max=9999){
+  if(v==null||!/^\d+$/.test(String(v))) return null;
+  const n=Number(v);
+  return Number.isSafeInteger(n)&&n<=max?n:null;
+}
+function dryLine(x,params,counts,day){
+  // Use complete Melbourne days. A single busy week should not set a slow item's rate.
+  const age=t=>(Date.parse(day)-Date.parse(String(t).slice(0,10)))/86400000;
+  const daysSeen=age(x.first_seen);
+  const rate=daysSeen>=56 ? .25*x.sold7/7+.50*x.sold28/28+.25*x.sold56/56
+    : daysSeen>=28 ? (x.sold7/7+2*x.sold28/28)/3 : 0;
+  const lead=dryNumber(params.lead,60), cycle=dryNumber(params.cycle,90);
+  const physical=dryNumber(counts?.stock), incoming=dryNumber(counts?.incoming);
+  const stock=physical??x.balance;
+  const cover=rate>0&&stock!=null?Math.max(0,stock)/rate:null;
+  const days=lead!==null&&cycle>0?lead+cycle+3:null;
+  const reasons=[];
+  if(physical===null) reasons.push("Count shelf and back stock");
+  if(incoming===null) reasons.push("Check deliveries on order");
+  if(x.pending && !(incoming>0)) reasons.push("Open order needs checking");
+  if(x.issue||x.standing_order) reasons.push("Review delivery or standing order");
+  if(!x.sale_unit_ok||x.sources!==1||!x.unique_pack||!dryNumber(x.pack)||x.pack!==x.price_pack||x.needs_review!==false) reasons.push("Verify supplier and pack");
+  if(!(x.pack_cost>0)||!(age(x.last_seen_on)>=0&&age(x.last_seen_on)<=90)) reasons.push("Check current cost");
+  if(!days) reasons.push("Enter delivery and cycle days");
+  if(!(rate>0)||x.sold28<=0||x.sold7<0||x.sold56<0||!(age(x.first_seen)>=28)) reasons.push("Check sales history");
+  let packs=null;
+  if(!reasons.length){
+    const target=Math.ceil(rate*days-1e-9);
+    const n=Math.ceil(Math.max(0,target-physical-incoming)/x.pack);
+    const cap=Math.min(56,x.shelf_life_days??56);
+    if(n>0&&(physical+incoming+n*x.pack)/rate>cap) reasons.push("Pack would exceed "+cap+" days of cover");
+    else packs=n;
+  }
+  return {rate,stock,cover,reasons,packs,value:packs?Math.round(packs*x.pack_cost*100):0,
+    risk:stock==null||stock<=0?-1:cover??Infinity,late:cover!==null&&lead!==null&&cover<lead};
+}
+function dryStart(data){
+  const vendors=[...new Map(data.items.map(x=>[x.vendor,x])).values()];
+  dryTrial={data,vendors,params:{},counts:{},filter:"checks",vendor:"all"};
+  for(const x of vendors) dryTrial.params[x.vendor]={lead:x.lead_days,cycle:x.order_cycle_days};
+  dryDraw();
+}
+async function dryOpen(){
+  if(!OWNER_OK) return;
+  dryTrial=null;
+  $('<h2>Dry goods</h2><p>Checking sales and supplier records…</p>');
+  const v=VIEW,r=await api("/owner/dry-goods",{inline:true});
+  if(v!==VIEW||!OWNER_OK) return;
+  if(!r.ok||!Array.isArray(r.body?.items)) return $(loadErr(r,"dry goods","dryOpen()")+'<button class="secondary" onclick="homeScreen()">Back</button>');
+  dryStart(r.body);
+}
+function dryField(label,group,id,key,value){
+  return `<label>${label}<input type="text" inputmode="numeric" maxlength="4" placeholder="Unknown" value="${esc(value??"")}" oninput="dryEdit(this,'${group}',${Number(id)},'${key}')"></label>`;
+}
+function dryEdit(el,group,id,key){
+  const entry=dryTrial[group][id]??={};
+  entry[key]=el.value.trim();
+  const limit=key==="lead"?60:key==="cycle"?90:9999;
+  el.setAttribute("aria-invalid",entry[key]!==""&&(dryNumber(entry[key],limit)===null||(key==="cycle"&&Number(entry[key])===0)));
+  dryRefresh();
+}
+function dryResult(r){
+  return (r.cover==null?"":Math.floor(r.cover)+" days of cover · ")+(r.late?'<b class="dry-risk">May run out before delivery</b> · ':"")+
+    (r.reasons.length?esc(r.reasons.join(" · ")):r.packs?`<strong>${plural(r.packs,"pack")} · ${money(r.value/100)}</strong>`:"No top-up needed");
+}
+function dryModel(){
+  const t=dryTrial;
+  return t.data.items.filter(x=>t.vendor==="all"||x.vendor===+t.vendor).map(x=>({x,r:dryLine(x,t.params[x.vendor],t.counts[x.id],t.data.day)}))
+    .sort((a,b)=>a.r.risk-b.r.risk||b.x.sold28-a.x.sold28||a.x.id-b.x.id);
+}
+function dryRefresh(){
+  const rows=dryModel();
+  for(const {x,r} of rows){
+    const target=document.getElementById("dry-result-"+x.id);
+    if(target) target.innerHTML=dryResult(r);
+  }
+  const ready=rows.filter(e=>e.r.packs>0), held=rows.filter(e=>e.r.reasons.length);
+  document.getElementById("dry-summary").innerHTML=`<b>${rows.length} products</b><span>${held.length} to check</span><span>${held.length===rows.length?"Awaiting checks":ready.length+" top-ups · "+money(ready.reduce((n,e)=>n+e.r.value,0)/100)}</span>`;
+  for(const x of dryTrial.vendors){
+    const el=document.getElementById("dry-total-"+x.vendor);
+    if(!el) continue;
+    const group=rows.filter(e=>e.x.vendor===x.vendor);
+    const cost=group.reduce((n,e)=>n+e.r.value,0)/100;
+    const units=group.reduce((n,e)=>n+(e.r.packs||0)*e.x.pack,0);
+    const gaps=[];
+    if(!x.min_order_confirmed) gaps.push("Confirm minimum");
+    else if(x.min_order_value>cost) gaps.push(money(x.min_order_value-cost)+" below minimum");
+    if(x.min_order_units>units) gaps.push("Check unit minimum");
+    if(x.free_delivery_over>cost) gaps.push(money(x.free_delivery_over-cost)+" below free delivery");
+    if(!x.schedule_confirmed_on||!x.cutoff_local) gaps.push("Verify schedule");
+    if(!x.payment_terms) gaps.push("Check payment terms");
+    el.textContent=[group.some(e=>e.r.packs!==null)?money(cost)+" estimated":"No lines calculated",...gaps].join(" · ");
+  }
+}
+function dryDraw(){
+  const t=dryTrial, rows=dryModel();
+  const list=t.filter==="checks"?rows.filter(({x})=>dryNumber(t.counts[x.id]?.stock)===null||dryNumber(t.counts[x.id]?.incoming)===null).slice(0,8):t.filter==="basket"?rows.filter(e=>e.r.packs>0):rows;
+  const vendors=t.vendors.filter(x=>t.vendor==="all"||x.vendor===+t.vendor);
+  const selected=(a,b)=>a===b?"selected":"";
+  $(`<section id="dry"><div class="shift-head"><h2>Dry goods</h2><button class="secondary small" onclick="homeScreen()">Back</button></div>
+    <p class="muted">Owner preview · ${esc(t.data.day)} Melbourne<br>Trial entries disappear when you leave. No orders or stock changes.</p>
+    <div id="dry-summary"></div>
+    <div class="dry-pair"><label>Supplier<select onchange="dryTrial.vendor=this.value;dryDraw()"><option value="all">All suppliers</option>${t.vendors.map(x=>`<option value="${Number(x.vendor)}" ${selected(t.vendor,String(x.vendor))}>${esc(x.supplier)}</option>`).join("")}</select></label>
+    <label>Show<select onchange="dryTrial.filter=this.value;dryDraw()"><option value="checks">Next 8 checks</option><option value="all" ${selected(t.filter,"all")}>All products</option><option value="basket" ${selected(t.filter,"basket")}>Draft top-ups</option></select></label></div>
+    <details class="dry-rules" ${vendors.length===1?"open":""}><summary>Supplier settings &amp; estimated totals</summary>
+    <p>Enter days until delivery and days between deliveries. Allow for cut-offs and weekends. Missing dates block quantities.</p>
+    ${vendors.map(x=>`<div class="card"><b>${esc(x.supplier)}</b><p class="muted">Order ${esc(x.order_days?.join(", ")||"days unknown")} · ${esc(x.cutoff_local?.slice(0,5)||"cut-off unknown")}<br>Delivery ${esc(x.delivery_days?.join(", ")||"days unknown")} · ${esc(x.payment_terms||"terms unknown")}</p>
+    <div class="dry-pair">${dryField("Until delivery","params",x.vendor,"lead",t.params[x.vendor].lead)}${dryField("Cycle days","params",x.vendor,"cycle",t.params[x.vendor].cycle)}</div><p id="dry-total-${x.vendor}"></p></div>`).join("")}</details>
+    <p class="muted">Pilot subset only. Verify schedule and minimums before using totals. Count individual units, including back stock. Enter only confirmed incoming units due by delivery, or 0 if none. A blank means unknown.</p>
+    ${list.map(({x,r})=>`<article class="card"><small>${esc(x.supplier)} · ${esc(x.pack)} per pack</small><h3>${esc(x.name)}</h3>
+    <div class="dry-facts">Ledger ${esc(x.balance??"—")} · Sold ${esc(x.sold7)} in 7 days / ${esc(x.sold28)} in 28</div>
+    <div class="dry-pair">${dryField("Counted","counts",x.id,"stock",t.counts[x.id]?.stock)}${dryField("Incoming","counts",x.id,"incoming",t.counts[x.id]?.incoming)}</div>
+    <div role="status" id="dry-result-${Number(x.id)}">${dryResult(r)}</div></article>`).join("")||'<p>No matching lines. Check supplier settings and counts.</p>'}
+    <button class="secondary" onclick="dryDraw()">${t.filter==="checks"?"Show next checks":"Refresh list"}</button>
+    <details><summary>How estimates work</summary><p>Sales per day use 25% of the last 7-day rate, 50% of 28 days and 25% of 56 days. If only 28–55 days are available, the first two rates get one-third and two-thirds. Three buffer days. Rounded up to packs. More than 56 days of cover or a shorter shelf life requires review. Estimates exclude freight, payment timing and special trade periods. Confirm actual buying units and prices before ordering.</p></details></section>`);
+  dryRefresh();
+}
+
 function drawJoshButtons() {
   const a = document.getElementById("own-josh"), b = document.getElementById("own-needs"), m = document.getElementById("own-more");
   if (!a || !b) return;
   a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", JOSH_N.price)}</button><button class="big" id="setup-btn" onclick="needsScreen('setup')">${jn("Product set-up",JOSH_N.setup)}</button>`;
   b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button>${ORDER_GUIDE_ENABLED ? `<button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button>` : `<button class="big" id="requests-btn" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button>`}<button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button><button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
   syncOwnerHints();
-  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}<button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
+  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
 // Read-only owner exceptions. No contacts, invoice contents or cached inbox data on shared devices.
 let inboxRows = null;

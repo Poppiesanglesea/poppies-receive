@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v42 2026-12-14 guided-shifts",
+  "build": "delivery-app v43 2026-12-15 dry-goods-preview",
   "source_sha": {
-    "index": "a4f4e2d1fc3baa031eb44fad88651a8bef106a2bf8ac2acfe2a782f9f5c463af",
+    "index": "a294d03a3d3f8346ae812b27619a7bd910484e54a505b2874fe3bfa44f4aa9d2",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -16,7 +16,7 @@
     "cards": "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9"
   },
   "file_sha256": {
-    "index.ts": "a8b65d25581fe40026921aff3f40005b79623a26696120d3901c5bcb1ff99f41",
+    "index.ts": "2654e4372e01d58ef4b611159e14d706e4930fcff975e36c50ccb1f8f54fb120",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
