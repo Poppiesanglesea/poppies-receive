@@ -115,6 +115,22 @@ with clock as (
   cross join lateral (select day<d-28 and l.created_at<((d-28)::timestamp at time zone 'Australia/Melbourne') as known) k
   where l.stock_item_id in(select id from pilot) and l.occurred_at<=now()
   group by l.stock_item_id
+), history as (
+  -- Use local midnight for both the sale date and its arrival in the ledger.
+  select p.id, start_day, start_day-min(day) filter(where available) age_days,
+    coalesce(-sum(qty_base) filter(where available and day>=start_day-7 and movement_type='sale'),0) s7,
+    coalesce(-sum(qty_base) filter(where available and day>=start_day-28 and movement_type='sale'),0) s28,
+    coalesce(-sum(qty_base) filter(where available and day>=start_day-56 and movement_type='sale'),0) s56,
+    coalesce(-sum(qty_base) filter(where day>=start_day and day<start_day+7 and movement_type='sale'),0) actual
+  from pilot p cross join clock cross join generate_series(1,6) n
+  cross join lateral (select d-7*n as start_day) w
+  left join public.stock_ledger l on l.stock_item_id=p.id and l.occurred_at<=now() and l.created_at<=now()
+  cross join lateral (select (l.occurred_at at time zone 'Australia/Melbourne')::date as day) dt
+  cross join lateral (select day<start_day and l.created_at<(start_day::timestamp at time zone 'Australia/Melbourne') as available) k
+  group by p.id,start_day
+), weekly as (
+  select id,jsonb_agg(jsonb_build_array(start_day,age_days,s7,s28,s56,actual) order by start_day desc) weeks
+  from history group by id
 ), rows as (
   select p.*,
     coalesce((select healthy from sync),false) and a.live_at between now()-interval '7 days' and now()
@@ -128,11 +144,11 @@ with clock as (
         and (l.occurred_at>a.live_at or (l.created_at>a.live_at and l.movement_type='delivery'))) square_ready,
     m.prior_first,m.prior_balance,coalesce(m.prior7,0) prior7,
     coalesce(m.prior28,0) prior28,coalesce(m.prior56,0) prior56,
-    coalesce(m.booked28,0) booked28,coalesce(m.invoiced_week,0) invoiced_week,m.balance,m.counted,m.received,m.first_seen,coalesce(m.sold7,0) sold7,
+    w.weeks,coalesce(m.booked28,0) booked28,coalesce(m.invoiced_week,0) invoiced_week,m.balance,m.counted,m.received,m.first_seen,coalesce(m.sold7,0) sold7,
     coalesce(m.sold28,0) sold28,coalesce(m.sold56,0) sold56,
     exists(select 1 from public.v_order_requests r where r.stock_item_id=p.id and r.effective_status='on_order') pending,
     exists(select 1 from public.delivery_tasks t where t.stock_item_id=p.id and t.status='open' and t.kind in ('count','boxsize')) issue
-  from pilot p join anchors a using(id) left join movements m using(id)
+  from pilot p join anchors a using(id) left join movements m using(id) join weekly w using(id)
 )
 select jsonb_build_object('asof',now(),'sync_checked',(select checked_at from sync),'sync_ok',(select healthy from sync),'day',(select d from clock),'calendar',
   (select jsonb_object_agg(cal_date,day_type) from public.demand_calendar cross join clock

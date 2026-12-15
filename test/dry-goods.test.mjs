@@ -176,3 +176,17 @@ test('Back and idle reset discard the private preview',()=>{
   vm.runInContext(home,app);
   return app.homeScreen().then(()=>assert.equal(app.dryTrial,null));
 });
+test('weekly comparisons use paired samples and absolute misses even when totals cancel',()=>{
+  const rows=[0,2].map(n=>({x:{weeks:[['2026-11-10',56,1,4,8,n],['2026-11-03',27,1,4,4,3]]}}));
+  const {weeks,total}=ctx.dryWeeks(rows);
+  assert.equal(weeks.size,2);
+  assert.deepEqual({...total},{n:2,forecast:2,sold:2,error:2,simpleError:2,held:2,missed:6});
+  assert.equal(ctx.dryWeekView([{x:{}}]),'');
+});
+test('weekly scoring includes quiet weeks and separates held sales from eligible demand',()=>{
+  const {total}=ctx.dryWeeks([{x:{weeks:[['a',28,4,4,4,0],['b',60,0,0,2,1],['c',null,0,0,0,3],['d',56,9,2,3,1]]}}]);
+  assert.equal(total.n,1);
+  assert.equal(total.missed,5);
+  assert.equal(total.error,2);
+  assert.equal(total.simpleError,1);
+});

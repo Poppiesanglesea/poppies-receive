@@ -787,6 +787,34 @@ function dryNumber(v,max=9999){
 function dryRate(age,a,b,c){
   return age>=56 ? .25*a/7+.50*b/28+.25*c/56 : age>=28 ? (a/7+2*b/28)/3 : 0;
 }
+function dryWeeks(rows){
+  const blank=()=>({n:0,forecast:0,sold:0,error:0,simpleError:0,held:0,missed:0});
+  const weeks=new Map(), total=blank();
+  for(const {x} of rows) for(const [start,age,a,b,c,sold] of x.weeks??[]){
+    if(!weeks.has(start)) weeks.set(start,blank());
+    for(const w of [weeks.get(start),total]){
+      if(!(age>=28&&b>0&&[age,a,b,c,sold].every(v=>Number.isSafeInteger(v)&&v>=0)&&a<=b&&b<=c)){
+        w.held++;
+        if(Number.isFinite(sold)) w.missed+=sold;
+        continue;
+      }
+      const forecast=7*dryRate(age,a,b,c);
+      w.n++;w.forecast+=forecast;w.sold+=sold;
+      w.error+=Math.abs(forecast-sold);
+      w.simpleError+=Math.abs(b/4-sold);
+    }
+  }
+  return {weeks,total};
+}
+function dryWeekView(rows){
+  const {weeks,total:t}=dryWeeks(rows);
+  if(!weeks.size) return "";
+  return `<details class="dry-rules"><summary>Weekly sales check · ${weeks.size} weeks</summary>
+    ${t.n?`<p><b>${t.forecast.toFixed(1)} forecast · ${t.sold} sold</b><br>Average miss per item per week · ${(t.error/t.n).toFixed(2)} units with the trial blend vs ${(t.simpleError/t.n).toFixed(2)} using the four-week average.</p>`:"<p>No comparable sales history.</p>"}
+    <p class="muted">Each item counts once per week. ${t.n} comparisons. ${t.held} skipped for short history, no recent sales or inconsistent figures (${t.missed} units sold). Sales only. Empty shelves can hide demand.</p>
+    ${Array.from(weeks,([start,w])=>`<p>From ${esc(start)} · ${w.n} items<br>${w.n?w.forecast.toFixed(1)+" forecast · "+w.sold+" sold":"No comparison"}</p>`).join("")}
+    </details>`;
+}
 function dryReplay(x,day){
   const age=(Date.parse(day)-Date.parse(x.prior_first))/86400000-28;
   const rate=dryRate(age,x.prior7,x.prior28,x.prior56);
@@ -1012,6 +1040,7 @@ function dryDraw(){
     <p class="muted">${t.data.sync_ok?seeded.length+" recent Square counts used as starting values. Later sales are deducted.":"Square sync unverified. No counts filled automatically."} Review incoming orders by supplier below.</p>
     <button class="secondary" onclick="dryTrial.filter='priority';dryDraw()">${priority.length} priority checks in Square</button>
     ${t.filter==="priority"?'<p class="muted">Check these first in Square, including back stock. Lines with a recent invoice, open order or delivery issue are held separately. Reopen this preview after the half-hourly sync. Trial edits will clear.</p>':""}
+    ${dryWeekView(rows)}
     <details class="dry-rules"><summary>28-day shadow comparison · ${stats.n} of ${rows.length} eligible</summary>
     <p><b>${stats.forecast} forecast · ${stats.sales} sold</b><br>Total absolute error ${stats.error} units · ${stats.excluded} sales on excluded lines.</p>
     ${dryExclusions(rows,t.data.day).map(([n,sales],i)=>n?`<div class="muted">${["Short or missing history","No sales in prior 28 days","Unreliable opening stock","Other sales anomaly"][i]} · ${plural(n,"line")} · ${sales} sold</div>`:"").join("")}
