@@ -13,7 +13,7 @@ type Out = { status: number; body: unknown };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-export const ORDER_ROUTE = /^\/(order-requests|order-items\/search|order-items\/storeroom)$/;
+export const ORDER_ROUTE = /^\/(wastage|order-requests|order-items\/search|order-items\/storeroom)$/;
 export const ORDER_OWNER_ROUTE = /^\/owner\/(due-today|supplier-schedules|order-requests\/(\d{1,12})\/status)$/;
 export const ORDER_UNCERTAIN = { ok: false, code: "uncertain", retry: true,
   error: "The app couldn't confirm whether this was saved. Tap again — it won't be saved twice." };
@@ -43,6 +43,45 @@ export async function orderRoute(rpc: Rpc, method: string, path: string, url: UR
                                  staff: () => Promise<string[]>, owner: boolean): Promise<Out | null> {
   const m = path.match(ORDER_ROUTE);
   if (!m) return null;
+  if (m[1] === "wastage") {
+    const failed = { status:503, body:{error:"Couldn’t load wastage. Try again."} };
+    if(method==="GET"){
+      if(url.searchParams.has("item")){
+        const ids=url.searchParams.getAll("item");
+        if(ids.length!==1||!/^\d{1,12}$/.test(ids[0])) return invalid("Select a product.");
+        const {data,error}=await call(rpc,"staff_waste_target",{p_item:Number(ids[0])});
+        return error?failed:{status:200,body:{target:data}};
+      }
+      const {data,error}=await call(rpc,"staff_waste_list",{p_owner:owner});
+      if(error||!Array.isArray(data)) return failed;
+      return {status:200,body:{entries:data,owner,staff:await staff()}};
+    }
+    if(method!=="POST") return {status:405,body:{error:"GET or POST only"}};
+    const b=await readBody().catch(()=>null);
+    if(!isObj(b)||typeof b.op!=="string"||!UUID.test(b.op)) return invalid("Invalid log reference.");
+    if("decision" in b){
+      if(!owner) return {status:403,body:{error:"Owner only"}};
+      if(b.decision!=="Void"&&b.decision!=="Checked") return invalid("Invalid review.");
+      const {data,error}=await call(rpc,"staff_waste_review",{p_op:b.op,p_decision:b.decision});
+      if(error) return {status:503,body:ORDER_UNCERTAIN};
+      return data===true?{status:200,body:{saved:true}}:{status:409,body:{error:"Already reviewed or missing. Reload the log."}};
+    }
+    if(typeof b.staff!=="string"||!(await staff()).includes(b.staff)) return invalid("Choose a staff name.");
+    if(typeof b.item!=="string"||!b.item.trim()||b.item.length>200||
+      (b.item_id!=null&&(!Number.isSafeInteger(b.item_id)||Number(b.item_id)<=0))||
+      typeof b.qty!=="string"||!/^\d{1,5}(\.\d{1,3})?$/.test(b.qty)||Number(b.qty)<=0||
+      typeof b.note!=="string"||b.note.length>240||typeof b.separate!=="boolean"||
+      !["department","unit","reason","square_status"].every(k=>typeof b[k]==="string"&&String(b[k]).length<=30))
+      return invalid("Check the product, quantity and unit.");
+    if(b.square_status==="Deduct from Square"&&(!b.item_id||b.department!=="Grocer"||
+      b.unit!=="units"||!Number.isInteger(Number(b.qty))||typeof b.variation!=="string"||
+      typeof b.selling_unit!=="string"||b.confirmed!==true)) return invalid("Confirm the product and whole units to deduct.");
+    const {data,error}=await call(rpc,"staff_waste_log",{p_entry:b});
+    if(error||!isObj(data)) return {status:503,body:ORDER_UNCERTAIN};
+    if(data.duplicate===true) return {status:409,body:{duplicate:true}};
+    if(typeof data.error==="string") return invalid(data.error);
+    return data.saved===true?{status:200,body:{saved:true}}:{status:503,body:ORDER_UNCERTAIN};
+  }
   if (m[1] === "order-items/storeroom") {
     if (method !== "GET") return { status: 405, body: { error: "GET only" } };
     const ids = url.searchParams.getAll("id");

@@ -92,9 +92,9 @@ import { enquiryRoute } from "./enquiries.ts";
 // v42 (14 Dec 2026, guided shifts, Claude): GET /product-history/:stock_item_id (recent.ts), POST /notes/:id/check and
 //   notes' checked_today (notes.ts). Staff can't close an "Ask Josh: " question. Needs migration 20261223_guided_shifts_server
 //   (before it, /product-history answers 500 and /notes/:id/check 503; everything else unchanged).
-export const BUILD = "delivery-app v44 2026-12-15 dry-goods-storeroom";
+export const BUILD = "delivery-app v45 2026-12-15 wastage";
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "e5a1398d5612d7ec82ee99d2606ec8ad0cb6279d000ce70db5b202f756269f43", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "4f6f83c5594a8a02968f474f7465b5bc33d399849ff62f01da44fa2a768ab663", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "c440f15e161de3824d6f517df59f7df8aef08055e9aa2ee8ac2b5fd9f6db7291", notes: "74c5f16825e22c21ef3392cb27ef6ba21cecbe79a9e3f51b0e30e9ec6bb03b81", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9" };
+export const SOURCE_SHA = { index: "4772b26c3a18a3930a85721640389e48f5df89134738b9aa55dbf9e168d89c6f", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "0bbd4a7723ef2f7b146ac729ab08c45034a4d6dd04fecb3ef6c1adf72f199afe", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "c440f15e161de3824d6f517df59f7df8aef08055e9aa2ee8ac2b5fd9f6db7291", notes: "74c5f16825e22c21ef3392cb27ef6ba21cecbe79a9e3f51b0e30e9ec6bb03b81", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -391,7 +391,7 @@ const handle = async (req: Request): Promise<Response> => {
       }
     }
     // ---- Supplier ordering v1 (v25): staff "Running low" list and product search
-    if (path.startsWith("/order-")) {
+    if (path === "/wastage" || path.startsWith("/order-")) {
       const staff = async () => (await cfg("delivery_staff_names")).split(",").map((n) => n.trim()).filter(Boolean);
       // deno-lint-ignore no-explicit-any
       const out = await orderRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>,
