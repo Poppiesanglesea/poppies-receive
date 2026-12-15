@@ -30,15 +30,36 @@ with clock as (
     and i.category in ('Pantry','Confectionery','Dry Goods','Pantry & Grocery')
     and i.grams_per_count_unit=1 and not coalesce(i.perishable_no_stock,false)
     and (i.shelf_life_days is null or i.shelf_life_days>=30)
+), anchors as (
+  -- A stocktake replaces the previous balance. Apply only strictly later
+  -- movements, matching v_stock_on_hand including its ID tie-breaker.
+  select p.id, a.occurred_at live_at,a.qty_base live_qty,
+    b.occurred_at prior_at,b.qty_base prior_qty
+  from pilot p cross join clock
+  left join lateral (
+    select occurred_at,qty_base from public.stock_ledger
+    where stock_item_id=p.id and movement_type='stocktake' and occurred_at<=now()
+    order by occurred_at desc,id desc limit 1
+  ) a on true
+  left join lateral (
+    select occurred_at,qty_base from public.stock_ledger
+    where stock_item_id=p.id and movement_type='stocktake'
+      and occurred_at<((d-28)::timestamp at time zone 'Australia/Melbourne')
+      and created_at<((d-28)::timestamp at time zone 'Australia/Melbourne')
+    order by occurred_at desc,id desc limit 1
+  ) b on true
 ), movements as (
-  select l.stock_item_id id,sum(l.qty_base) balance,
+  select l.stock_item_id id,
+    coalesce(max(a.live_qty),0)+coalesce(sum(l.qty_base) filter(
+      where l.movement_type<>'stocktake' and (a.live_at is null or l.occurred_at>a.live_at)),0) balance,
     max(l.occurred_at) filter(where l.movement_type='stocktake') counted,
     max(l.occurred_at) filter(where l.movement_type='delivery') received,
     min(l.occurred_at) first_seen,
     -- Replay at the start of the last 28 complete local days. Late imports
     -- are unavailable at that point even when their invoice is backdated.
     min(day) filter(where known) prior_first,
-    sum(l.qty_base) filter(where known) prior_balance,
+    case when bool_or(known) then coalesce(max(a.prior_qty),0)+coalesce(sum(l.qty_base) filter(
+      where known and l.movement_type<>'stocktake' and (a.prior_at is null or l.occurred_at>a.prior_at)),0) end prior_balance,
     -sum(l.qty_base) filter(where known and l.movement_type='sale' and day>=d-35) prior7,
     -sum(l.qty_base) filter(where known and l.movement_type='sale' and day>=d-56) prior28,
     -sum(l.qty_base) filter(where known and l.movement_type='sale' and day>=d-84) prior56,
@@ -47,7 +68,7 @@ with clock as (
     -sum(l.qty_base) filter(where l.movement_type='sale' and day>=d-7 and day<d) sold7,
     -sum(l.qty_base) filter(where l.movement_type='sale' and day>=d-28 and day<d) sold28,
     -sum(l.qty_base) filter(where l.movement_type='sale' and day>=d-56 and day<d) sold56
-  from public.stock_ledger l cross join clock
+  from public.stock_ledger l join anchors a on a.id=l.stock_item_id cross join clock
   cross join lateral (select (l.occurred_at at time zone 'Australia/Melbourne')::date as day) dt
   cross join lateral (select day<d-28 and l.created_at<((d-28)::timestamp at time zone 'Australia/Melbourne') as known) k
   where l.stock_item_id in(select id from pilot) and l.occurred_at<=now()

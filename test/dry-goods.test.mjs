@@ -66,3 +66,12 @@ test('replay uses old inputs only, gates short or negative histories',()=>{
   const sql=readFileSync(new URL('../db/migrations/20261224_grocer_shadow.sql',import.meta.url),'utf8');
   assert.match(sql,/day<d-28 and l.created_at</);
 });
+test('last absolute count anchors each balance independently of prior movements',()=>{
+  const sql=readFileSync(new URL('../db/migrations/20261224_grocer_shadow.sql',import.meta.url),'utf8');
+  for(const period of ['live','prior']){
+    assert.ok(sql.includes('coalesce(max(a.'+period+'_qty),0)'));
+    assert.ok(sql.includes("l.movement_type<>'stocktake' and (a."+period+"_at is null or l.occurred_at>a."+period+"_at)"));
+  }
+  assert.equal(sql.match(/order by occurred_at desc,id desc limit 1/g)?.length,2);
+  assert.match(sql,/movement_type='stocktake'\s+and occurred_at<[^\n]+\s+and created_at</);
+});

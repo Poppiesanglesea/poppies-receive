@@ -26,3 +26,15 @@ Incoming accepts an aggregate or a temporary list of references per item. Combin
 School holidays can be modelled at 75–150% of normal consumption for the flagged days. The default is neutral. Public holidays flag possible closures without increasing demand. Missing calendar days use normal demand and show a warning.
 
 The 28-day comparison rebuilds an opening ledger using only entries recorded and effective before the window, with the same sales weights and a fixed 31-day target including buffer. It compares estimated need in single units with later delivery ledger entries. Current pilot membership is used retrospectively. Opening stock may reflect unreceived invoices, current mappings may have changed and an invoice does not establish order or receipt date. This is a diagnostic, not a measured saving. No supplier-specific private terms in source.
+
+## Square physical counts
+
+The live database guard runs during the existing half-hourly order poll and before direct inventory pushes. It imports identified staff physical counts at their original time on active Grocer scan items with a unique sync mapping, a single-unit conversion and no perishable flag. Produce is excluded. Full stocktakes include shelf and back stock. A push from the inventory sync never becomes a fresh staff count. Later transactions apply on top of the count. No new staff count screen is required.
+
+The ledger uses the latest absolute stocktake, then strictly later movements. Historical comparisons use the same rule with a separate cutoff for records available then. Invoices may be booked before arrival. Reconcile in-transit stock separately if a physical count falls between invoice and delivery.
+
+Owner database checks after a poll
+
+- Inspect checked_at, through_at and last_error in square_count_guard.state. An unavailable or incomplete history suspends the outbound push. The previous checkpoint remains in place for retry, with 15 minutes of overlap.
+- Inspect square_count_guard.events for outcomes beginning with review. Those variations are withheld from outbound sync. Check mapping, timing and whether the count was a complete physical count. A newer eligible staff count can clear a hold.
+- If the poll or writer is ever replaced, preserve both calls to square_count_guard.pull() and the unresolved-event filter. Keep these functions postgres-only. During recovery, suspend inventory pushes while leaving sales polling active. Retain event IDs and ledger history.
