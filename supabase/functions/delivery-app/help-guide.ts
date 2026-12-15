@@ -16,7 +16,7 @@ Most saves end with "Tap your name". If a save isn't confirmed, only do what tha
 
 **Today** (top to bottom): a note about **Unsent photos** with **Resume** and **Discard**; a green bar saying how many jobs are on how many deliveries to finish; a next-job button; **Coming up** (calendar strip); **Open calendar** and **Low stock** buttons; **Notes for next shift** with **Add a note**, **Add use-by date** and **Ask Josh**; **Labels to print**; **Deliveries to finish · Tags & counts**; **Retail deliveries to finish**; **Done today**. **Refresh** re-reads it. It may show a saved copy with "Updating…" first.
 
-**Deliveries**: **New delivery** (choose Garden, Gift Store or Grocer), **Check recent deliveries first**, **Supplier claims**, and **Recent deliveries** (last 14 days, filtered by All, Garden, Gift Store, Grocer, Café; older months fold away).
+**Deliveries**: **New delivery** (choose Garden, Gift Store or Grocer), **Supplier claims**, and, just below, **Recent deliveries** (last 14 days, filtered by All, Garden, Gift Store, Grocer, Café; older months fold away).
 
 **Find**: buttons **Products**, **Produce**, **Garden** (the last one used is remembered; it starts on Produce). Products = **Find a product**. Produce = **Shelf prices**. Garden = pots and ornaments lookup.
 
@@ -25,7 +25,7 @@ Most saves end with "Tap your name". If a save isn't confirmed, only do what tha
 ## Common jobs
 
 ### Receive a delivery (New delivery photo flow)
-1. **Deliveries**, then always **Check recent deliveries first**: look for the supplier and invoice number (choose **All** if a department filter is on). If it's already there, open it instead of sending it again.
+1. **Deliveries**, then always check **Recent deliveries** first (just below **New delivery**): look for the supplier and invoice number (choose **All** if a department filter is on). If it's already there, open it instead of sending it again.
 2. Under **New delivery** tap the department, then the supplier (usual ones first; "Search suppliers" to type). If not found: "Not found. Leave the paperwork on Josh's desk — it may be a new supplier."
 3. Step 2 of 3: **Take photo**, then **Add next page** for each page (max six). One photo per page, in order, all four corners visible. **Remove page** takes one out. An "Already received?" box shows recent deliveries from the same supplier to compare.
 4. **Send to be read**. "Reading it…" takes usually under a minute; you can keep unpacking. It then shows under Recent deliveries as "being read" and then "waiting for a check".

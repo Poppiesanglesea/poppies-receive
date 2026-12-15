@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v49.2 2026-12-15 single iPad Help pilot",
+  "build": "delivery-app v49.3 2026-12-15 Help guide recent deliveries",
   "source_sha": {
-    "index": "46787296312e941ede7ec41c18d96520202079e2e9325a86ac01b45f91916484",
+    "index": "218e1486eae7d802d7c002b8a2d86662220e82a1737a45d2ec81475dbd125bbf",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -15,10 +15,10 @@
     "enquiries": "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710",
     "cards": "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9",
     "help": "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72",
-    "help_guide": "709244c5bd4fe1b969917b29ae4f00a021c3cc3408b946bc4fab3de828ba7ef6"
+    "help_guide": "aa0fe83d62ce595b66057614f5e343ee2ea60c3c2d2b4fd2888ff0342549c1a4"
   },
   "file_sha256": {
-    "index.ts": "06d545a07f2b843bb02ebf7a630def62974c338824864da2ffaeda5ecd7bc25a",
+    "index.ts": "02451cf3952e5da5b5ccf45587d082c51c5775fbeb53b7d5ae748aada6d4d114",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -32,6 +32,6 @@
     "enquiries.ts": "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710",
     "cards.ts": "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9",
     "help.ts": "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72",
-    "help-guide.ts": "709244c5bd4fe1b969917b29ae4f00a021c3cc3408b946bc4fab3de828ba7ef6"
+    "help-guide.ts": "aa0fe83d62ce595b66057614f5e343ee2ea60c3c2d2b4fd2888ff0342549c1a4"
   }
 }
