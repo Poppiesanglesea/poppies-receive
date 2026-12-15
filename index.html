@@ -637,8 +637,8 @@ function nextGuide(c,retail=false) {
   const name=retail?first.description:first.info?.name||first.info?.description;
   return '<button class="guide-next" onclick="jumpTo(\'job-'+Number(retail?first.unmatched_id:first.id)+'\')"><span>'+plural(lines.length,'job')+' left · '+label+'</span><strong>'+esc(name||c.supplier)+'</strong></button>';
 }
-function askJosh(context=""){
-  noteForm({kind:"unfinished",ask:true,context:String(context).slice(0,100)});
+function askJosh(context="",sid=null){
+  noteForm({kind:"unfinished",ask:true,context:String(context).slice(0,100),back:sid?{delivery:sid}:null});
 }
 async function ownerAged(v){
   if(!OWNER_OK) return;
@@ -2215,7 +2215,7 @@ function deliveryHelp(sid){
       const item=t.info?.name||t.info?.description||"Item "+t.id;
       const label=t.kind==="count"?"Box count":"Shelf tag";
       const context=c.supplier+" · "+label+" #"+t.id+" · "+item;
-      return `<button class="big" onclick="askJosh(${ja(context)})">${esc(item)}<br><small>${label}</small></button>`;
+      return `<button class="big" onclick="askJosh(${ja(context)},${ja(sid)})">${esc(item)}<br><small>${label}</small></button>`;
     }).join("")}</div><button class="secondary" onclick="deliveryScreen(${ja(sid)})">Back to delivery</button>`);
 }
 function deliveryScreen(sid, msg) {
@@ -3203,9 +3203,10 @@ async function wastePick(i){
   s.item=e;s.seq++;s.dirty=true;
   document.getElementById("waste-item").value=e.name;
   const dept=document.getElementById("waste-dept");
-  dept.value=({"Cafe":"Café","Garden":"Nursery","Gift Store":"Gift"})[e.department]||e.department;
+  dept.value=({"Cafe":"Café","Garden":"Nursery","Gift Store":"Gift"})[e.department]||e.department||"";
   const box=document.getElementById("waste-results"),seq=s.seq;
-  if(e.department!=="Grocer"){box.textContent="Matched product · log only";wasteTarget(null);return}
+  // A use-by note may have no department: the server only returns a target for a Grocer product, so still check.
+  if(e.department&&e.department!=="Grocer"){box.textContent="Matched product · log only";wasteTarget(null);return}
   s.checking=true;
   box.textContent="Checking Square mapping…";
   document.getElementById("waste-save").disabled=true;
@@ -3213,6 +3214,7 @@ async function wastePick(i){
   if(!box.isConnected||s!==wasteSession||seq!==s.seq||s.payload) return;
   s.checking=false;
   const t=r.ok?r.body?.target:null;
+  if(t&&!dept.value) dept.value="Grocer";
   wasteTarget(t);
   box.textContent=t?"Matched product · "+t.balance+" recorded":r.ok?"No verified stock available to deduct. Log for review.":"Couldn’t check stock. Reselect the product to retry or log for review.";
   document.getElementById("waste-save").disabled=false;
@@ -4365,6 +4367,7 @@ async function noteSave(k) {
       const flash = later ? `Note added. It's on the calendar now, and shows on Today from ${noteDay(calAdd(body.use_by, -3))}.` : "Note added. Everyone sees it on Today.";
       const back = f.back; NOTEF = null;
       if (back === "cal") return calendarScreen({ sel: body.use_by, flash });
+      if (back?.delivery) return deliveryScreen(back.delivery, { ok: true, text: "Question sent to Josh. The task stays open until it’s done." });
       NOTE_FLASH = flash; TAB = "today"; return homeScreen();
     }
     if (r.body && r.body.code === "item_stale" && f.item) {   // picked item archived/removed since the search: search again
@@ -4451,7 +4454,7 @@ function calKeepData(r) {
 }
 
 // Cancel on the Use soon form: back to the calendar when it was opened from there
-function noteBack() { const b = NOTEF && NOTEF.back; NOTEF = null; return b === "cal" ? calendarScreen() : homeScreen(); }
+function noteBack() { const b = NOTEF && NOTEF.back; NOTEF = null; return b === "cal" ? calendarScreen() : b?.delivery ? deliveryScreen(b.delivery) : homeScreen(); }
 
 // ---- Today: Coming up (next 7 days) and today's calendar notes. Fetched after Today is drawn, so it never holds it up.
 // Coming up scrolls sideways: 2 weeks back to 4 weeks ahead (one fetch, the calendar's 42-day limit), opening on today.
