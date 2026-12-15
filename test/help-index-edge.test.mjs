@@ -25,9 +25,10 @@ export function createClient() { return globalThis.__SB; }
   const q = (data) => { const o = { select: () => o, eq: () => o, in: () => o, neq: () => o, order: () => o, limit: () => o, maybeSingle: async () => ({ data, error: null }), then: (r) => r({ data: [], error: null }) }; return o; };
   globalThis.__SB = {
     from: (t) => q(t === 'app_config' ? { value: globalThis.__CFG } : null),
-    rpc: async (fn, args) => {
+    // Supabase returns a lazy thenable without Promise.catch.
+    rpc: (fn, args) => ({then(resolve){
       calls.push(fn);
-      const data = { help_access:{ok:args.p_install===CHAT,until_ms:Date.now()+10000}, shift_notes_list: { today: '2026-12-06', open: [{ id: 1, kind: 'heads_up', body: 'Till 2 sticky' }], done_today: [] },
+      const data = { help_access:{ok:args?.p_install===CHAT,until_ms:Date.now()+10000}, shift_notes_list: { today: '2026-12-06', open: [{ id: 1, kind: 'heads_up', body: 'Till 2 sticky' }], done_today: [] },
         delivery_tasks_list: [{ source_id: 's1', supplier: 'Veg Co', tasks: [] }],
         delivery_retail_lines_list: { new_stock_mode: 'live', cards: [{ source_id: 'r1', open: 2, lines: [] }] },
         shift_handover: { labels_ready: [], counts_done: [] },
@@ -35,8 +36,8 @@ export function createClient() { return globalThis.__SB; }
         help_claim: { ok: true, used: 3, cap: 60 }, help_log: { ok: true }, help_escalated: { ok: true, marked: 1 },
         help_report: { questions: 2, chats: 1, cost_usd: 0.001, offered_josh: 1, escalated: 0, unresolved: 1, outcomes: [], topics: [], by_day: [] } }[fn];
       if (fn.startsWith('help_')) helpCalls.push([fn, args]);
-      return { data: data ?? null, error: data === undefined ? { message: 'no such fn ' + fn } : null };
-    },
+      resolve({ data: data ?? null, error: data === undefined ? { message: 'no such fn ' + fn } : null });
+    }}),
     storage: { from: () => ({ createSignedUrls: async () => ({ data: [], error: null }) }) },
   };
   globalThis.__CFG = KEY;

@@ -51,7 +51,7 @@ export const SYSTEM = `You are Help, the assistant inside the staff app at Poppi
 How to answer:
 - Plain Australian English. Short: two to five sentences, or a few numbered steps. Name buttons exactly as the app shows them, in bold.
 - Use the look-up tools to check the real situation before answering anything about today's jobs, a delivery, labels, notes, the calendar, prices, stock or requests. Don't guess what's on screen.
-- Only state a price, count or date if a look-up returned it. If a look-up failed or found nothing, say so.
+- Use waiting_labels for print questions. Use waiting_groups and blocked_groups for the totals, never count a cut-short list. Only state a price, count or date if a look-up returned it. If a look-up failed or found nothing, say so.
 - You can only look things up and explain. You cannot tick, count, save, print, log wastage, add or close notes, change prices, stock or orders, or contact anyone. Never say you did any of these. When something needs doing, tell the person which button to tap.
 - Never suggest a way around a rule in the app: a blocked label group, a "Don't print" line, an Ask Josh question only Josh can close, a save that wasn't confirmed. Explain the rule and what to do.
 - If a wastage or other save "wasn't confirmed", tell them to tap Retry save only if the app is offering it, and never to start a second entry for the same thing: that can deduct stock twice. If unsure, they should ask Josh.
@@ -72,6 +72,7 @@ const obj = (props: Record<string, unknown>, required: string[]) =>
 const str = (description: string) => ({ type: "string", description });
 const int = (description: string) => ({ type: "integer", description });
 export const TOOLS = [
+  { name: "waiting_labels", description: "Use first for shelf labels to print, waiting group counts and blocked groups. Totals cover every waiting group even if detail is cut short. Unknown means unverified.", input_schema: obj({}, []) },
   { name: "today_overview", description: "Today screen: notes for next shift and Ask Josh questions, deliveries with open shelf-tag and count jobs, retail deliveries to finish, labels to print (with each line's Square state), and the next 7 days of the calendar.", input_schema: obj({}, []) },
   { name: "find_shelf_price", description: "Shelf prices from Square matching a product name (Grocer, Gift Store, Garden).", input_schema: obj({ query: str("Product name or part of it") }, ["query"]) },
   { name: "find_stock_item", description: "Search the products staff can add to Running low or wastage; returns stock item ids.", input_schema: obj({ query: str("Product name or barcode") }, ["query"]) },
@@ -106,6 +107,7 @@ export function toolPath(name: string, input: any, today: string): string | { er
   const q = (s: unknown) => typeof s === "string" && s.trim() ? encodeURIComponent(s.trim().slice(0, 80)) : null;
   const id = (n: unknown) => Number.isSafeInteger(n) && (n as number) > 0 ? n as number : null;
   switch (name) {
+    case "waiting_labels": return "/shift";
     case "today_overview": return `/today?from=${today}&to=${addDays(today, 7)}`;
     case "find_shelf_price": { const v = q(input?.query); return v ? `/prices?q=${v}` : { error: "Give a product name." }; }
     case "find_stock_item": { const v = q(input?.query); return v ? `/order-items/search?q=${v}` : { error: "Give a product name." }; }
@@ -163,9 +165,30 @@ export function redact(v: unknown, tool = "", depth = 0): unknown {
   }
   return v;
 }
+// Totals precede any large arrays and use the same all-lines rule as labelResolved on Today.
+function labelSummary(shift: any) {
+  const groups = shift?.labels_ready;
+  if (!Array.isArray(groups)) return {available:false};
+  let blocked=0, unknown=0;
+  for (const group of groups) {
+    const lines=group?.square;
+    if (!Array.isArray(lines)) unknown++;
+    else if (!lines.length || lines.some((line:any)=>line?.state!=="ok" || typeof line.price!=="number" || !(line.price>0))) blocked++;
+  }
+  return {available:true,waiting_groups:groups.length,blocked_groups:blocked,unverified_groups:unknown};
+}
+function compactHelpResult(status:number, tool:string, raw:any) {
+  if(status!==200) return {available:false};
+  if(tool==="waiting_labels") return {labels:labelSummary(raw),groups:raw?.labels_ready};
+  if(tool!=="today_overview" || !raw?.parts) return raw;
+  const shift=raw.parts["/shift"];
+  const labels=labelSummary(shift?.status===200?shift.body:null);
+  const {["/shift"]:omitted,...parts}=raw.parts;
+  return {labels,parts,waiting_label_details:shift?.body?.labels_ready};
+}
 export function resultText(status: number, body: unknown, tool = ""): string {
   let s: string;
-  try { s = JSON.stringify({ status, data: redact(body, tool) }); } catch { s = JSON.stringify({ status, data: null }); }
+  try { s = JSON.stringify({ status, data: redact(compactHelpResult(status,tool,body), tool) }); } catch { s = JSON.stringify({ status, data: null }); }
   return s.length > RESULT_MAX ? s.slice(0, RESULT_MAX) + "…(cut short)" : s;
 }
 

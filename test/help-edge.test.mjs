@@ -272,3 +272,19 @@ test('free-text contact details do not reach the model or usage log, ordinary ba
   assert.doesNotMatch(sent,/0400|5555|example.com|Mobile|Call Test/);
   assert.match(sent,/9300000000011/);assert.match(sent,/2026-12-17/);
 });
+
+test('label totals precede oversized Today data and use the all-lines rule',()=>{
+  const good={state:'ok',price:3};
+  const shift={labels_ready:[{square:[good]},{square:[good,{state:'no_price'}]},{square:[]},{},{square:[{state:'ok',price:0}]}]};
+  const parts={'/deliveries':{body:'a'.repeat(50000)},'/shift':{status:200,body:shift}};
+  const content=resultText(200,{parts},'today_overview');
+  assert.ok(content.includes('"waiting_groups":5,"blocked_groups":3,"unverified_groups":1'));
+  assert.equal(toolPath('waiting_labels',{},'2026-12-15'),'/shift');
+  const read=(code,body)=>JSON.parse(resultText(code,body,'waiting_labels')).data;
+  assert.equal(read(200,shift).labels.blocked_groups,3);
+  assert.equal(read(200,{labels_ready:[]}).labels.waiting_groups,0);
+  assert.equal(read(200,{}).labels.available,false);
+  assert.equal(read(503,shift).available,false);
+  parts['/shift'].status=503;
+  assert.ok(resultText(200,{parts},'today_overview').includes('"labels":{"available":false}'));
+});
