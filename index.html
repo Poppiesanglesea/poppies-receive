@@ -850,7 +850,7 @@ function quickGuides(){
 
 function todayTab() {
   $(`${DRAFT ? `<div class="note" style="margin:0 0 14px"><b>Unsent photos</b> for ${esc(DRAFT.supplier)} (${DRAFT.photos.length} photo${DRAFT.photos.length === 1 ? "" : "s"})${DRAFT.uncertain ? " — the last send may have arrived; check Recent deliveries under Deliveries. Sending again won't create a second copy." : "."}
-  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div id="dlv-bar"></div><div id="shift-next"></div><div id="work-summary"></div><div id="calstrip"><span class="muted">Loading calendar…</span></div>
+  <div class="row" style="margin-top:8px"><button class="primary small" onclick="resumeDraft()">Resume</button><button class="secondary small" onclick="discardDraft()">Discard</button></div></div>` : ""}<div id="today-upd"></div>${shiftStart()}<div id="retail-warning" role="status"></div><div id="dlv-bar"></div><div id="shift-next"></div><div id="work-summary"></div><div id="calstrip"><span class="muted">Loading calendar…</span></div>
   <div class="shift-actions today-actions"><button class="primary" onclick="calendarScreen()">Open calendar</button><button class="secondary" onclick="goTab('stock')">Low stock</button></div>
   <div class="nhead" id="notes-head"><h2>Notes for next shift</h2><div class="row" style="margin:0;gap:8px"><button class="primary small" onclick="noteForm()">Add a note</button><button class="secondary small" onclick="noteForm({ kind: 'use_soon' })">Add use-by date</button><button class="secondary small" onclick="askJosh()">Ask Josh</button></div></div><div id="caltoday"></div><div id="notes"><span class="muted">Loading…</span></div>
   <div id="labels"></div><div id="donetoday"></div>
@@ -1935,10 +1935,16 @@ async function loadRetail() {
   if (TAB !== "today" && TAB !== "deliveries") return;
   const r = await api("/retail-lines");
   if (v !== VIEW) return;
-  if (!r.ok || !Array.isArray(r.body.cards)) {
+  const warning = TAB === "today" && document.getElementById("retail-warning");
+  if (!r.ok || !Array.isArray(r.body?.cards)) {
+    if (warning) {
+      warning.innerHTML = loadErr({}, "retail matches", "loadRetail()");
+      workUpdate("retail", []);
+    }
     if (FIN.view === v) { FIN.retail = { err: r }; drawFinish(); }
     return;
   }
+  if (warning) warning.innerHTML = "";
   RETAIL = r.body;
   const cards = retailWaiting();
   const resume=resumeCandidate("retail",cards.filter(c=>c.open>0));
@@ -2331,16 +2337,28 @@ function drawFinish() {
   if (!box || FIN.view !== VIEW || FIN.dlv == null || FIN.retail == null) return;
   const queue = FIN.dlv === true ? deliveryQueue(DLV.cards) : [], open = queue.filter(c => !c.practice);
   const retail = FIN.retail === true ? retailWaiting() : [];
-  const n = open.length + retail.length;
-  // Newest invoice first (Josh, 16 Dec); the 3 newest always show, older ones fold under "Show N more".
-  const cards = open.map(c => {
+  const newest = (a,b) => (a.invoice_date || "") < (b.invoice_date || "") ? 1 :
+    (a.invoice_date || "") > (b.invoice_date || "") ? -1 : 0;
+  const waiting = retail.filter(c => !(c.open > 0)).sort(newest);
+  const cards = [...open, ...retail.filter(c => c.open > 0)].sort(newest);
+  const n = cards.length;
+  const isCarried = c => openJobs(c, ["tag", "count"]).some(carried);
+  const hiddenOld = cards.slice(3).filter(isCarried).length;
+  function retailButton(c) {
+    const status = c.open > 0 ? esc(c.open) + " to match" :
+      [c.lines.some(l => l.status === "with_josh") && "With Josh",
+       c.lines.some(l => l.status === "setting_up") && "Product setup pending"].filter(Boolean).join(" · ");
+    return `<button class="big" onclick="retailScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br><span class="muted">${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}</span><br>${status}</button>`;
+  }
+  function card(c) {
+    if (retail.includes(c)) return retailButton(c);
     const t = openJobs(c, ["tag"]).length, k = openJobs(c, ["count"]).length;
-    return [c.invoice_date || "", `<button class="big" onclick="deliveryScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b><br><span class="muted">${esc(dday(c.invoice_date))}</span><br>${[t ? t + " tag" + (t > 1 ? "s" : "") : "", k ? k + " to count" : ""].filter(Boolean).join(" · ")}</button>`];
-  }).concat(retail.map(c => [c.invoice_date || "",
-    `<button class="big" onclick="retailScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br><span class="muted">${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}</span><br>${c.open ? esc(c.open) + " to match" : "View progress"}</button>`])).sort((a, b) => (a[0] < b[0]) - (a[0] > b[0])).map(x => x[1]);
+    return `<button class="big" onclick="deliveryScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b><br><span class="muted">${esc(dday(c.invoice_date))}</span><br>${[t ? t + " tag" + (t > 1 ? "s" : "") : "", k ? k + " to count" : ""].filter(Boolean).join(" · ")}${isCarried(c) ? ' <span class="pill">Carried over</span>' : ""}</button>`;
+  }
   const practice = queue.filter(c => c.practice);
-  box.innerHTML = (n ? `<h2 id="finish-head">Deliveries to finish (${n})</h2><div class="grid">${cards.slice(0, 3).join("")}</div>`
-      + (n > 3 ? `<details class="work-fold finish-more"><summary>Show ${n - 3} more</summary><div class="grid">${cards.slice(3).join("")}</div></details>` : "") : "")
+  box.innerHTML = (n ? `<h2 id="finish-head">Deliveries to finish (${n})</h2><div class="grid">${cards.slice(0, 3).map(card).join("")}</div>`
+      + (n > 3 ? `<details class="work-fold finish-more"><summary>Show ${n - 3} more${hiddenOld ? " · " + hiddenOld + " carried over" : ""}</summary><div class="grid">${cards.slice(3).map(card).join("")}</div></details>` : "") : "")
+    + (waiting.length ? `<details class="work-fold finish-more"><summary>Waiting on Josh or setup (${waiting.length})</summary><div class="grid">${waiting.map(retailButton).join("")}</div></details>` : "")
     + (practice.length ? `<div class="row practice">${practice.map(c => `<button class="secondary small" onclick="deliveryScreen(${ja(c.source_id)})">Practice delivery · ${esc(c.supplier)}</button>`).join("")}</div>` : "")
     + (FIN.dlv?.err ? loadErr(FIN.dlv.err, "deliveries to finish", "loadDeliveries()") : "")
     + (FIN.retail?.err ? loadErr(FIN.retail.err, "waiting invoice lines", "loadRetail()") : "");
