@@ -181,6 +181,22 @@ test('Deliveries tab: Deliveries to finish is hidden when nothing is waiting, an
   assert.match(a.el('finish').innerHTML, /Couldn&#39;t load deliveries to finish[\s\S]*loadDeliveries\(\)">Try again/);
 });
 
+test('Deliveries to finish: newest first, the 3 newest always shown, older ones under Show N more', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("deliveries")'); await tick(10);
+  const job = '{id:1,kind:"tag",status:"open",info:{}}';
+  a.run(`DLV.cards=[["A","2026-12-10"],["B","2026-12-15"],["C","2026-12-12"],["D","2026-12-14"]].map(([s,d])=>({source_id:s,supplier:"Sup "+s,invoice_date:d,tasks:[${job}]}));
+    RETAIL.cards=[{source_id:"R",supplier:"Sup R",department:"Gift Store",invoice_number:"G",invoice_date:"2026-12-13",open:1,lines:[]}]; drawFinish()`);
+  const f = a.el('finish').innerHTML;
+  assert.match(f, /Deliveries to finish \(5\)/);
+  const order = ['Sup B', 'Sup D', 'Sup R', 'Sup C', 'Sup A'].map(x => f.indexOf(x));
+  assert.deepEqual([...order].sort((x, y) => x - y), order, 'newest invoice first');
+  const fold = f.indexOf('<details class="work-fold finish-more"><summary>Show 2 more</summary>');
+  assert.ok(fold > f.indexOf('Sup R') && fold < f.indexOf('Sup C'), 'only the two oldest are folded');
+  a.run('DLV.cards=DLV.cards.slice(0,2); drawFinish()');
+  assert.doesNotMatch(a.el('finish').innerHTML, /<details/, 'no drop-down for 3 or fewer');
+});
+
 test('tabs: Deliveries has New delivery (department picker), Recent deliveries with department buttons, and staff claims', async () => {
   const a = tabsPage(); await tick();
   await a.run('goTab("deliveries")'); await tick();
