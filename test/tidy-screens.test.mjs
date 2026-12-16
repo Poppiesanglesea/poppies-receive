@@ -506,3 +506,35 @@ test("expected deliveries need an explicit quantity before copying an order",asy
   a.run('setQty(0,0,"0")');
   assert.doesNotMatch(a.run("orderText(0)"),/Quark/);
 });
+
+test('Waiting-only invoices never displace staff work, even when newer', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("deliveries")'); await tick(10);
+  a.run(`RETAIL.cards=["with_josh","setting_up","with_josh"].map((status,i)=>({supplier:"Pending"+i,invoice_date:"2026-12-15",open:0,lines:[{status}]})); drawFinish()`);
+  const f = a.el('finish').innerHTML;
+  assert.match(f,/Deliveries to finish \(1\)[\s\S]*Veg Co[\s\S]*<details class="work-fold finish-more"><summary>Waiting on Josh or setup \(3\)[\s\S]*With Josh[\s\S]*Product setup pending/);
+  assert.doesNotMatch(f,/Show .* more/);
+  a.run('DLV.cards=[]; RETAIL.cards[0].open=1; drawFinish()');
+  assert.match(a.el('finish').innerHTML,/Pending0[\s\S]*1 to match[\s\S]*Waiting on Josh or setup \(2\)/);
+  assert.equal(a.el('finish').innerHTML.split('Pending0').length,2);
+});
+
+test('Hidden carryover counts invoices once and ignores closed tasks', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("deliveries")'); await tick(10);
+  a.run(`RETAIL.cards=[]; DLV.cards=[0,1,2,3,4].map(i=>({supplier:"Vendor"+i,invoice_date:"2026-12-1"+i,tasks:[{kind:"tag",status:"open",age_days:i===0?2:1},{kind:"count",status:i===1?"done":"open",age_days:4}]})); drawFinish()`);
+  assert.match(a.el('finish').innerHTML,/Vendor4[\s\S]*Carried over[\s\S]*Show 2 more · 1 carried over[\s\S]*Vendor1[\s\S]*Vendor0/);
+});
+
+test('Today warns independently on a retail failure and clears after retry', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('const realApi=api; api=async()=>({ok:false,status:500}); loadRetail()');
+  assert.match(a.el('retail-warning').innerHTML,/retail matches[\s\S]*loadRetail\(\)">Try again/);
+  assert.match(a.el('dlv-bar').innerHTML,/1 job on 1 delivery/);
+  a.run('dlvBar([])');
+  assert.equal(a.el('dlv-bar').innerHTML,'');
+  assert.match(a.el('retail-warning').innerHTML,/Try again/);
+  await a.run('api=realApi; loadRetail()');
+  assert.equal(a.el('retail-warning').innerHTML,'');
+  assert.match(a.el('dlv-bar').innerHTML,/2 jobs on 1 delivery/);
+});
