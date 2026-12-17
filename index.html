@@ -322,9 +322,9 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 .guide-next{background:var(--brand-soft);border-radius:14px;padding:14px 16px;color:var(--brand-2)}
 .dlv-bar small{display:block;font-size:14px;font-weight:450;margin-top:4px}
 #notes-head button,#notes button,#calstrip button,.shift-head button,.tag-table button{min-height:44px;min-width:44px}
-#owner-aged details{margin-bottom:14px}
-#owner-aged summary{padding:14px 0;font-weight:600}
-#owner-aged button{width:100%;margin-top:6px;text-align:left;white-space:normal}
+#owner-attention details{margin-bottom:14px}
+#owner-attention summary{padding:14px 0;font-weight:600}
+#owner-attention button{width:100%;margin-top:6px;text-align:left;white-space:normal}
 @media(max-width:560px){
  .card>table.tag-table,.tag-table tbody{min-width:0;width:100%;display:block}
  .tag-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
@@ -386,6 +386,7 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
   .card>table.is-tbl{min-width:0}
   .is-tbl td,.is-tbl th{white-space:nowrap;padding-left:5px;padding-right:5px;font-size:15px}
   .is-tbl th{font-size:11px}
+  p.warn{color:var(--warn);font-weight:600;margin:6px 0}
   .invoice-lines,.invoice-lines tbody,.invoice-lines td{display:block;width:100%;min-width:0}
   .invoice-lines thead{display:none}
   .invoice-lines tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -463,6 +464,8 @@ let SCREEN = null;
 const $ = (h) => { VIEW++; SCREEN = null; RETRY = null; clearBusy(); document.getElementById("app").innerHTML = h; tabsShow(true); window.scrollTo(0,0); };
 // JS string literal for use inside a double-quoted onclick="..." (JSON for JS, then HTML-escaped for the attribute)
 const ja = (v) => esc(JSON.stringify(String(v ?? "")));
+// v51: true only for a real number (or numeric string). Number(null) is 0, so never use Number() alone to test.
+const isNum=v=>(typeof v==="number"&&Number.isFinite(v))||(typeof v==="string"&&v.trim()!==""&&Number.isFinite(Number(v)));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // opts.inline: the caller shows its own message for a 503 (a write that may or may not have saved), so the top banner
 // is not shown as well. Not sent to the server.
@@ -590,7 +593,7 @@ function editingShift() {
 function goTab(t) {
   if(!allowStockExit()) return false;
   if (editingShift() && typeof confirm === "function" && !confirm("Leave this form? Unsaved changes will be lost.")) return false;
-  CLAIM_PICK = false; TAB = TABS.includes(t) ? t : "today"; homeScreen(); }
+  CLAIM_PICK = false; PLACE = null; TAB = TABS.includes(t) ? t : "today"; homeScreen(); }
 // 15 minutes idle: back to Today (never during the line check)
 let idleT; function idle(){ clearTimeout(idleT); idleT = setTimeout(() => { if (!S.receipt && !editingShift()) { TAB = "today"; homeScreen(); } }, 15*60*1000); }
 async function homeScreen() {
@@ -635,9 +638,33 @@ function nextShiftJob(w){
   const due=date&&NOTES.open.find(n=>n.id===date&&n.use_by<=melDate(0));
   if(due) return {group:"dates",title:"Check use-by · "+(due.item||"due now")+(w.dates.length>1?" + "+(w.dates.length-1)+" more":""),run:()=>jumpTo("note"+Number(date))};
   if(w.resume&&!w.resume.practice) return {group:"resume",title:"Resume · "+w.resume.supplier,run:resumeWork};
-  const c=w.open?.find(x=>!x.practice);
-  if(c) return {title:"Start next delivery · "+c.supplier,run:()=>deliveryScreen(c.source_id)};
-
+  // 17 Dec 2026: one clear next job. Work carried over (2+ days, known ages only) first, oldest first; then the next
+  // tag/count delivery; then a retail invoice with products to match, oldest invoice first. Pending-only invoices
+  // (waiting on Josh or set-up) and practice runs are never offered. Either read can fail without hiding the other.
+  const open=(w.open||[]).filter(x=>!x.practice);
+  const old=open.filter(c=>deliveryAge(c)>=2).sort((a,b)=>deliveryAge(b)-deliveryAge(a))[0];
+  if(old) return {group:"carried",title:(deliveryAge(old)>=4?"Overdue":"Carried over")+" · "+old.supplier,run:()=>openWork("delivery",old.source_id)};
+  if(open[0]) return {title:"Start next delivery · "+open[0].supplier,run:()=>openWork("delivery",open[0].source_id)};
+  const r=(w.retail||[]).filter(x=>x.open>0&&!x.practice)
+    .sort((a,b)=>String(a.invoice_date||"9").localeCompare(String(b.invoice_date||"9")))[0];
+  if(r) return {group:"retail",title:"Match products · "+r.supplier,run:()=>openWork("retail",r.source_id)};
+}
+// Oldest known age (days) of a delivery's open tag/count jobs; -1 when no age is known (never guessed).
+function deliveryAge(c){return Math.max(-1,...openJobs(c,["tag","count"]).map(t=>jobAge(t)??-1));}
+// Where a job was opened from, so finishing or leaving it returns to the same tab, list state and scroll position.
+// Cleared by an explicit tab change. Drafts (counts, retail forms) are kept by their own code and are not touched here.
+var PLACE=null;
+function openWork(kind,sid){
+  const folds=[...(document.querySelectorAll?.("#finish details[data-k]")||[])].filter(d=>d.open).map(d=>d.dataset.k);
+  PLACE={tab:TAB,y:Number(window.scrollY)||0,folds};
+  return kind==="retail"?retailScreen(sid):deliveryScreen(sid);
+}
+function placeRestore(tab){
+  const p=PLACE;
+  if(!p||p.tab!==tab||TAB!==tab) return;
+  PLACE=null;
+  for(const k of p.folds||[]){const d=document.querySelector?.('#finish details[data-k="'+k+'"]'); if(d) d.open=true;}
+  if(p.y) window.scrollTo(0,p.y);
 }
 function startShiftJob(){
   if(workState?.view!==VIEW||document.getElementById("today-upd")?.innerHTML) return;
@@ -697,8 +724,8 @@ function resumeCandidate(type,cards) {
 function resumeWork(){
   const c=workState?.resume;
   if(!c) return;
-  if(RETAIL.cards.includes(c)) retailScreen(c.source_id);
-  else if(DLV.cards.includes(c)) deliveryScreen(c.source_id);
+  if(RETAIL.cards.includes(c)) openWork("retail",c.source_id);
+  else if(DLV.cards.includes(c)) openWork("delivery",c.source_id);
 }
 function focusGuide(){
   const guide=document.querySelector(".guide-next");
@@ -716,15 +743,42 @@ function nextGuide(c,retail=false) {
 function askJosh(context="",sid=null){
   noteForm({kind:"unfinished",ask:true,context:String(context).slice(0,100),back:sid?{delivery:sid}:null});
 }
-async function ownerAged(v){
+// ---- Needs your attention (v51, 17 Dec 2026, Claude). Owner only; server GET /owner/attention checks the owner key first.
+// One line per area. "Couldn't check" is never shown as all clear. Each line opens the existing screen for it.
+const ATT_ROWS=[["claims","Supplier claims open","claimsScreen()"],["pricing","Price decisions","joshScreen()"],
+  ["overdue","Staff jobs open 4+ days",null],["automations","Automations needing a look",null],["unusual","Unusual sales or stock",null]];
+function attItem(k,x){
+  const age=Number.isFinite(x?.age_days)?' · '+x.age_days+(x.age_days===1?' day':' days'):'';
+  const txt=esc([x?.supplier,x?.what].filter(Boolean).join(' · ')||'Item')+(x?.detail?'<br><span class="muted">'+esc(x.detail)+'</span>':'')+age;
+  if(k==="overdue"&&x?.source_id&&Number.isSafeInteger(x?.id)) return '<button class="secondary" onclick="agedDelivery('+ja(x.source_id)+','+Number(x.id)+')">'+txt+'</button>';
+  return '<p style="margin:4px 0">'+txt+'</p>';
+}
+async function ownerAttention(v){
   if(!OWNER_OK) return;
-  const r=await api("/owner/aged-jobs",{inline:true});
-  const el=document.getElementById("owner-aged");
+  const box=document.getElementById("owner-attention");
+  if(box) box.innerHTML='<p class="muted">Checking what needs you…</p>';
+  const r=await api("/owner/attention",{inline:true,cache:"no-store",...stockTimeout(15000)});
+  const el=document.getElementById("owner-attention");
   if(v!==VIEW || !OWNER_OK || !el) return;
-  if(!r.ok||!Array.isArray(r.body?.jobs)){el.textContent="Older jobs unavailable. Refresh to retry.";return;}
-  const rows=r.body.jobs.filter(t=>["count","tag"].includes(t.kind)&&t.age_days>=4);
-  el.innerHTML=rows.length?`<details><summary>Open for 4+ days · ${Number(r.body.total)||rows.length}</summary>
-    ${rows.map(t=>`<button class="secondary" onclick="agedDelivery(${ja(t.source_id)},${Number(t.id)})">${esc(t.supplier)} · ${Number(t.age_days)} days<br>${t.kind==="tag"?"Shelf tag":"Count"} · ${esc(t.name)}</button>`).join("")}</details>`:"";
+  if(!r.ok||r.body?.ok!==true) return void (el.innerHTML='<div class="note"><b>Couldn’t check what needs your attention.</b> This is not an all clear. <a href="#" onclick="ownerAttention(VIEW);return false">Try again</a></div>');
+  const d=r.body, rows=[], missing=[];
+  for(const [k,label,open] of ATT_ROWS){
+    const s=d[k];
+    // Only an exact "ok, 0, no items" is clear. Anything malformed counts as "couldn't check".
+    const okClear=s&&s.state==="ok"&&s.count===0&&Array.isArray(s.items)&&!s.items.length;
+    if(!s||!(okClear||s.state==="attention")){ missing.push(label.toLowerCase()); continue; }
+    if(okClear) continue;
+    const items=Array.isArray(s.items)?s.items:[], n=isNum(s.count)?Number(s.count):null;
+    let extra='';
+    if(k==="pricing"&&isNum(s.engine_pending_over_3_days)&&Number(s.engine_pending_over_3_days)>0) extra='<p class="muted" style="margin:4px 0">'+Number(s.engine_pending_over_3_days)+' pricing-engine proposals waiting more than 3 days (approved outside this app).</p>';
+    const more=n!==null&&n>items.length&&k!=="pricing"?'<p class="muted" style="margin:4px 0">and '+(n-items.length)+' more</p>':'';
+    rows.push('<details data-att="'+k+'"><summary>'+esc(label)+' · '+(n===null?'count unknown':n)+(k==="pricing"&&isNum(s.engine_pending_over_3_days)&&Number(s.engine_pending_over_3_days)>0?' · '+Number(s.engine_pending_over_3_days)+' in pricing engine':'')+'</summary>'+items.map(x=>attItem(k,x)).join("")+more+extra+
+      (open?'<button class="secondary small" onclick="'+open+'">Open</button>':'')+'</details>');
+  }
+  const when=d.as_of?new Date(d.as_of).toLocaleTimeString("en-AU",{hour:"numeric",minute:"2-digit",timeZone:"Australia/Melbourne"}):"";
+  const gap=missing.length?'<p class="warn" role="status">Couldn’t check: '+esc(missing.join(", "))+'. Not an all clear for '+(missing.length===1?'that':'those')+'.</p>':'';
+  el.innerHTML='<h3>Needs your attention</h3>'+(rows.length?rows.join(""):(missing.length?'<p>Nothing found in the parts that could be checked.</p>':'<p id="att-clear">All clear: nothing needs you right now.</p>'))+gap+
+    (when?'<p class="muted" style="margin:4px 0 12px">Checked '+esc(when)+'.</p>':'');
 }
 async function agedDelivery(sid,id){
   if(!OWNER_OK) return;
@@ -1561,7 +1615,7 @@ async function inboxLoad(v=VIEW) {
   inboxDraw();
 }
 function joshCounts(v) {
-  inboxLoad(v); ownerHandover(v); ownerAged(v);
+  ownerAttention(v); inboxLoad(v); ownerHandover(v);   // v51: 4+ day jobs now live in Needs your attention
   watchCount(v,"setup",setupCount(v));
   watchCount(v,"square",squareCount(v));
   if (ORDER_GUIDE_ENABLED) watchCount(v,"due",dueCount(v));
@@ -1587,7 +1641,7 @@ async function joshTab() {
   const ready = OWNER_OK === true;
   for (const key of Object.keys(JOSH_N)) JOSH_N[key]=null;
   JOSH_N.square=null;
-  $(`<div class="shift-head"><h2>Josh only</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div><div id="owner-handover"></div><div id="owner-aged"></div><section id="grocer-inbox" aria-label="Owner inbox"></section><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
+  $(`<div class="shift-head"><h2>Josh only</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div><section id="owner-attention" aria-label="Needs your attention"></section><div id="owner-handover"></div><section id="grocer-inbox" aria-label="Owner inbox"></section><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
   RETRY = homeScreen;
   const v = VIEW;
   if (ready) { drawJoshButtons(); joshCounts(v); }
@@ -2345,30 +2399,36 @@ function drawFinish() {
   const waiting = retail.filter(c => !(c.open > 0)).sort(newest);
   const cards = [...open, ...retail.filter(c => c.open > 0)].sort(newest);
   const n = cards.length;
-  const isCarried = c => openJobs(c, ["tag", "count"]).some(carried);
-  const hiddenOld = cards.slice(3).filter(isCarried).length;
+  // 17 Dec 2026: work carried over (an open tag/count job 2+ days old, known ages only) is pinned above the newest three,
+  // oldest first, so it can't hide under Show more. Each delivery appears once. 4+ days is labelled Overdue (Josh's inbox rule).
+  const pinned = cards.filter(c => !retail.includes(c) && deliveryAge(c) >= 2).sort((a, b) => deliveryAge(b) - deliveryAge(a));
+  const rest = cards.filter(c => !pinned.includes(c));
+  const shown = [...pinned, ...rest.slice(0, 3)], hidden = rest.slice(3);
   function retailButton(c) {
     const status = c.open > 0 ? esc(c.open) + " to match" :
       [c.lines.some(l => l.status === "with_josh") && "With Josh",
        c.lines.some(l => l.status === "setting_up") && "Product setup pending"].filter(Boolean).join(" · ");
-    return `<button class="big" onclick="retailScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br><span class="muted">${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}</span><br>${status}</button>`;
+    return `<button class="big" onclick="openWork('retail',${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br><span class="muted">${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}</span><br>${status}</button>`;
   }
   function card(c) {
     if (retail.includes(c)) return retailButton(c);
     const t = openJobs(c, ["tag"]).length, k = openJobs(c, ["count"]).length;
-    return `<button class="big" onclick="deliveryScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b><br><span class="muted">${esc(dday(c.invoice_date))}</span><br>${[t ? t + " tag" + (t > 1 ? "s" : "") : "", k ? k + " to count" : ""].filter(Boolean).join(" · ")}${isCarried(c) ? ' <span class="pill">Carried over</span>' : ""}</button>`;
+    const age = deliveryAge(c);
+    const pill = age >= 4 ? ` <span class="pill bad">Overdue · ${age} days</span>` : age >= 2 ? ' <span class="pill">Carried over</span>' : "";
+    return `<button class="big" onclick="openWork('delivery',${ja(c.source_id)})"><b>${esc(c.supplier)}</b><br><span class="muted">${esc(dday(c.invoice_date))}</span><br>${[t ? t + " tag" + (t > 1 ? "s" : "") : "", k ? k + " to count" : ""].filter(Boolean).join(" · ")}${pill}</button>`;
   }
   const practice = queue.filter(c => c.practice);
-  box.innerHTML = (n ? `<h2 id="finish-head">Deliveries to finish (${n})</h2><div class="grid">${cards.slice(0, 3).map(card).join("")}</div>`
-      + (n > 3 ? `<details class="work-fold finish-more"><summary>Show ${n - 3} more${hiddenOld ? " · " + hiddenOld + " carried over" : ""}</summary><div class="grid">${cards.slice(3).map(card).join("")}</div></details>` : "") : "")
-    + (waiting.length ? `<details class="work-fold finish-more"><summary>Waiting on Josh or setup (${waiting.length})</summary><div class="grid">${waiting.map(retailButton).join("")}</div></details>` : "")
-    + (practice.length ? `<div class="row practice">${practice.map(c => `<button class="secondary small" onclick="deliveryScreen(${ja(c.source_id)})">Practice delivery · ${esc(c.supplier)}</button>`).join("")}</div>` : "")
+  box.innerHTML = (n ? `<h2 id="finish-head">Deliveries to finish (${n})</h2><div class="grid">${shown.map(card).join("")}</div>`
+      + (hidden.length ? `<details class="work-fold finish-more" data-k="more"><summary>Show ${hidden.length} more</summary><div class="grid">${hidden.map(card).join("")}</div></details>` : "") : "")
+    + (waiting.length ? `<details class="work-fold finish-more" data-k="waiting"><summary>Waiting on Josh or setup (${waiting.length})</summary><div class="grid">${waiting.map(retailButton).join("")}</div></details>` : "")
+    + (practice.length ? `<div class="row practice">${practice.map(c => `<button class="secondary small" onclick="openWork('delivery',${ja(c.source_id)})">Practice delivery · ${esc(c.supplier)}</button>`).join("")}</div>` : "")
     + (FIN.dlv?.err ? loadErr(FIN.dlv.err, "deliveries to finish", "loadDeliveries()") : "")
     + (FIN.retail?.err ? loadErr(FIN.retail.err, "waiting invoice lines", "loadRetail()") : "");
   const more = document.getElementById("dlv-more");
   const others = FIN.dlv === true ? DLV.cards.filter(c => !openJobs(c, ["tag", "count"]).length && (c.boxes || []).length) : [];
   if (more) more.innerHTML = others.length ? `<details class="ndone"><summary>Report an unusual box size</summary><div class="row" style="margin:0 0 24px">${others.map(c =>
       `<button class="secondary small" onclick="deliveryScreen(${ja(c.source_id)})">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</button>`).join("")}</div></details>` : "";
+  placeRestore("deliveries");
 }
 // 14 Dec 2026 (Josh): a full-width green bar at the top of Today says how many jobs are waiting. Since 16 Dec it counts
 // retail matches too and opens the Deliveries tab, where the list now lives. Shown only while jobs are open.
@@ -2387,6 +2447,7 @@ function dlvBar(open) {
   const old=tasks.filter(carried).length;
   const details=[Number.isFinite(w?.finished)?w.finished+" done today":"",old?old+" carried over":"","Opens the Deliveries tab"].filter(Boolean);
   bar.innerHTML = jobs ? `<button class="primary dlv-bar" onclick="openDlvList()">${plural(jobs, "job")} on ${plural(open.length+retail.length, "delivery")} to finish<small>${details.join(" · ")}</small></button>` : "";
+  placeRestore("today");
 }
 function openDlvList() {
   goTab("deliveries");
@@ -5881,9 +5942,44 @@ async function itemSalesFind(){
   out.innerHTML=r.body.slice(0,20).map(x=>Number.isSafeInteger(x?.stock_item_id)?
     '<button class="secondary" style="display:block;width:100%;text-align:left;margin:6px 0" onclick="itemSalesShow('+x.stock_item_id+','+esc(JSON.stringify(q))+')">'+esc(x.name||"Product")+(x.department?' <span class="muted">· '+esc(x.department)+'</span>':'')+'</button>':'').join("");
 }
-const isMoney=c=>{ const n=Number(c); return Number.isFinite(n)?(n<0?"−$":"$")+(Math.abs(n)/100).toFixed(2):"—"; };
-const isUnits=u=>{ const n=Number(u); return Number.isFinite(n)?(Number.isInteger(n)?String(n):n.toFixed(2)):"0"; };
+// v51: a missing figure shows "—", never $0 or 0 (Number(null) is 0, so check the type first).
+const isMoney=c=>{ if(!isNum(c)) return "—"; const n=Number(c); return (n<0?"−$":"$")+(Math.abs(n)/100).toFixed(2); };
+const isUnits=u=>isNum(u)?String(Number(Number(u).toFixed(2))):"—";
 const isDay=d=>{ const t=/^\d{4}-\d{2}-\d{2}$/.test(d||"")?new Date(d+"T00:00:00"):null; return t&&!isNaN(t)?t.toLocaleDateString("en-AU",{day:"numeric",month:"short"}):""; };
+// v51: the "as of" line is the last good Square sync, shown as a Melbourne date and time, with a warning when old or unknown.
+function isAsOf(d){
+  const t=d?.data_to?new Date(d.data_to):null, ok=t&&!isNaN(t);
+  const when=ok?t.toLocaleString("en-AU",{weekday:"short",day:"numeric",month:"short",hour:"numeric",minute:"2-digit",timeZone:"Australia/Melbourne"}):"";
+  if(d?.coverage==="ok") return '<p class="muted" id="is-asof">Square sales up to '+esc(when)+(d.today_included?'':' (today not included yet)')+'.</p>';
+  if(d?.coverage==="stale"&&ok) return '<p class="warn" id="is-asof" role="status">Square sales last synced '+esc(when)+'. Newer sales are missing, so recent figures may be low.</p>';
+  return '<p class="warn" id="is-asof" role="status">Not sure how up to date these sales are: no recent good Square sync was found. Treat recent figures as possibly low.</p>';
+}
+const IS_REASON={purchase_only:"This product is tracked by purchases only, so there's no live stock count.",
+  stock_unreliable:"Square stock for this product isn't reliable enough yet (needs a scan-tracked item with a recent good count).",
+  units_unknown:"Some Square sizes have no unit size set, so units can't be added up safely.",
+  history_short:"Less than 28 days of sales history.",
+  coverage_not_ok:"Square sales aren't up to date right now.",
+  no_recent_sales:"No sales in the last 28 days.",
+  supplier_unknown:"No single regular supplier in the last 120 days of invoices.",
+  schedule_unconfirmed:"The supplier's delivery days aren't confirmed.",
+  manual_fresh:"Fresh produce, meat and dairy are ordered by hand, so no suggestion is made.",
+  relinked_sizes:"Some Square sizes were also linked to another product, so this product's sales history is incomplete.",
+  lead_time_unknown:"The supplier's lead time isn't recorded.",
+  category_unknown:"This product has no category, so it can't be checked as non-fresh.",
+  estimate_unchecked:"The estimate couldn't be checked."};
+function isEstimate(e){
+  if(!e) return '';
+  const reasons=[...new Set((Array.isArray(e.reasons)?e.reasons:["estimate_unchecked"]).map(r=>IS_REASON[r]||IS_REASON.estimate_unchecked))];
+  const unit=e.unit&&e.unit!=="each"?' '+esc(e.unit):'';
+  const lines=[];
+  if(e.days_left_available===true&&isNum(e.days_left)&&isNum(e.on_hand)&&isNum(e.daily_units)) lines.push('<p>About <b>'+esc(isUnits(e.days_left))+' days</b> of stock left ('+esc(isUnits(e.on_hand))+unit+' on hand, about '+esc(isUnits(e.daily_units))+' a day).</p>');
+  else lines.push('<p>Days of stock left: not available.</p>');
+  if(e.order_available===true&&isNum(e.suggested_qty)&&e.covers_to&&e.next_delivery) lines.push('<p>Suggested order from '+esc(e.supplier||"supplier")+': <b>'+esc(isUnits(e.suggested_qty))+unit+'</b> to last until the delivery after next ('+esc(isDay(e.covers_to))+'). Next delivery '+esc(isDay(e.next_delivery))+'.</p>');
+  else lines.push('<p>Suggested order: not available.</p>');
+  return '<h3>Stock and ordering</h3><div class="card" id="is-est">'+lines.join("")+
+    (reasons.length?'<p class="muted" style="margin:6px 0 0">Why not: '+reasons.map(esc).join(" ")+'</p>':'')+
+    '<p class="muted" style="margin:6px 0 0">A guide only. Nothing is ordered and stock isn’t changed.</p></div>';
+}
 async function itemSalesShow(id,q){
   if(!itemSalesOk()) return;
   const back='<button class="secondary small" onclick="itemSalesScreen('+esc(JSON.stringify(q||""))+')">Search again</button>';
@@ -5893,19 +5989,35 @@ async function itemSalesShow(id,q){
   const d=r.body;
   if(!r.ok||!d||d.ok!==true) return $(isHead+'<p>'+esc(d?.error||"Couldn’t load item sales.")+'</p><button class="secondary" onclick="itemSalesShow('+Number(id)+','+esc(JSON.stringify(q||""))+')">Try again</button> '+back);
   if(!d.linked) return $(isHead+'<h3>'+esc(d.name||"Product")+'</h3><p>Not linked to Square, so no sales can be shown.</p>'+back);
-  const row=(label,f)=>'<tr><td>'+label+'</td><td style="text-align:right">'+isUnits(f?.units)+'</td><td style="text-align:right">'+isMoney(f?.net_cents)+'</td><td style="text-align:right">'+isMoney(f?.discount_cents)+'</td></tr>';
+  const part=f=>f?.partial_history?' <span class="muted">*</span>':'';
+  const row=(label,f)=>'<tr><td>'+label+part(f)+'</td><td style="text-align:right">'+isUnits(f?.units)+'</td><td style="text-align:right">'+isMoney(f?.net_cents)+'</td><td style="text-align:right">'+isMoney(f?.discount_cents)+'</td></tr>';
   const weeks=(Array.isArray(d.weeks)?d.weeks:[]);
   const max=Math.max(1,...weeks.map(w=>Number(w?.units)||0));
-  const bars=weeks.map((w,i)=>'<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="width:64px;font-size:13px" class="muted">'+esc(isDay(w?.from))+'</span><span style="flex:1;background:var(--line);border-radius:4px;height:14px"><span style="display:block;height:14px;border-radius:4px;background:var(--brand);width:'+Math.round(100*(Number(w?.units)||0)/max)+'%"></span></span><span style="width:84px;text-align:right;font-size:13px">'+isUnits(w?.units)+(i===weeks.length-1?' so far':'')+'</span></div>').join("");
+  const bars=weeks.map((w,i)=>'<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="width:64px;font-size:13px" class="muted">'+esc(isDay(w?.from))+'</span>'+
+    (w?.no_data?'<span style="flex:1;font-size:13px" class="muted">No data</span><span style="width:84px"></span>':
+     !isNum(w?.units)?'<span style="flex:1;font-size:13px" class="muted">Missing</span><span style="width:84px"></span>':
+    '<span style="flex:1;background:var(--line);border-radius:4px;height:14px"><span style="display:block;height:14px;border-radius:4px;background:var(--brand);width:'+Math.round(100*(Number(w?.units)||0)/max)+'%"></span></span><span style="width:84px;text-align:right;font-size:13px">'+isUnits(w?.units)+(i===weeks.length-1?' so far':'')+part(w)+'</span>')+'</div>').join("");
   const sizes=(Array.isArray(d.by_size)?d.by_size:[]);
-  const asOf=d.data_to?new Date(d.data_to):null;
-  $(isHead+'<h3>'+esc(d.name||"Product")+'</h3>'+
+  const h=d.history||{}, avg=isNum(d.avg_weekly_units);
+  const chg=isNum(d.change_pct)&&isNum(d.prev_avg_weekly_units)?Number(d.change_pct):null;
+  const trend=avg?'<p id="is-avg">Average <b>'+esc(isUnits(d.avg_weekly_units))+'</b> a week over the last 4 full weeks'+
+      (chg===null?' (no earlier 4 weeks to compare).':', '+(chg===0?'the same as':(chg>0?'up '+chg+'% on':'down '+Math.abs(chg)+'% on'))+' the 4 weeks before ('+esc(isUnits(d.prev_avg_weekly_units))+' a week).')+'</p>'
+    :'<p class="muted" id="is-avg">Weekly average: not available yet (less than 28 days of sales history).</p>';
+  const notes=[];
+  if(Number(h.discontinued_included)>0) notes.push('Includes '+Number(h.discontinued_included)+' size'+(Number(h.discontinued_included)===1?'':'s')+' no longer sold in Square.');
+  if(Number(h.relinked_excluded)>0) notes.push(Number(h.relinked_excluded)+' Square size'+(Number(h.relinked_excluded)===1?' was':'s were')+' left out because it was also linked to another product.');
+  if([d.last_7,d.last_28,...weeks,...sizes].some(f=>f&&!f.no_data&&!isNum(f.units))) notes.push('Some figures couldn’t be read and show as —. They are missing, not zero.');
+  if(h.incomplete) notes.push('History is incomplete'+(d.data_from?' (Square sales start '+esc(isDay(d.data_from))+')':'')+': rows marked * are partly before that.');
+  $(isHead+'<h3>'+esc(d.name||"Product")+'</h3>'+isAsOf(d)+
     '<div class="card"><table class="is-tbl"><thead><tr><th></th><th style="text-align:right;white-space:nowrap">Units</th><th style="text-align:right;white-space:nowrap">Net</th><th style="text-align:right;white-space:nowrap">Discounts</th></tr></thead><tbody>'+
     row("7 days",d.last_7)+row("28 days",d.last_28)+'</tbody></table>'+
-    '<p class="muted" style="margin:6px 0 0">28 days: gross '+isMoney(d.last_28?.gross_cents)+' · GST '+isMoney(d.last_28?.gst_cents)+' · '+(Number(d.last_28?.orders)||0)+' sales</p></div>'+
+    '<p class="muted" style="margin:6px 0 0">28 days: gross '+isMoney(d.last_28?.gross_cents)+' · GST '+isMoney(d.last_28?.gst_cents)+' · '+(isNum(d.last_28?.orders)?Number(d.last_28.orders)+' sales':'sales count missing')+'</p></div>'+
+    trend+
     (weeks.length?'<h3>Units by week</h3>'+bars:'')+
-    (sizes.length?'<h3>By size · last 28 days</h3><div class="card"><table class="is-tbl"><tbody>'+sizes.map(s=>row(esc(s?.size||"Size"),s)).join("")+'</tbody></table></div>':'')+
-    '<p class="muted">Days end today; net sales are what was taken after discounts. Today included'+(asOf&&!isNaN(asOf)?' up to '+asOf.toLocaleTimeString("en-AU",{hour:"numeric",minute:"2-digit",timeZone:"Australia/Melbourne"}):'')+'. Amounts include GST and are before refunds. No margin: sales don’t record cost.</p>'+back);
+    (sizes.length?'<h3>By size · last 28 days</h3><div class="card"><table class="is-tbl"><tbody>'+sizes.map(s=>row(esc(s?.size||"Size")+(s?.discontinued?' <span class="muted">(no longer sold)</span>':''),s)).join("")+'</tbody></table></div>':'')+
+    (notes.length?'<p class="muted" id="is-hist">'+notes.join(" ")+'</p>':'')+
+    isEstimate(d.estimate)+
+    '<p class="muted">Days end today; net sales are what was taken after discounts. Amounts include GST and are before refunds. No margin: sales don’t record cost.</p>'+back);
 }
 function helpScreenName(){
   // Do not copy product, customer, note or owner text from the page into the chat.

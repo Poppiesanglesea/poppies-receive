@@ -168,8 +168,8 @@ test('Deliveries tab: Deliveries to finish sits at the very top, above New deliv
   const f = a.el('finish').innerHTML;
   assert.match(f, /<h2 id="finish-head">Deliveries to finish \(2\)<\/h2><div class="grid">/);
   assert.doesNotMatch(f, /<details|<summary/, 'never folded away');
-  assert.match(f, /deliveryScreen\(&quot;s1&quot;\)"><b>Veg Co<\/b>[\s\S]*1 to count/);
-  assert.match(f, /retailScreen\(&quot;r1&quot;\)"><b>Gift Co<\/b> · Gift Store[\s\S]*2 to match/);
+  assert.match(f, /openWork\('delivery',&quot;s1&quot;\)"><b>Veg Co<\/b>[\s\S]*1 to count/);
+  assert.match(f, /openWork\('retail',&quot;r1&quot;\)"><b>Gift Co<\/b> · Gift Store[\s\S]*2 to match/);
 });
 
 test('Deliveries tab: Deliveries to finish is hidden when nothing is waiting, and a failed read says so', async () => {
@@ -191,7 +191,7 @@ test('Deliveries to finish: newest first, the 3 newest always shown, older ones 
   assert.match(f, /Deliveries to finish \(5\)/);
   const order = ['Sup B', 'Sup D', 'Sup R', 'Sup C', 'Sup A'].map(x => f.indexOf(x));
   assert.deepEqual([...order].sort((x, y) => x - y), order, 'newest invoice first');
-  const fold = f.indexOf('<details class="work-fold finish-more"><summary>Show 2 more</summary>');
+  const fold = f.indexOf('<details class="work-fold finish-more" data-k="more"><summary>Show 2 more</summary>');
   assert.ok(fold > f.indexOf('Sup R') && fold < f.indexOf('Sup C'), 'only the two oldest are folded');
   a.run('DLV.cards=DLV.cards.slice(0,2); drawFinish()');
   assert.doesNotMatch(a.el('finish').innerHTML, /<details/, 'no drop-down for 3 or fewer');
@@ -512,18 +512,74 @@ test('Waiting-only invoices never displace staff work, even when newer', async (
   await a.run('goTab("deliveries")'); await tick(10);
   a.run(`RETAIL.cards=["with_josh","setting_up","with_josh"].map((status,i)=>({supplier:"Pending"+i,invoice_date:"2026-12-15",open:0,lines:[{status}]})); drawFinish()`);
   const f = a.el('finish').innerHTML;
-  assert.match(f,/Deliveries to finish \(1\)[\s\S]*Veg Co[\s\S]*<details class="work-fold finish-more"><summary>Waiting on Josh or setup \(3\)[\s\S]*With Josh[\s\S]*Product setup pending/);
+  assert.match(f,/Deliveries to finish \(1\)[\s\S]*Veg Co[\s\S]*<details class="work-fold finish-more" data-k="waiting"><summary>Waiting on Josh or setup \(3\)[\s\S]*With Josh[\s\S]*Product setup pending/);
   assert.doesNotMatch(f,/Show .* more/);
   a.run('DLV.cards=[]; RETAIL.cards[0].open=1; drawFinish()');
   assert.match(a.el('finish').innerHTML,/Pending0[\s\S]*1 to match[\s\S]*Waiting on Josh or setup \(2\)/);
   assert.equal(a.el('finish').innerHTML.split('Pending0').length,2);
 });
 
-test('Hidden carryover counts invoices once and ignores closed tasks', async () => {
+test('Carried-over work is pinned above the newest three, oldest first, once each; closed tasks and unknown ages ignored', async () => {
   const a = tabsPage(); await tick();
   await a.run('goTab("deliveries")'); await tick(10);
-  a.run(`RETAIL.cards=[]; DLV.cards=[0,1,2,3,4].map(i=>({supplier:"Vendor"+i,invoice_date:"2026-12-1"+i,tasks:[{kind:"tag",status:"open",age_days:i===0?2:1},{kind:"count",status:i===1?"done":"open",age_days:4}]})); drawFinish()`);
-  assert.match(a.el('finish').innerHTML,/Vendor4[\s\S]*Carried over[\s\S]*Show 2 more · 1 carried over[\s\S]*Vendor1[\s\S]*Vendor0/);
+  // Vendor0: 2 days (carried). Vendor1: its 4-day count is done, tag 1 day -> not carried. Vendor2: 5 days (overdue).
+  // Vendor3/4/5: fresh. Vendor6: no age known -> never pinned.
+  const ages = [2, 1, 5, 0, 0, 0, null];
+  a.run(`RETAIL.cards=[]; DLV.cards=${JSON.stringify(ages)}.map((d,i)=>({source_id:"v"+i,supplier:"Vendor"+i,invoice_date:"2026-12-1"+i,
+    tasks:[{kind:"tag",status:"open",age_days:d??undefined},{kind:"count",status:i===1?"done":"open",age_days:i===1?4:(d??undefined)}]})); drawFinish()`);
+  const f = a.el('finish').innerHTML, at = x => f.indexOf('>' + x + '<');
+  assert.match(f, /Deliveries to finish \(7\)/);
+  // pinned (Vendor2 overdue, then Vendor0 carried), then the newest three of the rest (6, 5, 4), then Show 2 more (3, 1)
+  const order = ['Vendor2', 'Vendor0', 'Vendor6', 'Vendor5', 'Vendor4', 'Vendor3', 'Vendor1'].map(at);
+  assert.deepEqual([...order].sort((x, y) => x - y), order);
+  assert.ok(f.indexOf('Show 2 more') > at('Vendor4') && f.indexOf('Show 2 more') < at('Vendor3'));
+  assert.match(f, /Vendor2[\s\S]*Overdue · 5 days[\s\S]*Vendor0[\s\S]*Carried over/);
+  for (const v of ['Vendor0', 'Vendor2']) assert.equal(f.split('>' + v + '<').length, 2, v + ' appears once');
+  assert.equal((f.match(/Carried over|Overdue/g) || []).length, 2);
+});
+
+test('Today: one retail invoice with 3 matches gives a next job that opens matching', async () => {
+  const a = tabsPage(); await tick();
+  a.run('var opened=[]; retailScreen=(sid)=>opened.push(sid); deliveryScreen=(sid)=>opened.push("d:"+sid)');
+  a.run('workState={view:VIEW,open:[],retail:[{source_id:"r1",supplier:"Gift Co",open:3,invoice_date:"2026-12-03"}]}; workUpdate("labels",0)');
+  assert.match(a.el('shift-next').innerHTML, /Match products · Gift Co/);
+  a.run('startShiftJob()');
+  assert.deepEqual([...a.run('opened')], ['r1']);
+});
+
+test('Today next job: pending-only and practice never offered; resume and due dates keep priority; mixed failed reads', async () => {
+  const a = tabsPage(); await tick();
+  const job = (w) => a.run(`nextShiftJob(${w})?.title`);
+  assert.equal(job('{open:[],retail:[{source_id:"p",supplier:"Pend",open:0}]}'), undefined, 'pending only');
+  assert.equal(job('{open:[{source_id:"x",practice:true,supplier:"Prac",tasks:[{kind:"tag",status:"open",age_days:9}]}],retail:[]}'), undefined, 'practice only');
+  const fresh = '{source_id:"f",supplier:"Fresh",tasks:[{kind:"tag",status:"open",age_days:0}]}';
+  const old = '{source_id:"o",supplier:"Old",tasks:[{kind:"count",status:"open",age_days:3}]}';
+  const ret = '{source_id:"r",supplier:"Shop",open:2,invoice_date:"2026-12-01"}';
+  assert.equal(job(`{open:[${fresh},${old}],retail:[${ret}]}`), 'Carried over · Old');
+  assert.equal(job(`{open:[${fresh}],retail:[${ret}]}`), 'Start next delivery · Fresh');
+  assert.equal(job(`{open:undefined,retail:[${ret}]}`), 'Match products · Shop', 'deliveries read failed: retail still offered');
+  assert.equal(job(`{open:[${fresh}],retail:[]}`), 'Start next delivery · Fresh', 'retail read failed: deliveries still offered');
+  a.run(`workState={view:VIEW}; RETAIL.cards=[${ret}]`);
+  assert.equal(job(`{open:[${old}],retail:RETAIL.cards,resume:RETAIL.cards[0]}`), 'Resume · Shop');
+  a.run('NOTES.open=[{id:9,item:"Milk",use_by:melDate(0)}]');
+  assert.equal(job(`{dates:[9],open:[${old}],retail:[${ret}]}`), 'Check use-by · Milk');
+});
+
+test('Leaving a job returns to the same tab, open folds and scroll position; a tab change forgets it', async () => {
+  const a = tabsPage(); await tick();
+  await a.run('goTab("deliveries")'); await tick(10);
+  a.run(`var scrolled=null; window.scrollY=640; window.scrollTo=(x,y)=>{scrolled=y};
+    var more={open:true,dataset:{k:"more"}}, waiting={open:false,dataset:{k:"waiting"}};
+    document.querySelectorAll=(q)=>q.includes("details[data-k]")?[more,waiting]:[];
+    var reopened=[]; document.querySelector=(q)=>{ if(q.includes('data-k="more"')){ reopened.push("more"); return {open:false}; } return null; };
+    deliveryScreen=()=>{}; openWork("delivery","s1")`);
+  assert.equal(a.run('PLACE.tab'), 'deliveries');
+  await a.run('homeScreen()'); await tick(10);
+  assert.deepEqual([...a.run('reopened')], ['more']);
+  assert.equal(a.run('scrolled'), 640);
+  assert.equal(a.run('PLACE'), null, 'restored once');
+  a.run('openWork("delivery","s1")'); a.run('goTab("today")');
+  assert.equal(a.run('PLACE'), null);
 });
 
 test('Today warns independently on a retail failure and clears after retry', async () => {
