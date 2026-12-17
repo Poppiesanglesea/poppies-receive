@@ -3,7 +3,7 @@
 Josh's ask (17 Dec): units **and** money figures for one product on his iPhone. Owner devices only. Not part of Help.
 Staff will later get a units-only look-up through Help (approved for after the 29 Dec pilot review; not in this PR).
 
-Split: Claude owns the SQL, the Edge route and their tests (this PR). Codex owns the screen in `index.html`.
+Claude built the SQL, the Edge route and the screen (Josh said "Go ahead" / "Build", 17 Dec). The screen is a self-contained block in `index.html` (`itemSalesScreen`, `itemSalesFind`, `itemSalesShow`) plus one owner-only button in Josh -> More.
 Release on Josh's yes: SQL `20270105_item_sales`, then Edge v50 from the Mac, then merge.
 
 ## Find the product (existing)
@@ -31,6 +31,7 @@ Release on Josh's yes: SQL `20270105_item_sales`, then Edge v50 from the Mac, th
 - Refunds are not deducted (`refunds_included: false`): say "before refunds" near the money.
 - No margin: sales lines carry no cost.
 
-## Suggested screen (Codex's call)
-Josh -> More -> Item sales. Search box, then one card: name, Last 7 days and Last 28 days (units, net $, discounts $),
-an 8-week units bar or list, sizes when there are several, footer "Up to <data_to time>. GST incl, before refunds."
+## Screen
+Josh -> More -> Item sales (owner devices only). Search box, then: 7 and 28 days (units, net $, discounts $), 28-day gross, GST and
+number of sales, 8 weekly unit bars, sizes when there are several, footer with the fetch time (Melbourne), GST incl, before refunds.
+Check: `docs/item-sales/item-sales-mobile.mjs` (27 checks at 320/375/820, staff device, unlinked, not set up, escaping).
