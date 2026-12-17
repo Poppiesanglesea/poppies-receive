@@ -2,7 +2,7 @@
 """Synthetic browser check of Josh's reply box on waiting set-ups (17 Dec 2026). Real Chrome at iPhone size, the page from
 this repo, every request answered here with made-up data. No network, no keys, no production data.
    python3 scripts/smoke-setup-reply.py [screenshot-dir]"""
-import json, pathlib, sys
+import json, os, pathlib, sys
 from playwright.sync_api import sync_playwright
 html = (pathlib.Path(__file__).parent.parent / 'index.html').read_text()
 shots = sys.argv[1] if len(sys.argv) > 1 else None
@@ -27,7 +27,8 @@ def route(r):
     elif '/owner/awaiting' in u: body = []
     r.fulfill(body=json.dumps(body), content_type='application/json', headers=head)
 with sync_playwright() as p:
-    b = p.chromium.launch(channel='chrome', args=['--no-sandbox'])
+    exe = os.environ.get('CHROME_PATH')   # e.g. /opt/pw-browsers/chromium where Chrome isn't installed
+    b = p.chromium.launch(executable_path=exe, args=['--no-sandbox']) if exe else p.chromium.launch(channel='chrome', args=['--no-sandbox'])
     pg = b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True).new_page()
     pg.on('pageerror', lambda e: errors.append(str(e))); pg.route('**/*', route)
     pg.goto('https://app.test/'); pg.evaluate("OWNER='a'.repeat(48);KEY='b'.repeat(48);needsScreen('setup')")

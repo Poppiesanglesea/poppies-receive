@@ -71,7 +71,7 @@ test('internal set-up errors are not shown', async () => {
 });
 
 // ---- new-stock-setup v9
-function setup({ status = 'needs_josh', plan = VAR, lost = false, decision = VAR } = {}) {
+function setup({ status = 'needs_josh', plan = VAR, lost = false, decision = VAR, receipt = null } = {}) {
   let handler; const writes = [], rpcs = [], ai = [];
   const src = stripTypeScriptTypes(read('supabase/functions/new-stock-setup/index.ts').replace(/^import .*createClient.*;$/m, ''));
   const SB = {
@@ -83,7 +83,7 @@ function setup({ status = 'needs_josh', plan = VAR, lost = false, decision = VAR
       then(res, rej) { let data = null;
         if (op !== 'select') { writes.push({ table, op, body }); data = table === 'new_stock_lines' && sel === 'id' ? (lost ? [] : [{ id: 7 }]) : null; }
         else if (table === 'new_stock_lines') data = /^status$/.test(sel || '') ? [{ status: 'known' }] : { id: 7, line_no: 2, receipt_id: 'r', status, input: { description: 'D', invoice_unit_cost_ex: 17.04, staff_units_per_invoice_unit: 6 }, decision };
-        else if (table === 'delivery_receipts') data = { supplier: 'Ceres', department: 'Grocer', photo_paths: [] };
+        else if (table === 'delivery_receipts') data = receipt ?? { supplier: 'Ceres', department: 'Grocer', photo_paths: [] };
         else if (table === 'app_config') data = { value: 'live' }; else if (table === 'delivery_tasks') data = [];
         return Promise.resolve({ data, error: null }).then(res, rej); } }; return q; } };
   vm.runInNewContext(src, { createClient: () => SB, Deno: { env: { get: () => 'synthetic-hook' }, serve: f => { handler = f; } }, Response, Request, JSON, Date, Number, String, Object, Promise, Math, btoa, Uint8Array,
@@ -111,4 +111,20 @@ test('confirm works only for a linked match or not stock, never for a new produc
 test('staff lines cannot carry josh_ fields, and the staff prompt is unchanged by the owner rules', () => {
   const s = read('supabase/functions/new-stock-setup/index.ts');
   assert.match(s, /input: noJosh\(l\)/); assert.match(s, /withNote \? SYSTEM \+ JOSH_RULES : SYSTEM/);
+});
+
+test('a staff submission carrying josh_ fields is saved without them', async () => {
+  const a = setup({ receipt: { id: 'r', status: 'submitted', supplier: 'Ceres', department: 'Grocer', photo_paths: [],
+    submitted_lines: [{ description: 'D', josh_match: true, josh_note: 'make it', josh_ok: true, staff_units_per_invoice_unit: 6 }] } });
+  await a.req({ receipt_id: 'r' });
+  const ins = a.writes.find(w => w.table === 'new_stock_lines' && w.op === 'insert'); assert.ok(ins);
+  assert.deepEqual(JSON.parse(JSON.stringify(ins.body)), [{ receipt_id: 'r', line_no: 1, input: { description: 'D', staff_units_per_invoice_unit: 6 } }]);
+});
+test('a second price or confirm tap on a line already taken is refused and runs nothing', async () => {
+  for (const b of [{ line_id: 7, josh_price: 5.5 }, { line_id: 7, josh_ok: true }]) {
+    const a = setup({ lost: true, decision: { action: 'known', existing_stock_item_id: 5 } }); const r = await a.req(b);
+    assert.equal(r.status, 409); assert.ok(!a.rpcs.some(x => x.name === 'new_stock_apply'));
+  }
+  const a = setup({ decision: { action: 'known', existing_stock_item_id: 5 } }); assert.equal((await a.req({ line_id: 7, josh_price: 5.5 })).status, 200);
+  assert.ok(a.rpcs.some(x => x.name === 'new_stock_apply'));
 });

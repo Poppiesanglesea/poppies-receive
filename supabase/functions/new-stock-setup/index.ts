@@ -4,6 +4,7 @@
 //   { line_id, josh_ok } confirms a plan that needs no price (already in Square, or not stock). Both arrive only through the
 //   owner-key function owner-setup-reply. Staff input can never carry josh_* fields. The AI may also name a tile's blank
 //   original option (blank_sibling_name), used by new_stock_name_blank().
+//   The josh_price and josh_ok writes only take a line that is still needs_josh, so a second tap gets 409 and runs nothing.
 // v8, 10 Dec 2026 (Josh: "automate and harden" after the Biodynamic sweet potato sat
 //   waiting on Josh with nobody told). v8: the AI names WHAT a person must check (doubt) when it is under 0.8; each
 //   count job that started a set-up gets the receipt's setup_status (staff see "Waiting on Josh", not "being set up");
@@ -286,7 +287,9 @@ Deno.serve(async (req) => {
     if (p.line_id && p.josh_price != null) {
       const l = must("read line", await SB.from("new_stock_lines").select("id, receipt_id, status, decision, delivery_receipts!inner(is_fixture)").eq("delivery_receipts.is_fixture", false).eq("id", Number(p.line_id)).maybeSingle());
       if (!l || l.status !== "needs_josh") return json({ error: "line is not waiting for a price" }, 409);
-      must("save price", await SB.from("new_stock_lines").update({ josh_price: Number(p.josh_price), status: "pending" }).eq("id", l.id));
+      // v9: only if it is still waiting, so a second tap can't reopen a line the first tap already created
+      const took = must("save price", await SB.from("new_stock_lines").update({ josh_price: Number(p.josh_price), status: "pending" }).eq("id", l.id).eq("status", "needs_josh").select("id"));
+      if (!took?.length) return json({ error: "line is not waiting for a price" }, 409);
       const m = await mode();
       await runLine(l.id, m);
       const after = must("read line", await SB.from("new_stock_lines").select("status, note").eq("id", l.id).maybeSingle());
@@ -302,7 +305,8 @@ Deno.serve(async (req) => {
       if (!l || l.status !== "needs_josh") return json({ error: "This line isn't waiting any more. Refresh." }, 409);
       const act = l.decision?.action;
       if (act !== "not_stock" && !(act === "known" && l.decision?.existing_stock_item_id)) return json({ error: "This plan needs a price or a change first." }, 409);
-      must("save confirm", await SB.from("new_stock_lines").update({ input: { ...l.input, josh_match: true }, status: "pending" }).eq("id", l.id).eq("status", "needs_josh"));
+      const took = must("save confirm", await SB.from("new_stock_lines").update({ input: { ...l.input, josh_match: true }, status: "pending" }).eq("id", l.id).eq("status", "needs_josh").select("id"));
+      if (!took?.length) return json({ error: "This line isn't waiting any more. Refresh." }, 409);
       const m = await mode();
       await runLine(l.id, m);
       const after = must("read line", await SB.from("new_stock_lines").select("status, note").eq("id", l.id).maybeSingle());
