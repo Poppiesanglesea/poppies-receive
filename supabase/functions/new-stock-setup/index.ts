@@ -1,4 +1,10 @@
-// new-stock-setup — Poppie's Anglesea. v8, 10 Dec 2026 (Josh: "automate and harden" after the Biodynamic sweet potato sat
+// new-stock-setup — Poppie's Anglesea. v9, 17 Dec 2026 (Josh: wants to tell set-up what to do from his own view). v9:
+//   { line_id, josh_note } re-plans ONE waiting line with Josh's typed instruction and a suggested price. It only saves the
+//   new plan: the line stays "needs_josh" and nothing reaches Square until he sets the price (or confirms a match).
+//   { line_id, josh_ok } confirms a plan that needs no price (already in Square, or not stock). Both arrive only through the
+//   owner-key function owner-setup-reply. Staff input can never carry josh_* fields. The AI may also name a tile's blank
+//   original option (blank_sibling_name), used by new_stock_name_blank().
+// v8, 10 Dec 2026 (Josh: "automate and harden" after the Biodynamic sweet potato sat
 //   waiting on Josh with nobody told). v8: the AI names WHAT a person must check (doubt) when it is under 0.8; each
 //   count job that started a set-up gets the receipt's setup_status (staff see "Waiting on Josh", not "being set up");
 //   the 15-minute pg_cron sweep (migration 20261219_new_stock_hardening) calls { sweep } with x-poppies-sweep-key, checked
@@ -56,6 +62,7 @@ For each line decide:
 - Sizes or species of one product are variations of ONE tile, never separate tiles. Garden plants of one pot size from one supplier go on that supplier's pot-size tile (e.g. Example Nursery "Assorted 140mm Pots", variation = species). Follow how this supplier's existing items are named and grouped.
 - item_name: for new_variation copy the existing item's name exactly; for new_item "Brand - Product" unless this supplier's items use another pattern.
 - variation_name: the size/species/flavour/print; "Regular" when there is only one.
+- blank_sibling_name: only for new_variation on a tile whose ONE existing variation has a blank name: the size or type that existing product has, if this document or the owner's note states it (e.g. "680g"); otherwise null. Never guess it.
 - square_item_id and sibling_stock_item_id for new_variation (the closest sibling, same size/cost class).
 - category_id: one id from the category list (required for new_item).
 - units_per_invoice_unit: sellable units in ONE invoice unit as printed ("6 x 750ML" per carton = 6; a single pot = 1). Only from the document or staff count/note; if you cannot tell, action "unsure". Never guess pack counts.
@@ -79,6 +86,10 @@ Fresh produce (Grocer fruit, vegetables and herbs). These rules override the gen
 - Loose produce sold by weight (priced per kg at the till, like ginger, pumpkin, turmeric): sold_by_kg true, variable_weight false, units_per_invoice_unit = kg in ONE invoice unit as printed ("1KG" = 1, "10KG box" = 10, a line whose unit is KG = 1), unit_cost_ex = cost per kg. If the weight per invoice unit is not printed and staff did not record it, action "unsure".
 Staff edited the lines to match what physically arrived: their names, counts, notes and barcodes are the best evidence of WHAT arrived; the document is the best evidence of prices, codes and RRPs.`;
 
+// v9: added only when a line carries Josh's typed instruction.
+const JOSH_RULES = `
+josh_note is an instruction from the owner, typed in his own view. Follow it for what the product is, which tile it goes on, names, category, pack and whether it is stock; it overrides the general naming rules and previous_plan. previous_plan is your earlier decision: keep whatever he did not ask to change. Never invent ids: if the tile he names is not in existing_items, action "unsure" and say so in reason. reason: one short plain sentence telling him what you will now do.`;
+
 const TOOL = {
   name: "record_setup", description: "Record the set-up decision for every line.",
   input_schema: { type: "object", required: ["lines"], properties: { lines: { type: "array", items: { type: "object",
@@ -91,6 +102,7 @@ const TOOL = {
       units_per_invoice_unit: { type: ["number", "null"] }, unit_cost_ex: { type: ["number", "null"] }, taxable: { type: ["boolean", "null"] },
       rrp: { type: ["number", "null"] }, gtin: { type: ["string", "null"] }, supplier_code: { type: ["string", "null"] },
       variable_weight: { type: ["boolean", "null"] }, sold_by_kg: { type: ["boolean", "null"] },
+      blank_sibling_name: { type: ["string", "null"] },
       confidence: { type: "number" },
       doubt: { type: ["string", "null"], enum: ["product", "tile", "name", "pack", "cost", "duplicate", "price", "other", null] },
       reason: { type: "string" },
@@ -119,13 +131,81 @@ async function runLine(id: number, m: string): Promise<boolean> {
   }
 }
 
+// Fields only Josh's own routes may set: never accepted from a staff submission.
+function noJosh(l: Record<string, unknown>) { return Object.fromEntries(Object.entries(l).filter(([k]) => !k.startsWith("josh_"))); }
+
+// deno-lint-ignore no-explicit-any
+type Decision = { line_no: number; action?: string; reason?: string; [k: string]: any };
+// deno-lint-ignore no-explicit-any
+async function askClaude(rec: any, canon: string | null, lines: Record<string, unknown>[], withNote = false): Promise<{ decisions: Decision[]; cands: any[]; cats: any[] }> {
+  if (!ANTHROPIC_KEY) throw new Error("ANTHROPIC_API_KEY not set");
+  const [candR, catR, supR] = await Promise.all([
+    SB.rpc("new_stock_candidates", { p_supplier: rec.supplier, p_department: rec.department }),
+    SB.rpc("new_stock_categories", { p_department: rec.department }),
+    SB.from("suppliers").select("prices_include_gst").eq("name", canon).maybeSingle(),
+  ]);
+  const cands = must("new_stock_candidates", candR);
+  const cats = must("new_stock_categories", catR);
+  const supRow = must("read supplier", supR);
+  const content: unknown[] = [];
+  const folder = (rec.photo_paths?.[0] ?? "").split("/").slice(0, 2).join("/");
+  const dl = folder ? await SB.storage.from("delivery-photos").download(`${folder}/invoice.pdf`) : { data: null };
+  if (dl.data) content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: b64(new Uint8Array(await dl.data.arrayBuffer())) } });
+  content.push({ type: "text", text: JSON.stringify({
+    supplier: canon, department: rec.department, supplier_prices_include_gst: supRow?.prices_include_gst ?? null,
+    invoice_number: rec.staff_edits?.invoice_number ?? null,
+    lines,
+    existing_items: cands ?? [], categories: cats ?? [],
+  }) });
+  const resp = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: MODEL, max_tokens: 8000, system: withNote ? SYSTEM + JOSH_RULES : SYSTEM, tools: [TOOL], tool_choice: { type: "auto" }, messages: [{ role: "user", content }] }),
+  });
+  if (!resp.ok) throw new Error(`anthropic ${resp.status}: ${(await resp.text()).slice(0, 300)}`);
+  const body = await resp.json();
+  const tu = (body.content ?? []).find((b: { type: string }) => b.type === "tool_use");
+  const decisions = (tu?.input?.lines ?? []) as Decision[];
+  return { decisions, cands: (cands ?? []) as any[], cats: (cats ?? []) as any[] };
+}
+
+// v9: re-plan one waiting line with Josh's instruction. Saves a plan only; creates nothing.
+async function replanLine(id: number, note: string) {
+  const l = must("read line", await SB.from("new_stock_lines").select("id, line_no, receipt_id, status, input, decision, delivery_receipts!inner(is_fixture)").eq("delivery_receipts.is_fixture", false).eq("id", id).maybeSingle());
+  if (!l || l.status !== "needs_josh") return json({ error: "This line isn't waiting any more. Refresh." }, 409);
+  const rec = must("read receipt", await SB.from("delivery_receipts").select("*").eq("id", l.receipt_id).maybeSingle());
+  if (!rec) return json({ error: "Couldn't find this delivery." }, 404);
+  const canon = must("canonical_supplier", await SB.rpc("canonical_supplier", { p: rec.supplier })) as string | null;
+  const input = { ...noJosh(l.input as Record<string, unknown>), josh_note: note };
+  const { decisions, cands, cats } = await askClaude(rec, canon, [{ line_no: l.line_no, ...input, previous_plan: l.decision }], true);
+  const d = decisions.find((x) => x.line_no === l.line_no);
+  if (!d) return json({ error: "Claude didn't come back with a plan. Try again." }, 502);
+  let price: unknown = null;
+  if ((d.action === "new_item" || d.action === "new_variation") && !d.variable_weight) {
+    // the same rule new_stock_apply uses, so the price box starts with it; Josh still has to tap
+    const path = d.action === "new_item" ? cats.find((c) => c.id === d.category_id)?.path : cands.find((c) => c.square_item_id === d.square_item_id)?.category;
+    const staffUnits = Number((input as Record<string, unknown>).staff_units_per_invoice_unit), unitCost = Number((input as Record<string, unknown>).invoice_unit_cost_ex);
+    const cost = staffUnits > 0 && unitCost > 0 ? Math.round(unitCost / staffUnits * 10000) / 10000 : d.unit_cost_ex ?? null;
+    const category = typeof path === "string" ? path.split(" > ").pop() : null;
+    const produce = rec.department === "Grocer" && /^(fruit|vegetables|produce)/i.test(category ?? "");
+    price = must("suggest_new_item_price", await SB.rpc("suggest_new_item_price", { p_department: rec.department, p_supplier: canon, p_unit_cost_ex: cost,
+      p_taxable: produce ? false : d.taxable ?? true, p_category: category, p_rrp: d.rrp ?? null, p_sibling_stock_item_id: d.sibling_stock_item_id ?? null, p_variable_weight: false }));
+  }
+  // only if it is still waiting: a price tapped meanwhile wins
+  const saved = must("save plan", await SB.from("new_stock_lines").update({ input, decision: d, price, josh_price: null, note: d.reason ?? null, decided_at: new Date().toISOString() })
+    .eq("id", l.id).eq("status", "needs_josh").select("id"));
+  if (!saved?.length) return json({ error: "This line changed while Claude was working. Refresh." }, 409);
+  await logRun(1, 0, `NEW-STOCK-SETUP line ${l.id} re-planned from Josh's note: ${d.action}`);
+  return json({ ok: true, decision: d, price });
+}
+
 async function setupReceipt(receiptId: string) {
   const rec = must("read receipt", await SB.from("delivery_receipts").select("*").eq("id", receiptId).maybeSingle());
   if (rec?.is_fixture) return { skipped: "fixture" };
   if (!rec || rec.status !== "submitted") return { error: "receipt not submitted" };
   const lines = (rec.submitted_lines ?? []) as Record<string, unknown>[];
   const existing = must("read lines", await SB.from("new_stock_lines").select("line_no").eq("receipt_id", receiptId));
-  if (!existing?.length) must("insert lines", await SB.from("new_stock_lines").insert(lines.map((l, i) => ({ receipt_id: receiptId, line_no: i + 1, input: l }))));
+  if (!existing?.length) must("insert lines", await SB.from("new_stock_lines").insert(lines.map((l, i) => ({ receipt_id: receiptId, line_no: i + 1, input: noJosh(l) }))));
   const m = await mode();
   const canon = must("canonical_supplier", await SB.rpc("canonical_supplier", { p: rec.supplier })) as string | null;
 
@@ -137,34 +217,7 @@ async function setupReceipt(receiptId: string) {
   const forClaude = (rows ?? []).filter((r) => r.status === "pending" && !r.decision);
 
   if (forClaude.length) {
-    if (!ANTHROPIC_KEY) throw new Error("ANTHROPIC_API_KEY not set");
-    const [candR, catR, supR] = await Promise.all([
-      SB.rpc("new_stock_candidates", { p_supplier: rec.supplier, p_department: rec.department }),
-      SB.rpc("new_stock_categories", { p_department: rec.department }),
-      SB.from("suppliers").select("prices_include_gst").eq("name", canon).maybeSingle(),
-    ]);
-    const cands = must("new_stock_candidates", candR);
-    const cats = must("new_stock_categories", catR);
-    const supRow = must("read supplier", supR);
-    const content: unknown[] = [];
-    const folder = (rec.photo_paths?.[0] ?? "").split("/").slice(0, 2).join("/");
-    const dl = folder ? await SB.storage.from("delivery-photos").download(`${folder}/invoice.pdf`) : { data: null };
-    if (dl.data) content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: b64(new Uint8Array(await dl.data.arrayBuffer())) } });
-    content.push({ type: "text", text: JSON.stringify({
-      supplier: canon, department: rec.department, supplier_prices_include_gst: supRow?.prices_include_gst ?? null,
-      invoice_number: rec.staff_edits?.invoice_number ?? null,
-      lines: forClaude.map((r) => ({ line_no: r.line_no, ...(r.input as object) })),
-      existing_items: cands ?? [], categories: cats ?? [],
-    }) });
-    const resp = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 8000, system: SYSTEM, tools: [TOOL], tool_choice: { type: "auto" }, messages: [{ role: "user", content }] }),
-    });
-    if (!resp.ok) throw new Error(`anthropic ${resp.status}: ${(await resp.text()).slice(0, 300)}`);
-    const body = await resp.json();
-    const tu = (body.content ?? []).find((b: { type: string }) => b.type === "tool_use");
-    const decisions = (tu?.input?.lines ?? []) as { line_no: number }[];
+    const { decisions } = await askClaude(rec, canon, forClaude.map((r) => ({ line_no: r.line_no, ...(r.input as object) })));
     for (const r of forClaude) {
       const d = decisions.find((x) => x.line_no === r.line_no) ?? { action: "unsure", confidence: 0, reason: "no decision returned" };
       must(`save decision line ${r.id}`, await SB.from("new_stock_lines").update({ decision: d, decided_at: new Date().toISOString() }).eq("id", r.id));
@@ -234,6 +287,22 @@ Deno.serve(async (req) => {
       const l = must("read line", await SB.from("new_stock_lines").select("id, receipt_id, status, decision, delivery_receipts!inner(is_fixture)").eq("delivery_receipts.is_fixture", false).eq("id", Number(p.line_id)).maybeSingle());
       if (!l || l.status !== "needs_josh") return json({ error: "line is not waiting for a price" }, 409);
       must("save price", await SB.from("new_stock_lines").update({ josh_price: Number(p.josh_price), status: "pending" }).eq("id", l.id));
+      const m = await mode();
+      await runLine(l.id, m);
+      const after = must("read line", await SB.from("new_stock_lines").select("status, note").eq("id", l.id).maybeSingle());
+      return json({ result: after, summary: await summarise(l.receipt_id, m) });
+    }
+    if (p.line_id && p.josh_note != null) {
+      const note = String(p.josh_note).trim();
+      if (note.length < 3 || note.length > 600) return json({ error: "Type what to change (up to 600 characters)." }, 400);
+      return await replanLine(Number(p.line_id), note);
+    }
+    if (p.line_id && p.josh_ok === true) {
+      const l = must("read line", await SB.from("new_stock_lines").select("id, receipt_id, status, input, decision, delivery_receipts!inner(is_fixture)").eq("delivery_receipts.is_fixture", false).eq("id", Number(p.line_id)).maybeSingle());
+      if (!l || l.status !== "needs_josh") return json({ error: "This line isn't waiting any more. Refresh." }, 409);
+      const act = l.decision?.action;
+      if (act !== "not_stock" && !(act === "known" && l.decision?.existing_stock_item_id)) return json({ error: "This plan needs a price or a change first." }, 409);
+      must("save confirm", await SB.from("new_stock_lines").update({ input: { ...l.input, josh_match: true }, status: "pending" }).eq("id", l.id).eq("status", "needs_josh"));
       const m = await mode();
       await runLine(l.id, m);
       const after = must("read line", await SB.from("new_stock_lines").select("status, note").eq("id", l.id).maybeSingle());
