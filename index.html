@@ -477,22 +477,66 @@ async function api(path, opts = {}, base = API) {
   // when there is one; otherwise, or if it failed, the usual request goes out.
   if (get && base === API && TODAY_B && TODAY_B.view === VIEW && TODAY_B.want.has(path)) {
     TODAY_B.want.delete(path);
-    const parts = await TODAY_B.p, x = parts && parts[path];
-    if (x && x.body && typeof x.body === "object" && x.status) {
+    const gen = READ_GEN, parts = await TODAY_B.p, x = parts && parts[path];
+    // a write landed while the bundle was on its way: its parts may predate it, so read this one again instead
+    if (gen === READ_GEN && x && x.body && typeof x.body === "object" && x.status) {
       if (x.status === 401) { noKey(); throw new Error("no key"); }
       if (x.status === 503 && !inline) busyBanner(x.body.error);
       return { ok: x.status >= 200 && x.status < 300, status: x.status, body: x.body };
     }
   }
-  if (!get) { try { localStorage.removeItem("pd_today"); } catch (e) {} }   // a change: the saved Today is out of date
+  if (!get) readsChanged();   // a change: saved Today, shared reads and any read still on its way are out of date
   try { r = await fetch(base + path, { ...fetchOpts, headers: { "content-type": "application/json", "x-device-key": KEY || "", ...(OWNER ? {"x-owner-key": OWNER} : {}) } }); }
-  catch (e) { return { ok: false, status: 0, body: { error: "No connection. Check the wifi and try again." } }; }
+  catch (e) { if (!get) readsChanged(); return { ok: false, status: 0, body: { error: "No connection. Check the wifi and try again." } }; }
+  finally { if (!get) readsChanged(); }   // again once the write has landed: a read that overlapped it may predate it
   let b = await r.json().catch(() => null);
   if (!b || typeof b !== "object") b = {};
   if (r.status === 401) { noKey(); throw new Error("no key"); }
   // 503 = the back end couldn't read its settings. The key may be fine: never show the setup screen for this.
   if (r.status === 503 && !inline) busyBanner(b && b.error);
   return { ok: r.ok, status: r.status, body: b };
+}
+// ---- Shared reads (v52, 17 Dec 2026, Claude). /deliveries and /retail-lines are read by Today, Deliveries, Back and the
+// Josh tab. One read on its way is shared (no second request), and a good answer is reused for 20 s, so switching
+// Today -> Deliveries or coming Back from a delivery doesn't read them again. Safety:
+//  * READ_GEN goes up on every write (before and after it lands) and on a key change; an answer from an older
+//    generation is never stored, saved or reused, so nothing read before a save is shown as current afterwards;
+//  * entries are per device key + owner key (no cross-role reuse); failures are never stored;
+//  * each caller gets its own copy, so one screen can't change another's data.
+const READ_TTL = 20000;
+let READ_GEN = 0, READS = new Map();
+function readsChanged() {
+  READ_GEN++; READS = new Map(); TODAY_B = null;
+  try { localStorage.removeItem("pd_today"); } catch (e) {}
+}
+function readRole() { return (OWNER ? "o" + String(OWNER).slice(0, 6) : "d") + String(KEY || "").slice(0, 6); }
+function readCopy(r) { return { ok: r.ok, status: r.status, body: r.body && typeof r.body === "object" ? JSON.parse(JSON.stringify(r.body)) : r.body }; }
+// A tapped Refresh always reads again (switching tabs and Back reuse a recent read; Refresh never does).
+function freshView() { READ_GEN++; READS = new Map(); return homeScreen(); }
+function readFresh(path) { const e = READS.get(readRole() + path); return !!e && e.gen === READ_GEN && (!!e.p || Date.now() - e.at < READ_TTL); }
+function readKeep(path, r, gen) {   // store a good answer read in generation gen (ignored if a write happened since)
+  if (gen !== READ_GEN || !r || !r.ok || !r.body || typeof r.body !== "object") return;
+  READS.set(readRole() + path, { at: Date.now(), gen, r: readCopy(r) });
+}
+async function readShared(path) {
+  // A part Today's bundle (or its saved copy) is answering goes through api() as before; only a fresh bundle answer is kept.
+  if (TODAY_B && TODAY_B.view === VIEW && TODAY_B.want.has(path)) {
+    const gen = READ_GEN, saved = TODAY_B.saved, r = await api(path);
+    if (!saved) readKeep(path, r, gen);
+    return r;
+  }
+  const k = readRole() + path, e = READS.get(k);
+  if (e && e.gen === READ_GEN && (e.p || Date.now() - e.at < READ_TTL)) {
+    if (!e.p) return readCopy(e.r);
+    const r = await e.p;
+    return e.gen === READ_GEN ? readCopy(r) : readShared(path);   // a write landed meanwhile: never hand back the older answer
+  }
+  const gen = READ_GEN;
+  const p = api(path).then(r => { const cur = READS.get(k); if (cur && cur.p === p) READS.delete(k); readKeep(path, r, gen); return r; },
+    err => { const cur = READS.get(k); if (cur && cur.p === p) READS.delete(k); throw err; });
+  READS.set(k, { gen, p });
+  const r = await p;
+  return gen === READ_GEN ? readCopy(r) : readShared(path);
 }
 // RETRY: the current screen's read-only loader (set by screens that only read). Write screens leave it null.
 let RETRY = null;
@@ -508,7 +552,7 @@ function loadErr(r, what, retryCall) {
   const msg = r && r.status === 0 ? "No connection." : r && r.status === 503 ? "The app can't reach its settings right now." : `Couldn't load ${what}.`;
   return `<div class="note err">${esc(msg)} <button class="secondary small" onclick="${retryCall}">Try again</button></div>`;
 }
-function noKey(){ $(`<h2>This iPad isn't set up yet</h2><p>Ask Josh to open the setup link on this iPad once. After that it opens straight to the app.</p><p class="q">Opened from the home screen? Copy the setup link, paste it here and tap Set up.</p><input id="setup-link" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste setup link"><p id="setup-msg" class="q"></p><button class="primary" onclick="setupFromLink()">Set up</button>`); tabsShow(false, false); }
+function noKey(){ READ_GEN++; READS = new Map(); $(`<h2>This iPad isn't set up yet</h2><p>Ask Josh to open the setup link on this iPad once. After that it opens straight to the app.</p><p class="q">Opened from the home screen? Copy the setup link, paste it here and tap Set up.</p><input id="setup-link" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste setup link"><p id="setup-msg" class="q"></p><button class="primary" onclick="setupFromLink()">Set up</button>`); tabsShow(false, false); }
 // Home-screen web apps on iPhone/iPad keep their own storage, separate from Safari, and have no address bar,
 // so the #key= setup link can't be opened inside them. Pasting the same link here stores the same keys.
 function setupFromLink(){
@@ -668,23 +712,45 @@ function placeRestore(tab){
 }
 function startShiftJob(){
   if(workState?.view!==VIEW||document.getElementById("today-upd")?.innerHTML) return;
-  nextShiftJob(workState)?.run();
+  const w=workState, job=nextShiftJob(w);
+  if(!jobKnown(w,job)) return;   // never act on a half-known priority
+  job?.run();
+}
+// Is this next job final, given the reads still out (w.waiting)? A use-by check due now outranks everything. Retail can
+// only change a job found from deliveries through a retail Resume, which needs retail work saved on this device today,
+// so without that the next job need not wait for the slow retail read.
+function jobKnown(w,job){
+  const out=Object.keys(w?.waiting||{});
+  if(!out.length||job?.group==="dates") return true;
+  if(!job||out.some(k=>k!=="retail")) return false;
+  let work=null; try{work=wipRead().work;}catch{}
+  return job.group!=="retail"&&!(work?.type==="retail"&&work.day===melDate(0));
 }
 function workUpdate(key, value) {
   const box=document.getElementById("work-summary");
   if(!box || !workState || workState.view!==VIEW) return;
   const w=workState;
   w[key]=value;
+  // v52: reads now land at different times, so the next job waits until every read that can change its priority has
+  // answered (or failed): notes (use-by dates), retail and deliveries (resume, carried-over, next delivery). A use-by
+  // check due now outranks everything, so it can show as soon as the notes are in.
+  // todayLoaders lists the reads still out in w.waiting; each answer or failure clears its own entry.
+  const SETTLE={dates:"notes",notesFail:"notes",retail:"retail",open:"dlv",dlvFail:"dlv"};
+  if(SETTLE[key]&&w.waiting) delete w.waiting[SETTLE[key]];
+  const known=!w.waiting||!Object.keys(w.waiting).length;   // every read that can change the next job has answered
   const links=[];
   const add=(n,label,action)=>{ if(n>0) links.push('<button class="secondary small" onclick="'+action+'">'+label+' · '+n+'</button>'); };
-  const job=!document.getElementById("today-upd")?.innerHTML&&nextShiftJob(w);
+  const fresh=!document.getElementById("today-upd")?.innerHTML;
+  let job=fresh&&nextShiftJob(w);
+  if(job&&!jobKnown(w,job)) job=null;
   if(job?.group!=="dates") add(w.dates?.length,"Check dates","jumpTo('note"+Number(w.dates?.[0])+"')");
   add(w.labels,"Print labels","jumpTo('labels')");
   add(w.tasks,"Handover","jumpTo('notes-head')");
   if((key==="finished" || key==="retail") && w.open) dlvBar(w.open);
   const next=document.getElementById("shift-next");
   if(next){
-    next.innerHTML=job?'<button class="secondary" onclick="startShiftJob()">'+esc(job.title)+'</button>':"";
+    next.innerHTML=job?'<button class="secondary" onclick="startShiftJob()">'+esc(job.title)+'</button>':
+      fresh&&!known?'<p class="muted" style="margin:0 0 10px">Finding your next job…</p>':"";
   }
   const resume=job?.group!=="resume"&&w.resume;
   box.innerHTML=(resume?'<button class="secondary small" onclick="resumeWork()">Resume · '+esc(resume.supplier)+'</button>':"")+
@@ -804,7 +870,7 @@ var requestedQuestion;
 function openQuestion(id){ requestedQuestion=id;goTab("today"); }
 
 function shiftStart() {
-  return `<div class="shift-head"><h2>Today</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div>`;
+  return `<div class="shift-head"><h2>Today</h2><button class="secondary small" onclick="freshView()">Refresh</button></div>`;
 }
 function openEnquiries() { if(goTab("stock")!==false) jumpTo("enquiry-head"); }
 // Staff quick guides. Local copy only, no network, no model-supplied actions.
@@ -924,38 +990,72 @@ function todayTab() {
 let TODAY_B = null;
 const TODAY_KEEP = 12 * 3600 * 1000;
 function todayRange() { const from = calAdd(melDate(0), -14); return { from, to: calAdd(from, 41) }; }   // = loadCalStrip's range
-function todayWant(r) { return new Set(["/notes", "/deliveries", "/retail-lines", "/shift", `/calendar?from=${r.from}&to=${r.to}`]); }
+// v52: retail matching (the slowest read) is never in the bundle, so it can't hold up notes, deliveries, labels or the
+// calendar: it is read on its own, side by side. /deliveries is left out too when a fresh shared read already has it.
+function todaySkip() { return ["/retail-lines", ...(readFresh("/deliveries") ? ["/deliveries"] : [])]; }
+function todayWant(r, skip = []) {
+  return new Set(["/notes", "/deliveries", "/retail-lines", "/shift", `/calendar?from=${r.from}&to=${r.to}`].filter(p => !skip.includes(p)));
+}
 function todayLoaders() {
-  workState={view:VIEW};
+  workState={view:VIEW,waiting:{notes:1,retail:1,dlv:1}};
   const next=document.getElementById("shift-next"); if(next) next.innerHTML="";
   const panel=document.getElementById("work-summary");
   if(panel) panel.innerHTML="";
   loadNotes(); loadRetail(); loadDeliveries(); loadShiftBits(); loadCalStrip();
 }
-async function todayFetch(r) {
-  const res = await api(`/today?from=${r.from}&to=${r.to}`, { inline: true });
+// The saved copy is written only from the newest bundle started (an older reply arriving late never overwrites a newer
+// one) and only if nothing was saved meanwhile (READ_GEN unchanged: a write in between means the reply may predate it).
+let TODAY_SEQ = 0, TODAY_SAVED_SEQ = 0;
+function todayWho() { return (OWNER ? "o" : "d") + String(KEY || "").slice(0, 6); }
+async function todayFetch(r, skip = []) {
+  const gen = READ_GEN, seq = ++TODAY_SEQ;
+  const res = await api(`/today?from=${r.from}&to=${r.to}` + (skip.length ? "&skip=" + skip.join(",") : ""), { inline: true });
   if (!res.ok || !res.body || !res.body.parts || typeof res.body.parts !== "object") return null;
-  try { localStorage.setItem("pd_today", JSON.stringify({ at: Date.now(), who: (OWNER ? "o" : "d") + String(KEY || "").slice(0, 6), range: r, parts: res.body.parts })); } catch (e) {}
-  return res.body.parts;
+  const parts = res.body.parts;
+  if (gen === READ_GEN && seq > TODAY_SAVED_SEQ) {
+    TODAY_SAVED_SEQ = seq;
+    const keep = { ...parts };
+    for (const p of skip) delete keep[p];   // an older server may still send them; they are read separately
+    const old = todaySavedRaw(r);
+    if (old && old.parts["/retail-lines"] && old.gen === gen) keep["/retail-lines"] = old.parts["/retail-lines"];
+    try { localStorage.setItem("pd_today", JSON.stringify({ at: Date.now(), who: todayWho(), range: r, gen, parts: keep })); } catch (e) {}
+  }
+  return parts;
+}
+// Retail matching joins the saved copy when it lands, under the same rules (same generation, nothing saved since).
+function todaySavePart(path, body, gen) {
+  if (gen !== READ_GEN) return;
+  const r = todayRange(), s = todaySavedRaw(r);
+  const base = s && s.gen === gen ? s : { at: Date.now(), who: todayWho(), range: r, gen, parts: {} };
+  base.parts[path] = { status: 200, body };
+  try { localStorage.setItem("pd_today", JSON.stringify(base)); } catch (e) {}
+}
+function todaySavedRaw(r) {
+  let s = null; try { s = JSON.parse(localStorage.getItem("pd_today") || "null"); } catch (e) { s = null; }
+  if (!s || !s.parts || typeof s.parts !== "object" || !(Date.now() - s.at < TODAY_KEEP) || s.who !== todayWho()
+      || !s.range || s.range.from !== r.from) return null;
+  return s;
 }
 function todaySaved(r) {
-  let s = null; try { s = JSON.parse(localStorage.getItem("pd_today") || "null"); } catch (e) { s = null; }
-  if (!s || !s.parts || !(Date.now() - s.at < TODAY_KEEP) || s.who !== (OWNER ? "o" : "d") + String(KEY || "").slice(0, 6)
-      || !s.range || s.range.from !== r.from) return null;
+  const s = todaySavedRaw(r);
+  if (!s) return null;
   // signed photo links last an hour: leave them out of an older copy rather than show broken pictures
   if (Date.now() - s.at > 50 * 60 * 1000) { const n = s.parts["/notes"]; if (n && n.body) for (const k of ["open", "done_today"]) for (const x of (n.body[k] || [])) delete x.photo_url; }
   return s.parts;
 }
 async function todayLoad() {
-  const v = VIEW, r = todayRange(), saved = todaySaved(r);
-  if (!saved) { TODAY_B = { view: v, want: todayWant(r), p: todayFetch(r) }; todayLoaders(); return; }
-  TODAY_B = { view: v, want: todayWant(r), p: Promise.resolve(saved) };
+  const v = VIEW, gen = READ_GEN, r = todayRange(), saved = todaySaved(r), skip = todaySkip();
+  const fresh = todayFetch(r, skip);
+  if (!saved) { TODAY_B = { view: v, want: todayWant(r, skip), p: fresh }; todayLoaders(); return; }
+  TODAY_B = { view: v, saved: true, want: new Set([...todayWant(r)].filter(p => saved[p])), p: Promise.resolve(saved) };
   todayLoaders();
+  readShared("/retail-lines").catch(() => {});   // start the fresh retail read now, beside the bundle
   const u = document.getElementById("today-upd"); if (u) u.innerHTML = `<p class="muted" style="margin:0 0 10px">Updating…</p>`;
-  const fresh = await todayFetch(r);
+  const parts = await fresh;
   if (v !== VIEW) return;   // left Today meanwhile
   const u2 = document.getElementById("today-upd"); if (u2) u2.innerHTML = "";
-  TODAY_B = { view: v, want: todayWant(r), p: Promise.resolve(fresh) };   // fresh null: each part loads on its own
+  // parts null, or a write landed meanwhile (the reply may predate it): each part loads on its own
+  TODAY_B = gen === READ_GEN ? { view: v, want: todayWant(r, skip), p: Promise.resolve(parts) } : null;
   todayLoaders();
 }
 // Deliveries: Deliveries to finish (moved here from Today, 16 Dec 2026), New delivery (department picker), Supplier claims
@@ -1641,7 +1741,7 @@ async function joshTab() {
   const ready = OWNER_OK === true;
   for (const key of Object.keys(JOSH_N)) JOSH_N[key]=null;
   JOSH_N.square=null;
-  $(`<div class="shift-head"><h2>Josh only</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div><section id="owner-attention" aria-label="Needs your attention"></section><div id="owner-handover"></div><section id="grocer-inbox" aria-label="Owner inbox"></section><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
+  $(`<div class="shift-head"><h2>Josh only</h2><button class="secondary small" onclick="freshView()">Refresh</button></div><section id="owner-attention" aria-label="Needs your attention"></section><div id="owner-handover"></div><section id="grocer-inbox" aria-label="Owner inbox"></section><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
   RETRY = homeScreen;
   const v = VIEW;
   if (ready) { drawJoshButtons(); joshCounts(v); }
@@ -1990,14 +2090,16 @@ let RETAIL = { cards: [], staff: [] }, retailForm = null;
 async function loadRetail() {
   const v = VIEW;
   if (TAB !== "today" && TAB !== "deliveries") return;
-  const r = await api("/retail-lines");
+  const gen = READ_GEN, fromSaved = !!(TODAY_B && TODAY_B.view === v && TODAY_B.saved && TODAY_B.want.has("/retail-lines"));
+  const r = await readShared("/retail-lines");
+  if (TAB === "today" && !fromSaved && r.ok && Array.isArray(r.body?.cards)) todaySavePart("/retail-lines", r.body, gen);
   if (v !== VIEW) return;
   const warning = TAB === "today" && document.getElementById("retail-warning");
   if (!r.ok || !Array.isArray(r.body?.cards)) {
     if (warning) {
       warning.innerHTML = loadErr({}, "retail matches", "loadRetail()");
-      workUpdate("retail", []);
     }
+    workUpdate("retail", []);   // a failed read still settles, so the next job is never held forever
     if (FIN.view === v) { FIN.retail = { err: r }; drawFinish(); }
     return;
   }
@@ -2360,7 +2462,7 @@ function unitWord(u, n) {
 // Replace the Deliveries data only with a well-formed reply: a malformed or partial read never wipes what is shown.
 let DLV_AT = 0;   // when DLV was last read; Price decisions reuses a read from the last 30 s (e.g. the Josh tab's)
 async function fetchDeliveries() {
-  const r = await api("/deliveries");
+  const r = await readShared("/deliveries");
   if (r.ok && r.body && typeof r.body === "object" && Array.isArray(r.body.cards)) { DLV = r.body; DLV_AT = Date.now(); ownerSeen(DLV.owner === true); return true; }
   return false;
 }
@@ -2370,18 +2472,19 @@ async function loadDeliveries() {
   if (TAB !== "today" && TAB !== "deliveries") return;
   if (!(await fetchDeliveries())) {
     if (v !== VIEW) return;
-    dlvBar(null);
+    dlvBar(null); workUpdate("dlvFail", true);
     if (FIN.view === v) { FIN.dlv = { err: {} }; drawFinish(); }
     return;
   }
   if (v !== VIEW) return; // navigated away while loading
   const open=deliveryQueue(DLV.cards).filter(c=>!c.practice);
+  // resume first, then the bar: the bar settles the deliveries read, and the next job must already know about resume
+  const resume=resumeCandidate("delivery",open);
+  if(resume && !document.getElementById("today-upd")?.innerHTML) workUpdate("resume",resume);
   dlvBar(open);
   for(const c of DLV.cards) for(const t of jobs(c,["count"])) {
     if(t.status!=="open" && COUNT_DRAFT[t.id]){delete COUNT_DRAFT[t.id];countDraftKeep();}
   }
-  const resume=resumeCandidate("delivery",open);
-  if(resume && !document.getElementById("today-upd")?.innerHTML) workUpdate("resume",resume);
   if (FIN.view === v) { FIN.dlv = true; drawFinish(); }
 }
 // 16 Dec 2026 (Josh): staff couldn't find Deliveries to finish on Today, so it lives at the top of the Deliveries tab:
@@ -4520,7 +4623,7 @@ async function loadNotes() {
   if (ok && v !== VIEW) return noteFormNamesArrived();
   const box = document.getElementById("notes");
   if (v !== VIEW || !box) return;
-  if (!ok) { box.innerHTML = loadErr(r, "the notes", "loadNotes()"); return; }
+  if (!ok) { box.innerHTML = loadErr(r, "the notes", "loadNotes()"); workUpdate("notesFail", true); return; }
   drawNotes();
   if(requestedQuestion && !document.getElementById("today-upd")?.innerHTML){
     if(NOTES.open.some(n=>n.id===requestedQuestion)) jumpTo("note"+requestedQuestion);
@@ -5349,7 +5452,7 @@ async function saveLabel(id, printed, revision, button) {
     const msg=document.getElementById("print-result");
     if(!r.ok || r.body?.ok!==true) {
       button.disabled=false;
-      if(msg) msg.innerHTML='<div class="note err">'+(r.body?.check_required?"Some items on this delivery need checking with Josh before printing. ":"")+'Refresh Today to check the latest label status before trying again. <button class="secondary small" onclick="homeScreen()">Refresh</button></div>';
+      if(msg) msg.innerHTML='<div class="note err">'+(r.body?.check_required?"Some items on this delivery need checking with Josh before printing. ":"")+'Refresh Today to check the latest label status before trying again. <button class="secondary small" onclick="freshView()">Refresh</button></div>';
       return;
     }
     await loadShiftBits(printed?"Marked printed. Undo under Printed labels.":"Back on the print list.");

@@ -370,7 +370,9 @@ test('Retail deliveries to finish: open lines offer Match and Set up only, no As
 test('Today: one /today request instead of five when the server has it', async () => {
   const a = tabsPage({ today: true }); await tick(10);
   const gets = a.calls.filter(c => c.method === 'GET').map(c => c.path.replace(/\?.*/, ''));
-  assert.deepEqual(gets, ['/today']);
+  // v52: retail matching is read beside the bundle (never inside it), so it can't hold up the rest of Today.
+  assert.deepEqual(gets.sort(), ['/retail-lines', '/today']);
+  assert.match(a.calls.find(c => c.path.startsWith('/today')).path, /skip=\/retail-lines/);
   assert.match(a.el('dlv-bar').innerHTML, /3 jobs on 2 deliveries to finish/);
   assert.match(a.el('notes').innerHTML, /Till 2 sticky/);
   assert.ok(a.ls.pd_today, 'saved on the device');
@@ -409,7 +411,7 @@ test('Today: a saved copy older than 12 hours, or from another key, is not used'
 
 test('Today task sections use existing reads, distinguish errors from zero and highlight due dates', async () => {
   const a = tabsPage({today:true}); await tick();
-  assert.equal(a.calls.length,1);
+  assert.equal(a.calls.length,2,'the bundle plus retail matching beside it');
   assert.doesNotMatch(a.app(),/shift-links|week-fold|Produce prices|Customer enquiries/);
   assert.match(a.app(),/id="calstrip"[\s\S]*calendarScreen\(\)">Open calendar[\s\S]*goTab\('stock'\)">Low stock[\s\S]*Notes for next shift/);
   assert.match(a.el('calstrip').innerHTML,/Coming up[\s\S]*class="mini-day"/);
@@ -584,7 +586,7 @@ test('Leaving a job returns to the same tab, open folds and scroll position; a t
 
 test('Today warns independently on a retail failure and clears after retry', async () => {
   const a = tabsPage(); await tick();
-  await a.run('const realApi=api; api=async()=>({ok:false,status:500}); loadRetail()');
+  await a.run('const realApi=api; api=async()=>({ok:false,status:500}); READS=new Map(); loadRetail()');   // a new read that fails
   assert.match(a.el('retail-warning').innerHTML,/retail matches[\s\S]*loadRetail\(\)">Try again/);
   assert.match(a.el('dlv-bar').innerHTML,/1 job on 1 delivery/);
   a.run('dlvBar([])');

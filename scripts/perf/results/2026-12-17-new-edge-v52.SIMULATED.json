@@ -1,0 +1,360 @@
+{
+ "page": "this PR index.html",
+ "edge": "v52",
+ "at": "2026-12-17T09:46:40.076Z",
+ "results": [
+  {
+   "profile": "normal",
+   "device": "phone",
+   "scenario": "cold",
+   "trials": 5,
+   "first_ms": 921,
+   "job_ms": 921,
+   "finish_ms": null,
+   "full_ms": 1330,
+   "requests": 2,
+   "final_job": "Carried over \u00b7 Syn Dairy",
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/today",
+    "/retail-lines"
+   ]
+  },
+  {
+   "profile": "normal",
+   "device": "phone",
+   "scenario": "returning",
+   "trials": 5,
+   "first_ms": 810,
+   "job_ms": 810,
+   "finish_ms": null,
+   "full_ms": 1273,
+   "requests": 2,
+   "final_job": "Carried over \u00b7 Syn Dairy",
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/today",
+    "/retail-lines"
+   ]
+  },
+  {
+   "profile": "normal",
+   "device": "phone",
+   "scenario": "deliveries",
+   "trials": 5,
+   "first_ms": null,
+   "job_ms": null,
+   "finish_ms": 64,
+   "full_ms": 777,
+   "requests": 2,
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/recent",
+    "/recent-deliveries"
+   ]
+  },
+  {
+   "profile": "normal",
+   "device": "phone",
+   "scenario": "back",
+   "trials": 5,
+   "first_ms": null,
+   "job_ms": null,
+   "finish_ms": -4,
+   "full_ms": -4,
+   "requests": 2,
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/recent",
+    "/recent-deliveries"
+   ]
+  },
+  {
+   "profile": "normal",
+   "device": "phone",
+   "scenario": "josh",
+   "trials": 5,
+   "first_ms": null,
+   "job_ms": null,
+   "finish_ms": null,
+   "full_ms": 840,
+   "requests": 8,
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/owner/attention",
+    "/owner/grocer-inbox",
+    "/notes",
+    "/owner/needs",
+    "/owner/awaiting",
+    "/owner/awaiting-retail",
+    "/claims",
+    "/garden/unmatched"
+   ]
+  },
+  {
+   "profile": "normal",
+   "device": "ipad",
+   "scenario": "cold",
+   "trials": 5,
+   "first_ms": 884,
+   "job_ms": 884,
+   "finish_ms": null,
+   "full_ms": 1289,
+   "requests": 2,
+   "final_job": "Carried over \u00b7 Syn Dairy",
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/today",
+    "/retail-lines"
+   ]
+  },
+  {
+   "profile": "normal",
+   "device": "ipad",
+   "scenario": "returning",
+   "trials": 5,
+   "first_ms": 813,
+   "job_ms": 813,
+   "finish_ms": null,
+   "full_ms": 1291,
+   "requests": 2,
+   "final_job": "Carried over \u00b7 Syn Dairy",
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/today",
+    "/retail-lines"
+   ]
+  },
+  {
+   "profile": "normal",
+   "device": "ipad",
+   "scenario": "deliveries",
+   "trials": 5,
+   "first_ms": null,
+   "job_ms": null,
+   "finish_ms": 55,
+   "full_ms": 767,
+   "requests": 2,
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/recent",
+    "/recent-deliveries"
+   ]
+  },
+  {
+   "profile": "normal",
+   "device": "ipad",
+   "scenario": "back",
+   "trials": 5,
+   "first_ms": null,
+   "job_ms": null,
+   "finish_ms": 6,
+   "full_ms": 6,
+   "requests": 2,
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/recent",
+    "/recent-deliveries"
+   ]
+  },
+  {
+   "profile": "normal",
+   "device": "ipad",
+   "scenario": "josh",
+   "trials": 5,
+   "first_ms": null,
+   "job_ms": null,
+   "finish_ms": null,
+   "full_ms": 832,
+   "requests": 8,
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/owner/attention",
+    "/owner/grocer-inbox",
+    "/notes",
+    "/owner/needs",
+    "/owner/awaiting",
+    "/owner/awaiting-retail",
+    "/claims",
+    "/garden/unmatched"
+   ]
+  },
+  {
+   "profile": "slow",
+   "device": "phone",
+   "scenario": "cold",
+   "trials": 5,
+   "first_ms": 2317,
+   "job_ms": 2317,
+   "finish_ms": null,
+   "full_ms": 3401,
+   "requests": 2,
+   "final_job": "Carried over \u00b7 Syn Dairy",
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/today",
+    "/retail-lines"
+   ]
+  },
+  {
+   "profile": "slow",
+   "device": "phone",
+   "scenario": "returning",
+   "trials": 5,
+   "first_ms": 2302,
+   "job_ms": 2302,
+   "finish_ms": null,
+   "full_ms": 3480,
+   "requests": 2,
+   "final_job": "Carried over \u00b7 Syn Dairy",
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/today",
+    "/retail-lines"
+   ]
+  },
+  {
+   "profile": "slow",
+   "device": "phone",
+   "scenario": "deliveries",
+   "trials": 5,
+   "first_ms": null,
+   "job_ms": null,
+   "finish_ms": 52,
+   "full_ms": 2062,
+   "requests": 2,
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/recent",
+    "/recent-deliveries"
+   ]
+  },
+  {
+   "profile": "slow",
+   "device": "phone",
+   "scenario": "back",
+   "trials": 5,
+   "first_ms": null,
+   "job_ms": null,
+   "finish_ms": -3,
+   "full_ms": -3,
+   "requests": 2,
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/recent",
+    "/recent-deliveries"
+   ]
+  },
+  {
+   "profile": "slow",
+   "device": "phone",
+   "scenario": "josh",
+   "trials": 5,
+   "first_ms": null,
+   "job_ms": null,
+   "finish_ms": null,
+   "full_ms": 2468,
+   "requests": 8,
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/owner/attention",
+    "/owner/grocer-inbox",
+    "/notes",
+    "/owner/needs",
+    "/owner/awaiting",
+    "/owner/awaiting-retail",
+    "/claims",
+    "/garden/unmatched"
+   ]
+  },
+  {
+   "profile": "slow",
+   "device": "ipad",
+   "scenario": "cold",
+   "trials": 5,
+   "first_ms": 2349,
+   "job_ms": 2349,
+   "finish_ms": null,
+   "full_ms": 3531,
+   "requests": 2,
+   "final_job": "Carried over \u00b7 Syn Dairy",
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/today",
+    "/retail-lines"
+   ]
+  },
+  {
+   "profile": "slow",
+   "device": "ipad",
+   "scenario": "returning",
+   "trials": 5,
+   "first_ms": 2275,
+   "job_ms": 2275,
+   "finish_ms": null,
+   "full_ms": 3378,
+   "requests": 2,
+   "final_job": "Carried over \u00b7 Syn Dairy",
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/today",
+    "/retail-lines"
+   ]
+  },
+  {
+   "profile": "slow",
+   "device": "ipad",
+   "scenario": "deliveries",
+   "trials": 5,
+   "first_ms": null,
+   "job_ms": null,
+   "finish_ms": 53,
+   "full_ms": 2064,
+   "requests": 2,
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/recent",
+    "/recent-deliveries"
+   ]
+  },
+  {
+   "profile": "slow",
+   "device": "ipad",
+   "scenario": "back",
+   "trials": 5,
+   "first_ms": null,
+   "job_ms": null,
+   "finish_ms": 2,
+   "full_ms": 2,
+   "requests": 2,
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/recent",
+    "/recent-deliveries"
+   ]
+  },
+  {
+   "profile": "slow",
+   "device": "ipad",
+   "scenario": "josh",
+   "trials": 5,
+   "first_ms": null,
+   "job_ms": null,
+   "finish_ms": null,
+   "full_ms": 2462,
+   "requests": 8,
+   "wrong_jobs_seen": [],
+   "paths": [
+    "/owner/attention",
+    "/owner/grocer-inbox",
+    "/notes",
+    "/owner/needs",
+    "/owner/awaiting",
+    "/owner/awaiting-retail",
+    "/claims",
+    "/garden/unmatched"
+   ]
+  }
+ ],
+ "simulated": true
+}
