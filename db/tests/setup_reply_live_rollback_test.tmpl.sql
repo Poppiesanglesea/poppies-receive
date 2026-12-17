@@ -1,4 +1,4 @@
--- 17 Dec 2026 (Josh): Stage 1 test of 20270110_setup_reply against LIVE data, Square mocked, everything rolled back.
+-- 17 Dec 2026 (Josh): Stage 1 test of 20270112_setup_reply against LIVE data, Square mocked, everything rolled back.
 -- Build the runnable file with: python3 db/tests/build_setup_reply_test.py > /tmp/setup_reply_test.sql
 -- The whole test is ONE do-block that always ends by raising 'SETUP_REPLY_TEST <json>', so nothing it does is ever
 -- committed: not the mock, not the fixtures, not the migration, not the rollbacks. public.square_api is replaced by a
@@ -192,13 +192,13 @@ begin
     raise exception 'case_done';
   exception when others then if sqlerrm <> 'case_done' then res := res || jsonb_build_object('ERROR_guarded_double_tap', sqlerrm); end if; end;
 
-  -- 8. rollback scripts: 20270110 puts both functions back byte for byte
+  -- 8. rollback scripts: 20270112 puts both functions back byte for byte
   execute $rb$__ROLLBACK_0110__$rb$;
   res := res || jsonb_build_object('rollback_0110', jsonb_build_object(
     'apply_same', md5(pg_get_functiondef('public.new_stock_apply(bigint,boolean)'::regprocedure)) = md_apply0,
     'wire_same', md5(pg_get_functiondef('public.new_stock_wire(bigint)'::regprocedure)) = md_wire0,
     'name_blank_gone', to_regprocedure('public.new_stock_name_blank(bigint)') is null));
-  -- 20270109 rollback, then 20270109 again: back to exactly what is live now
+  -- 20270111 rollback, then 20270111 again: back to exactly what is live now
   execute $rb9$__ROLLBACK_0109__$rb9$;
   res := res || jsonb_build_object('rollback_0109', jsonb_build_object(
     'candidates_without_brand_tiles', strpos(pg_get_functiondef('public.new_stock_candidates(text,text)'::regprocedure), 'brand_tiles') = 0,

@@ -1,5 +1,5 @@
 -- APPLIED 17 Dec 2026 as Supabase migration new_stock_brand_tiles_and_guards (Josh: yes). This file is the statement as applied
--- (checked against supabase_migrations.schema_migrations 20261217211951 on 17 Dec). Undo: db/rollback/20270109_new_stock_brand_tiles_rollback.sql
+-- (checked against supabase_migrations.schema_migrations 20261217211951 on 17 Dec). Undo: db/rollback/20270111_new_stock_brand_tiles_rollback.sql
 -- Set-up sees every live tile of the supplier's brands, linked or not, categorised or not. A barcode already on a live
 -- tile, or a recognised product with no stock link, goes to Josh instead of making a duplicate or closing silently.
 do $draft$

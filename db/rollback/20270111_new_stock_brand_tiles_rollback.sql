@@ -1,6 +1,6 @@
--- Undo 20270109_new_stock_brand_tiles.sql (live as migration new_stock_brand_tiles_and_guards, 17 Dec 2026).
+-- Undo 20270111_new_stock_brand_tiles.sql (live as migration new_stock_brand_tiles_and_guards, 17 Dec 2026).
 -- Puts new_stock_candidates and new_stock_apply back exactly as they were before it, by taking out only what it added.
--- Run 20270110's rollback first if 20270110 is live (they touch different parts of new_stock_apply, but undo in order).
+-- Run 20270112's rollback first if 20270112 is live (they touch different parts of new_stock_apply, but undo in order).
 -- Each step checks its text is still there, so a later change makes it stop instead of undoing the wrong thing.
 do $undo$
 declare d text; s int; e int;
@@ -22,7 +22,7 @@ declare d text; s int; e int;
 begin
   d := pg_get_functiondef('public.new_stock_candidates(text,text)'::regprocedure);
   s := strpos(d, c1); e := strpos(d, c2);
-  if s = 0 or e < s then raise exception 'new_stock_candidates is not the 20270109 version'; end if;
+  if s = 0 or e < s then raise exception 'new_stock_candidates is not the 20270111 version'; end if;
   execute left(d, s - 1) || '  ), allv as (
     select * from linked union all select * from produce_unlinked
   )' || substr(d, e + length(c2));
