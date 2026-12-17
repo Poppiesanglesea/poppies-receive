@@ -10,6 +10,7 @@ create table public.square_orders (square_order_id text primary key, state text,
 create table public.square_order_lines (square_order_id text, line_uid text, catalog_object_id text, item_name text, variation_name text,
   qty numeric, total_cents bigint, gross_sales_cents bigint, tax_cents bigint, discount_cents bigint, primary key (square_order_id, line_uid));
 \ir ../migrations/20270105_item_sales.sql
+\ir ../migrations/20270106_item_sales_gross_fix.sql
 insert into public.stock_items values (1,'Test oats','each','Grocer'),(2,'Test jam','each','Grocer'),(3,'Unlinked thing','each','Gift');
 insert into public.square_sales_map (square_variation_id, square_item_name, square_variation_name, retail_stock_item_id, active) values
   ('V1','Test oats','500g',1,true),('V2','Test oats','1kg',1,true),('V3','Test jam','',2,true),('V9','Old oats','2kg',1,false);
@@ -19,7 +20,7 @@ create function pg_temp.mel(days int, hh int) returns timestamptz language sql a
 insert into public.square_orders values ('o1','COMPLETED',pg_temp.mel(0,9)),('o2','COMPLETED',pg_temp.mel(6,23)),('o3','COMPLETED',pg_temp.mel(7,1)),
   ('o4','COMPLETED',pg_temp.mel(27,0)),('o5','COMPLETED',pg_temp.mel(28,23)),('o6','OPEN',pg_temp.mel(1,10)),('o7','COMPLETED',pg_temp.mel(2,10));
 insert into public.square_order_lines values
-  ('o1','a','V1','Test oats','500g',2,900,1000,82,100),   -- today, discounted
+  ('o1','a','V1','Test oats','500g',2,900,900,82,100),   -- today, discounted
   ('o1','b','V3','Test jam','',1,700,700,64,0),          -- other product
   ('o2','a','V2','Test oats','1kg',1,1500,1500,136,0),   -- 6 days ago, late evening: inside last 7
   ('o3','a','V1','Test oats','500g',3,1500,1500,136,0),  -- 7 days ago: outside last 7, inside 28
@@ -56,6 +57,7 @@ reset role;
 \echo == re-run refused
 begin;
 \ir ../migrations/20270105_item_sales.sql
+\ir ../migrations/20270106_item_sales_gross_fix.sql
 rollback;
 \set ON_ERROR_STOP 1
 \ir ../rollback/20270105_item_sales_rollback.sql

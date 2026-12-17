@@ -2,7 +2,7 @@
 -- Josh's ask: units and money figures for one product on his iPhone (owner devices only).
 -- Read only. Source: square_order_lines + square_orders (COMPLETED orders, polled from Square every 30 minutes), joined to
 -- the product's active Square variations through square_sales_map.retail_stock_item_id.
--- Money (p_money = true, owner only): gross = gross_sales_cents (GST inclusive), discounts = discount_cents,
+-- Money (p_money = true, owner only): gross = total_cents + discount_cents (see 20270106 fix; GST inclusive), discounts = discount_cents,
 -- net = total_cents (= gross - discounts, GST inclusive), gst = tax_cents. All in cents.
 -- Refunds are NOT deducted: the source table holds sales lines only (the response says refunds_included = false).
 -- p_money = false gives units only, for the staff Help look-up Josh approved for after the 29 Dec pilot review.
