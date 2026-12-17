@@ -590,7 +590,7 @@ function editingShift() {
 function goTab(t) {
   if(!allowStockExit()) return false;
   if (editingShift() && typeof confirm === "function" && !confirm("Leave this form? Unsaved changes will be lost.")) return false;
-  CLAIM_PICK = false; TAB = TABS.includes(t) ? t : "today"; homeScreen(); }
+  CLAIM_PICK = false; PLACE = null; TAB = TABS.includes(t) ? t : "today"; homeScreen(); }
 // 15 minutes idle: back to Today (never during the line check)
 let idleT; function idle(){ clearTimeout(idleT); idleT = setTimeout(() => { if (!S.receipt && !editingShift()) { TAB = "today"; homeScreen(); } }, 15*60*1000); }
 async function homeScreen() {
@@ -635,9 +635,33 @@ function nextShiftJob(w){
   const due=date&&NOTES.open.find(n=>n.id===date&&n.use_by<=melDate(0));
   if(due) return {group:"dates",title:"Check use-by · "+(due.item||"due now")+(w.dates.length>1?" + "+(w.dates.length-1)+" more":""),run:()=>jumpTo("note"+Number(date))};
   if(w.resume&&!w.resume.practice) return {group:"resume",title:"Resume · "+w.resume.supplier,run:resumeWork};
-  const c=w.open?.find(x=>!x.practice);
-  if(c) return {title:"Start next delivery · "+c.supplier,run:()=>deliveryScreen(c.source_id)};
-
+  // 17 Dec 2026: one clear next job. Work carried over (2+ days, known ages only) first, oldest first; then the next
+  // tag/count delivery; then a retail invoice with products to match, oldest invoice first. Pending-only invoices
+  // (waiting on Josh or set-up) and practice runs are never offered. Either read can fail without hiding the other.
+  const open=(w.open||[]).filter(x=>!x.practice);
+  const old=open.filter(c=>deliveryAge(c)>=2).sort((a,b)=>deliveryAge(b)-deliveryAge(a))[0];
+  if(old) return {group:"carried",title:(deliveryAge(old)>=4?"Overdue":"Carried over")+" · "+old.supplier,run:()=>openWork("delivery",old.source_id)};
+  if(open[0]) return {title:"Start next delivery · "+open[0].supplier,run:()=>openWork("delivery",open[0].source_id)};
+  const r=(w.retail||[]).filter(x=>x.open>0&&!x.practice)
+    .sort((a,b)=>String(a.invoice_date||"9").localeCompare(String(b.invoice_date||"9")))[0];
+  if(r) return {group:"retail",title:"Match products · "+r.supplier,run:()=>openWork("retail",r.source_id)};
+}
+// Oldest known age (days) of a delivery's open tag/count jobs; -1 when no age is known (never guessed).
+function deliveryAge(c){return Math.max(-1,...openJobs(c,["tag","count"]).map(t=>jobAge(t)??-1));}
+// Where a job was opened from, so finishing or leaving it returns to the same tab, list state and scroll position.
+// Cleared by an explicit tab change. Drafts (counts, retail forms) are kept by their own code and are not touched here.
+var PLACE=null;
+function openWork(kind,sid){
+  const folds=[...(document.querySelectorAll?.("#finish details[data-k]")||[])].filter(d=>d.open).map(d=>d.dataset.k);
+  PLACE={tab:TAB,y:Number(window.scrollY)||0,folds};
+  return kind==="retail"?retailScreen(sid):deliveryScreen(sid);
+}
+function placeRestore(tab){
+  const p=PLACE;
+  if(!p||p.tab!==tab||TAB!==tab) return;
+  PLACE=null;
+  for(const k of p.folds||[]){const d=document.querySelector?.('#finish details[data-k="'+k+'"]'); if(d) d.open=true;}
+  if(p.y) window.scrollTo(0,p.y);
 }
 function startShiftJob(){
   if(workState?.view!==VIEW||document.getElementById("today-upd")?.innerHTML) return;
@@ -697,8 +721,8 @@ function resumeCandidate(type,cards) {
 function resumeWork(){
   const c=workState?.resume;
   if(!c) return;
-  if(RETAIL.cards.includes(c)) retailScreen(c.source_id);
-  else if(DLV.cards.includes(c)) deliveryScreen(c.source_id);
+  if(RETAIL.cards.includes(c)) openWork("retail",c.source_id);
+  else if(DLV.cards.includes(c)) openWork("delivery",c.source_id);
 }
 function focusGuide(){
   const guide=document.querySelector(".guide-next");
@@ -2345,30 +2369,36 @@ function drawFinish() {
   const waiting = retail.filter(c => !(c.open > 0)).sort(newest);
   const cards = [...open, ...retail.filter(c => c.open > 0)].sort(newest);
   const n = cards.length;
-  const isCarried = c => openJobs(c, ["tag", "count"]).some(carried);
-  const hiddenOld = cards.slice(3).filter(isCarried).length;
+  // 17 Dec 2026: work carried over (an open tag/count job 2+ days old, known ages only) is pinned above the newest three,
+  // oldest first, so it can't hide under Show more. Each delivery appears once. 4+ days is labelled Overdue (Josh's inbox rule).
+  const pinned = cards.filter(c => !retail.includes(c) && deliveryAge(c) >= 2).sort((a, b) => deliveryAge(b) - deliveryAge(a));
+  const rest = cards.filter(c => !pinned.includes(c));
+  const shown = [...pinned, ...rest.slice(0, 3)], hidden = rest.slice(3);
   function retailButton(c) {
     const status = c.open > 0 ? esc(c.open) + " to match" :
       [c.lines.some(l => l.status === "with_josh") && "With Josh",
        c.lines.some(l => l.status === "setting_up") && "Product setup pending"].filter(Boolean).join(" · ");
-    return `<button class="big" onclick="retailScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br><span class="muted">${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}</span><br>${status}</button>`;
+    return `<button class="big" onclick="openWork('retail',${ja(c.source_id)})"><b>${esc(c.supplier)}</b> · ${esc(c.department)}<br><span class="muted">${esc(c.invoice_number)} · ${esc(dday(c.invoice_date))}</span><br>${status}</button>`;
   }
   function card(c) {
     if (retail.includes(c)) return retailButton(c);
     const t = openJobs(c, ["tag"]).length, k = openJobs(c, ["count"]).length;
-    return `<button class="big" onclick="deliveryScreen(${ja(c.source_id)})"><b>${esc(c.supplier)}</b><br><span class="muted">${esc(dday(c.invoice_date))}</span><br>${[t ? t + " tag" + (t > 1 ? "s" : "") : "", k ? k + " to count" : ""].filter(Boolean).join(" · ")}${isCarried(c) ? ' <span class="pill">Carried over</span>' : ""}</button>`;
+    const age = deliveryAge(c);
+    const pill = age >= 4 ? ` <span class="pill bad">Overdue · ${age} days</span>` : age >= 2 ? ' <span class="pill">Carried over</span>' : "";
+    return `<button class="big" onclick="openWork('delivery',${ja(c.source_id)})"><b>${esc(c.supplier)}</b><br><span class="muted">${esc(dday(c.invoice_date))}</span><br>${[t ? t + " tag" + (t > 1 ? "s" : "") : "", k ? k + " to count" : ""].filter(Boolean).join(" · ")}${pill}</button>`;
   }
   const practice = queue.filter(c => c.practice);
-  box.innerHTML = (n ? `<h2 id="finish-head">Deliveries to finish (${n})</h2><div class="grid">${cards.slice(0, 3).map(card).join("")}</div>`
-      + (n > 3 ? `<details class="work-fold finish-more"><summary>Show ${n - 3} more${hiddenOld ? " · " + hiddenOld + " carried over" : ""}</summary><div class="grid">${cards.slice(3).map(card).join("")}</div></details>` : "") : "")
-    + (waiting.length ? `<details class="work-fold finish-more"><summary>Waiting on Josh or setup (${waiting.length})</summary><div class="grid">${waiting.map(retailButton).join("")}</div></details>` : "")
-    + (practice.length ? `<div class="row practice">${practice.map(c => `<button class="secondary small" onclick="deliveryScreen(${ja(c.source_id)})">Practice delivery · ${esc(c.supplier)}</button>`).join("")}</div>` : "")
+  box.innerHTML = (n ? `<h2 id="finish-head">Deliveries to finish (${n})</h2><div class="grid">${shown.map(card).join("")}</div>`
+      + (hidden.length ? `<details class="work-fold finish-more" data-k="more"><summary>Show ${hidden.length} more</summary><div class="grid">${hidden.map(card).join("")}</div></details>` : "") : "")
+    + (waiting.length ? `<details class="work-fold finish-more" data-k="waiting"><summary>Waiting on Josh or setup (${waiting.length})</summary><div class="grid">${waiting.map(retailButton).join("")}</div></details>` : "")
+    + (practice.length ? `<div class="row practice">${practice.map(c => `<button class="secondary small" onclick="openWork('delivery',${ja(c.source_id)})">Practice delivery · ${esc(c.supplier)}</button>`).join("")}</div>` : "")
     + (FIN.dlv?.err ? loadErr(FIN.dlv.err, "deliveries to finish", "loadDeliveries()") : "")
     + (FIN.retail?.err ? loadErr(FIN.retail.err, "waiting invoice lines", "loadRetail()") : "");
   const more = document.getElementById("dlv-more");
   const others = FIN.dlv === true ? DLV.cards.filter(c => !openJobs(c, ["tag", "count"]).length && (c.boxes || []).length) : [];
   if (more) more.innerHTML = others.length ? `<details class="ndone"><summary>Report an unusual box size</summary><div class="row" style="margin:0 0 24px">${others.map(c =>
       `<button class="secondary small" onclick="deliveryScreen(${ja(c.source_id)})">${esc(c.supplier)} · ${esc(dday(c.invoice_date))}</button>`).join("")}</div></details>` : "";
+  placeRestore("deliveries");
 }
 // 14 Dec 2026 (Josh): a full-width green bar at the top of Today says how many jobs are waiting. Since 16 Dec it counts
 // retail matches too and opens the Deliveries tab, where the list now lives. Shown only while jobs are open.
@@ -2387,6 +2417,7 @@ function dlvBar(open) {
   const old=tasks.filter(carried).length;
   const details=[Number.isFinite(w?.finished)?w.finished+" done today":"",old?old+" carried over":"","Opens the Deliveries tab"].filter(Boolean);
   bar.innerHTML = jobs ? `<button class="primary dlv-bar" onclick="openDlvList()">${plural(jobs, "job")} on ${plural(open.length+retail.length, "delivery")} to finish<small>${details.join(" · ")}</small></button>` : "";
+  placeRestore("today");
 }
 function openDlvList() {
   goTab("deliveries");

@@ -138,7 +138,8 @@ test('Today picks due dates first, then older staff jobs, never practice or owne
     cards.map(x=>x.source_id)`);
   assert.deepEqual([...ids],['Old','Recent','P']);
   assert.equal(p.run(`NOTES.open=[{id:42,item:"Rice",use_by:melDate(0)}];nextShiftJob({dates:[42],open:cards}).title`),'Check use-by · Rice');
-  assert.equal(p.run(`NOTES.open[0].use_by=melDate(2);nextShiftJob({dates:[42],open:cards}).title`),'Start next delivery · Old');
+  assert.equal(p.run(`NOTES.open[0].use_by=melDate(2);nextShiftJob({dates:[42],open:cards}).title`),'Overdue · Old');
+  assert.equal(p.run(`nextShiftJob({open:[make('Recent',1)]}).title`),'Start next delivery · Recent');
   assert.equal(p.run('nextShiftJob({open:cards.slice(-1)})'),undefined);
   assert.match(p.run('nextGuide({tasks:[...make("X",1,"tag").tasks,...make("Y",6).tasks]})'),/job-6/);
 });
