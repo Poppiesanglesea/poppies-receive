@@ -427,6 +427,6 @@ test('automatic set-up guidance follows the receipt state', () => {
   assert.match(h, /setupGuidance\(setupOf\(a\), setupStateOf\(a\)\)/);
   assert.match(h, /— new product, \$\{esc\(setupDone\(t\)\)\}/);
   assert.match(h, /What to check: <b>/);
-  assert.match(h, /Typing a price approves this set-up as shown/);
+  assert.match(h, /Setting a price approves this plan as shown/);
   assert.match(h, /function joshCounts\(v\) \{[^}]*setupCount\(v\)/);
 });
