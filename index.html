@@ -383,6 +383,9 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 #dry .dry-risk{color:var(--bad)}
 @media(max-width:740px){
   .card>table.invoice-lines{min-width:0}
+  .card>table.is-tbl{min-width:0}
+  .is-tbl td,.is-tbl th{white-space:nowrap;padding-left:5px;padding-right:5px;font-size:15px}
+  .is-tbl th{font-size:11px}
   .invoice-lines,.invoice-lines tbody,.invoice-lines td{display:block;width:100%;min-width:0}
   .invoice-lines thead{display:none}
   .invoice-lines tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -1472,7 +1475,7 @@ function drawJoshButtons() {
   a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", JOSH_N.price)}</button><button class="big" id="setup-btn" onclick="needsScreen('setup')">${jn("Product set-up",JOSH_N.setup)}</button>`;
   b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button>${ORDER_GUIDE_ENABLED ? `<button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button>` : `<button class="big" id="requests-btn" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button>`}<button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button><button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
   syncOwnerHints();
-  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}${OWNER_OK && OWNER ? '<button class="secondary" onclick="helpReport()">Help report</button>' : ''}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="wasteScreen('',true)">Wastage log</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
+  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}${OWNER_OK && OWNER ? '<button class="secondary" onclick="helpReport()">Help report</button>' : ''}${OWNER_OK && OWNER ? '<button class="secondary" onclick="itemSalesScreen()">Item sales</button>' : ''}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="wasteScreen('',true)">Wastage log</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
 // Read-only owner exceptions. No contacts, invoice contents or cached inbox data on shared devices.
 let inboxRows = null;
@@ -5852,6 +5855,57 @@ async function helpReport(){
     '<p class="muted">Possible follow-ups are chats with an offer or a failed answer and no recorded handover. Staff may have solved them. Local guides are not counted.</p>'+
     (topics?'<h3>Most asked about</h3><ol>'+topics+'</ol>':'<p>No chat topics recorded.</p>')+
     '<p>Estimated model cost · US$'+(Number(d.cost_usd)||0).toFixed(3)+'</p>');
+}
+// ---- Item sales (v50, 17 Dec 2026, Claude). Owner only: units and money for one product. Server: GET /owner/item-sales/:id
+// (contract docs/item-sales/owner-item-sales-contract.md). Search reuses /order-items/search (name or barcode). Read only.
+let ISALES_T=null;
+const isHead='<div class="shift-head"><h2>Item sales</h2><button class="secondary small" onclick="homeScreen()">Back</button></div>';
+function itemSalesOk(){ return OWNER_OK && !!OWNER && TAB==="josh"; }
+function itemSalesScreen(q){
+  if(!itemSalesOk()) return;
+  $(isHead+'<input id="is-q" type="search" placeholder="Product name or barcode" autocomplete="off" aria-label="Find a product" oninput="clearTimeout(ISALES_T);ISALES_T=setTimeout(itemSalesFind,250)"><div id="is-res" role="status"></div>');
+  const box=document.getElementById("is-q");
+  if(q){ box.value=q; itemSalesFind(); }
+  box.focus();
+}
+async function itemSalesFind(){
+  const box=document.getElementById("is-q"), out=document.getElementById("is-res");
+  if(!box||!out) return;
+  const q=box.value.trim();
+  if(q.length<2){ out.innerHTML=""; return; }
+  out.innerHTML='<p class="muted">Searching…</p>';
+  const r=await api("/order-items/search?q="+encodeURIComponent(q),{inline:true,cache:"no-store",...stockTimeout(12000)});
+  if(document.getElementById("is-q")!==box || box.value.trim()!==q) return;
+  if(!r.ok||!Array.isArray(r.body)) return void (out.innerHTML='<p>Search isn’t working right now.</p>');
+  if(!r.body.length) return void (out.innerHTML='<p>No products match.</p>');
+  out.innerHTML=r.body.slice(0,20).map(x=>Number.isSafeInteger(x?.stock_item_id)?
+    '<button class="secondary" style="display:block;width:100%;text-align:left;margin:6px 0" onclick="itemSalesShow('+x.stock_item_id+','+esc(JSON.stringify(q))+')">'+esc(x.name||"Product")+(x.department?' <span class="muted">· '+esc(x.department)+'</span>':'')+'</button>':'').join("");
+}
+const isMoney=c=>{ const n=Number(c); return Number.isFinite(n)?(n<0?"−$":"$")+(Math.abs(n)/100).toFixed(2):"—"; };
+const isUnits=u=>{ const n=Number(u); return Number.isFinite(n)?(Number.isInteger(n)?String(n):n.toFixed(2)):"0"; };
+const isDay=d=>{ const t=/^\d{4}-\d{2}-\d{2}$/.test(d||"")?new Date(d+"T00:00:00"):null; return t&&!isNaN(t)?t.toLocaleDateString("en-AU",{day:"numeric",month:"short"}):""; };
+async function itemSalesShow(id,q){
+  if(!itemSalesOk()) return;
+  const back='<button class="secondary small" onclick="itemSalesScreen('+esc(JSON.stringify(q||""))+')">Search again</button>';
+  $(isHead+'<p role="status">Loading sales…</p>');
+  const v=VIEW, r=await api("/owner/item-sales/"+Number(id),{inline:true,cache:"no-store",...stockTimeout(15000)});
+  if(v!==VIEW || !itemSalesOk()) return;
+  const d=r.body;
+  if(!r.ok||!d||d.ok!==true) return $(isHead+'<p>'+esc(d?.error||"Couldn’t load item sales.")+'</p><button class="secondary" onclick="itemSalesShow('+Number(id)+','+esc(JSON.stringify(q||""))+')">Try again</button> '+back);
+  if(!d.linked) return $(isHead+'<h3>'+esc(d.name||"Product")+'</h3><p>Not linked to Square, so no sales can be shown.</p>'+back);
+  const row=(label,f)=>'<tr><td>'+label+'</td><td style="text-align:right">'+isUnits(f?.units)+'</td><td style="text-align:right">'+isMoney(f?.net_cents)+'</td><td style="text-align:right">'+isMoney(f?.discount_cents)+'</td></tr>';
+  const weeks=(Array.isArray(d.weeks)?d.weeks:[]);
+  const max=Math.max(1,...weeks.map(w=>Number(w?.units)||0));
+  const bars=weeks.map((w,i)=>'<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="width:64px;font-size:13px" class="muted">'+esc(isDay(w?.from))+'</span><span style="flex:1;background:var(--line);border-radius:4px;height:14px"><span style="display:block;height:14px;border-radius:4px;background:var(--brand);width:'+Math.round(100*(Number(w?.units)||0)/max)+'%"></span></span><span style="width:84px;text-align:right;font-size:13px">'+isUnits(w?.units)+(i===weeks.length-1?' so far':'')+'</span></div>').join("");
+  const sizes=(Array.isArray(d.by_size)?d.by_size:[]);
+  const asOf=d.data_to?new Date(d.data_to):null;
+  $(isHead+'<h3>'+esc(d.name||"Product")+'</h3>'+
+    '<div class="card"><table class="is-tbl"><thead><tr><th></th><th style="text-align:right;white-space:nowrap">Units</th><th style="text-align:right;white-space:nowrap">Net</th><th style="text-align:right;white-space:nowrap">Discounts</th></tr></thead><tbody>'+
+    row("7 days",d.last_7)+row("28 days",d.last_28)+'</tbody></table>'+
+    '<p class="muted" style="margin:6px 0 0">28 days: gross '+isMoney(d.last_28?.gross_cents)+' · GST '+isMoney(d.last_28?.gst_cents)+' · '+(Number(d.last_28?.orders)||0)+' sales</p></div>'+
+    (weeks.length?'<h3>Units by week</h3>'+bars:'')+
+    (sizes.length?'<h3>By size · last 28 days</h3><div class="card"><table class="is-tbl"><tbody>'+sizes.map(s=>row(esc(s?.size||"Size"),s)).join("")+'</tbody></table></div>':'')+
+    '<p class="muted">Days end today; net sales are what was taken after discounts. Today included'+(asOf&&!isNaN(asOf)?' up to '+asOf.toLocaleTimeString("en-AU",{hour:"numeric",minute:"2-digit",timeZone:"Australia/Melbourne"}):'')+'. Amounts include GST and are before refunds. No margin: sales don’t record cost.</p>'+back);
 }
 function helpScreenName(){
   // Do not copy product, customer, note or owner text from the page into the chat.
