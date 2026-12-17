@@ -28,7 +28,7 @@ const FIG = (u, extra = {}) => ({ from: '2026-12-11', to: '2026-12-17', units: u
 const BASE = { ok: true, stock_item_id: 1, name: 'Test oats', linked: true, money: true, today: '2026-12-17',
   data_to: '2026-12-17T03:30:00Z', coverage: 'ok', today_included: true, data_from: '2026-11-01', variations: 2, refunds_included: false,
   history: { live_sizes: 1, discontinued_included: 1, relinked_excluded: 0, incomplete: true },
-  last_7: FIG(15), last_28: FIG(57, { partial_history: false }), avg_weekly_units: 14, prev_avg_weekly_units: 10, change_pct: 40,
+  last_7: FIG(15), last_28: FIG(57, { partial_history: false }), avg_weekly_units: 14, prev_avg_weekly_units: 10, change_pct: 40, comparison_available: true,
   weeks: [{ from: '2026-10-26', to: '2026-11-01', units: null, no_data: true }, ...Array.from({ length: 7 }, (_, i) => FIG(i * 2, { partial_history: i === 0 }))],
   by_size: [{ size: '500g', discontinued: false, ...FIG(53) }, { size: '2kg', discontinued: true, ...FIG(4) }],
   estimate: { advisory: true, reasons: [], days_left_available: true, order_available: true, unit: 'each', on_hand: 4, daily_units: 2, days_left: 2,
@@ -77,4 +77,29 @@ test('estimate: days left and suggested order when reliable, plain reasons when 
   assert.match(n.app(), /tracked by purchases only/);
   const none = page({ ...BASE, estimate: null }); await none.run('itemSalesShow(1)');
   assert.doesNotMatch(none.app(), /Stock and ordering/);
+});
+
+test('missing figures show — and Missing, never $0 or 0; a real 0 stays 0', async () => {
+  const miss = { from: '2026-12-11', to: '2026-12-17', units: null, missing: true, orders: null, gross_cents: null, discount_cents: null, net_cents: null, gst_cents: null };
+  const p = page({ ...BASE, last_28: miss, last_7: FIG(0, { net_cents: 0, discount_cents: 0 }),
+    weeks: [{ ...miss, from: '2026-12-01' }, FIG(0)], by_size: [{ size: '1kg', discontinued: false, ...miss }],
+    avg_weekly_units: null, change_pct: 12, prev_avg_weekly_units: null,
+    estimate: { advisory: true, reasons: [], days_left_available: true, order_available: true, on_hand: null, daily_units: 2, days_left: null, suggested_qty: null } });
+  await p.run('itemSalesShow(1)');
+  const h = p.app();
+  assert.match(h, /<td>28 days<\/td><td style="text-align:right">—<\/td><td style="text-align:right">—<\/td><td style="text-align:right">—<\/td>/);
+  assert.match(h, /<td>7 days<\/td><td style="text-align:right">0<\/td><td style="text-align:right">\$0\.00<\/td>/);
+  assert.match(h, /28 days: gross — · GST — · sales count missing/);
+  assert.match(h, /class="muted">Missing</);
+  assert.match(h, /<td>1kg<\/td><td style="text-align:right">—</);
+  assert.match(h, /missing, not zero/);
+  assert.match(h, /Weekly average: not available yet/);
+  assert.match(h, /Days of stock left: not available/); assert.match(h, /Suggested order: not available/);
+});
+
+test('fresh produce and unknown lead time explain themselves; unknown reasons still block', async () => {
+  const p = page({ ...BASE, estimate: { advisory: true, reasons: ['manual_fresh', 'lead_time_unknown', 'something_new'], days_left_available: true, order_available: false, on_hand: 4, daily_units: 2, days_left: 2 } });
+  await p.run('itemSalesShow(1)');
+  assert.match(p.app(), /ordered by hand/); assert.match(p.app(), /lead time isn.{1,5}t recorded/);
+  assert.match(p.app(), /estimate couldn.{1,5}t be checked/); assert.match(p.app(), /Suggested order: not available/);
 });

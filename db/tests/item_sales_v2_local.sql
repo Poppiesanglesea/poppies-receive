@@ -4,7 +4,8 @@
 do $$ begin create role anon; exception when duplicate_object then null; end $$;
 do $$ begin create role authenticated; exception when duplicate_object then null; end $$;
 do $$ begin create role service_role; exception when duplicate_object then null; end $$;
-create table public.stock_items (id bigint primary key, name text, count_unit text, department text, inventory_mode text default 'scan');
+create table public.stock_items (id bigint primary key, name text, count_unit text, department text, inventory_mode text default 'scan',
+  category text default 'Pantry', perishable_no_stock boolean default false);
 create table public.square_sales_map (id bigserial primary key, square_variation_id text, square_item_name text, square_variation_name text,
   menu_item_id bigint, active boolean default true, retail_stock_item_id bigint, retail_units_base numeric);
 create table public.square_orders (square_order_id text primary key, state text, created_at timestamptz, fetched_at timestamptz default now());
@@ -79,6 +80,55 @@ do $$ declare r jsonb := public.item_sales(1, true); e jsonb := r->'estimate'; b
 end $$;
 update public.stub_target set balance = 4 where id = 1;
 do $$ begin assert (public.item_sales(1, true)->'estimate'->>'suggested_qty')::numeric = 6, '10 needed - 4 = 6'; raise notice 'pass: suggested qty'; end $$;
+
+\echo == review fixes: product history, mixed relinked sizes, fresh categories, missing lead time
+-- 7: a scan Pantry item that otherwise qualifies, but its own sales only began 10 days ago (the store's began 70 days ago)
+-- 8: one good size plus one size also linked to item 2: otherwise qualifies
+-- 9: Produce scan item, 10: Meat & Seafood, 11: Dairy, 12: perishable_no_stock flag, 13: no category; all otherwise qualify
+insert into public.stock_items (id, name, count_unit, department, inventory_mode, category, perishable_no_stock) values
+  (7,'New jar','each','Grocer','scan','Pantry',false), (8,'Mixed sizes','each','Grocer','scan','Pantry',false),
+  (9,'Test carrots','each','Grocer','scan','Produce',false), (10,'Test sausages','each','Grocer','scan','Meat & Seafood',false),
+  (11,'Test yoghurt','each','Grocer','scan','Dairy',false), (12,'Test loaf','each','Grocer','scan','Pantry',true),
+  (13,'Mystery','each','Grocer','scan',null,false);
+insert into public.square_sales_map (square_variation_id, square_item_name, square_variation_name, retail_stock_item_id, active, retail_units_base)
+  select 'W' || i, 'Item ' || i, '', i, true, 1 from generate_series(7, 13) i;
+insert into public.square_sales_map (square_variation_id, square_item_name, square_variation_name, retail_stock_item_id, active, retail_units_base) values
+  ('W8b','Mixed','big',8,true,1), ('W8b','Jam big','',2,false,1);
+insert into public.square_order_lines select 'h'||d, 'w'||i, 'W'||i, 'x', '', 1, 100, 100, 9, 0
+  from generate_series(1, 56) d, generate_series(8, 13) i;
+insert into public.square_order_lines select 'h'||d, 'w7', 'W7', 'x', '', 1, 100, 100, 9, 0 from generate_series(1, 10) d;
+insert into public.stub_target select i, 'each', 3 from generate_series(7, 13) i;
+insert into public.invoice_lines (supplier, invoice_date, booked, stock_item_id) select 'Dry Co', current_date - 10, true, i from generate_series(7, 13) i;
+do $$ declare r jsonb := public.item_sales(7, true); begin
+  assert r->>'product_first_sale' = ((now() at time zone 'Australia/Melbourne')::date - 10)::text, 'product first sale ' || (r->>'product_first_sale');
+  assert r->>'avg_weekly_units' is null and r->>'change_pct' is null and (r->>'comparison_available')::boolean = false, 'no average on 10 days';
+  assert r->'estimate'->'reasons' ? 'history_short' and r->'estimate'->>'suggested_qty' is null and r->'estimate'->>'days_left' is null, 'est ' || (r->'estimate')::text;
+  raise notice 'pass: product''s own history, not the store''s, gates average and estimate';
+end $$;
+do $$ declare r jsonb := public.item_sales(8, true); begin
+  assert (r->'history'->>'relinked_excluded')::int = 1 and (r->'history'->>'incomplete')::boolean, 'mixed history';
+  assert r->>'avg_weekly_units' is null and r->>'change_pct' is null, 'no average or comparison with a relinked size';
+  assert r->'estimate'->'reasons' ? 'relinked_sizes' and r->'estimate'->>'days_left' is null and r->'estimate'->>'suggested_qty' is null, 'est ' || (r->'estimate')::text;
+  raise notice 'pass: one good size + one relinked size gives no estimate or comparison';
+end $$;
+do $$ declare i int; r jsonb; begin
+  for i in 9..12 loop
+    r := public.item_sales(i, true);
+    assert r->'estimate'->'reasons' ? 'manual_fresh', 'fresh ' || i || ' ' || (r->'estimate')::text;
+    assert r->'estimate'->>'days_left' is null and r->'estimate'->>'suggested_qty' is null and (r->'estimate'->>'order_available')::boolean = false, 'fresh numbers ' || i;
+    assert (r->>'avg_weekly_units')::numeric = 7, 'fresh items still show their sales average';
+  end loop;
+  r := public.item_sales(13, true);
+  assert r->'estimate'->'reasons' ? 'category_unknown' and r->'estimate'->>'suggested_qty' is null, 'no category ' || (r->'estimate')::text;
+  raise notice 'pass: produce, meat, dairy, perishable and uncategorised items never get an estimate';
+end $$;
+update public.supplier_schedules set lead_days = null;
+do $$ declare e jsonb := public.item_sales(1, true)->'estimate'; begin
+  assert e->'reasons' ? 'lead_time_unknown' and e->>'suggested_qty' is null and e->>'next_delivery' is null, 'lead ' || e::text;
+  assert (e->>'days_left_available')::boolean and (e->>'days_left')::numeric = 2, 'days left still fine without a lead time';
+  raise notice 'pass: missing lead time blocks the order, never assumed as 1 day';
+end $$;
+update public.supplier_schedules set lead_days = 1;
 \echo == open orders never counted; money unchanged; staff gets no money and no estimate
 do $$ declare r jsonb := public.item_sales(1, false); begin
   assert r::text !~ '(cents|orders|estimate|suggested)', 'staff leak: ' || r::text;

@@ -8,7 +8,7 @@ const SALES={ok:true,stock_item_id:7,name:'Test rolled oats 500g',linked:true,mo
  last_7:FIG(12,8400,300),last_28:FIG(41,28700,900,'2026-11-20'),weeks:[3,5,8,6,9,11,10,4].map((u,i)=>FIG(u,u*700,0,new Date(Date.UTC(2026,9,26+7*i)).toISOString().slice(0,10))),
  by_size:[{size:'500g',...FIG(30,21000,900)},{size:'1kg',discontinued:true,...FIG(11,7700,0)}],
  coverage:'ok',today_included:true,data_from:'2026-11-01',history:{live_sizes:1,discontinued_included:1,relinked_excluded:0,incomplete:true},
- avg_weekly_units:9.5,prev_avg_weekly_units:6.25,change_pct:52,
+ avg_weekly_units:9.5,prev_avg_weekly_units:6.25,change_pct:52,comparison_available:true,product_first_sale:'2026-11-01',
  estimate:{advisory:true,reasons:[],days_left_available:true,order_available:true,unit:'each',on_hand:6,daily_units:1.357,days_left:4.4,supplier:'Test Dry Goods Co',next_delivery:'2026-12-19',covers_to:'2026-12-22',suggested_qty:1}};
 SALES.weeks[0]={from:'2026-10-26',to:'2026-11-01',units:null,no_data:true};
 const b=await chromium.launch();

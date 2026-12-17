@@ -18,7 +18,12 @@
 --      supplier: exactly one supplier on booked invoice lines for this product in the last 120 days, with exactly one
 --             supplier_schedules row that is confirmed (schedule_confirmed_on) and has delivery_days.
 --    Reason codes: purchase_only, stock_unreliable, units_unknown, history_short, coverage_not_ok, no_recent_sales,
---    supplier_unknown, schedule_unconfirmed.
+--    supplier_unknown, schedule_unconfirmed, manual_fresh, category_unknown, relinked_sizes, lead_time_unknown.
+--  * Review fixes (Codex, 17 Dec): history is the product's own first sale (product_first_sale), not the store's first
+--    order, for the average, the comparison and the estimate. Any size also linked to another product (relinked) means
+--    this product's history is incomplete: no average, no comparison, no estimate. Fresh produce, meat, seafood, dairy,
+--    milk, eggs and bakery (by category, or perishable_no_stock) never get an estimate, even as scan items with a
+--    confirmed schedule; a missing category blocks too. A missing supplier lead time blocks the order (never assumed 1).
 --  * Money keys and before-refund wording are unchanged (gross = total + discount, 20270106).
 -- p_money = false (staff, later) still returns units only and no estimate.
 -- Roll back: db/rollback/20270107_item_sales_v2_rollback.sql (restores the 20270105 + 20270106 definitions).
@@ -76,10 +81,13 @@ declare
   v_cov timestamptz; v_covstate text; v_from date; v_last record;
   v_cur numeric; v_prev numeric; v_curbase numeric;
   v_target jsonb; v_sup text[]; v_sched record; v_reasons text[] := '{}'; v_est jsonb; v_daily numeric;
-  v_d1 date; v_d2 date; v_day date;
+  v_d1 date; v_d2 date; v_day date; v_pfrom date; v_hist_ok boolean; v_cmp_ok boolean;
+  v_block constant text[] := array['stock_unreliable','units_unknown','history_short','coverage_not_ok','no_recent_sales',
+                                   'relinked_sizes','manual_fresh','category_unknown'];
 begin
   if p_stock_item_id is null or p_money is null then return jsonb_build_object('ok', false, 'reason', 'invalid'); end if;
-  select s.name, s.inventory_mode into v_item from public.stock_items s where s.id = p_stock_item_id;
+  select s.name, s.inventory_mode, s.category, coalesce(s.perishable_no_stock, false) as pns into v_item
+    from public.stock_items s where s.id = p_stock_item_id;
   if not found then return jsonb_build_object('ok', false, 'reason', 'not_found'); end if;
 
   select array_agg(v.variation order by v.variation) filter (where not v.relinked),
@@ -97,6 +105,12 @@ begin
    where p.status = 'ok' and not p.partial and not p.dry_run order by p.ran_at desc limit 1;
   v_covstate := case when v_cov is null then 'unknown' when v_cov < v_now - interval '75 minutes' then 'stale' else 'ok' end;
   select (min(o.created_at) at time zone 'Australia/Melbourne')::date into v_from from public.square_orders o;
+  -- This product's own first completed sale (any counted size). Store-wide history alone can't say the product was selling.
+  select (min(o.created_at) at time zone 'Australia/Melbourne')::date into v_pfrom
+    from public.square_order_lines l join public.square_orders o on o.square_order_id = l.square_order_id and o.state = 'COMPLETED'
+   where l.catalog_object_id = any (v_vars);
+  v_hist_ok := v_from is not null and v_pfrom is not null and v_pfrom <= v_today - 28 and v_relinked = 0;
+  v_cmp_ok  := v_hist_ok and v_pfrom <= v_today - 56;
 
   v_cur  := (public.item_sales_fig(v_vars, v_today - 28, v_today - 1, false)->>'units')::numeric;
   v_prev := (public.item_sales_fig(v_vars, v_today - 56, v_today - 29, false)->>'units')::numeric;
@@ -107,7 +121,12 @@ begin
     if v_target is null or v_item.inventory_mode is distinct from 'scan' then v_reasons := v_reasons || 'stock_unreliable'::text; end if;
     v_curbase := public.item_sales_base_units(v_vars, v_bases, v_today - 28, v_today - 1);
     if v_curbase is null then v_reasons := v_reasons || 'units_unknown'::text; end if;
-    if v_from is null or v_from > v_today - 28 then v_reasons := v_reasons || 'history_short'::text; end if;
+    if v_from is null or v_pfrom is null or v_pfrom > v_today - 28 then v_reasons := v_reasons || 'history_short'::text; end if;
+    if v_relinked > 0 then v_reasons := v_reasons || 'relinked_sizes'::text; end if;
+    if v_item.category is null or btrim(v_item.category) = '' then v_reasons := v_reasons || 'category_unknown'::text;
+    elsif v_item.pns or v_item.category ~* '(produce|fruit|veg|meat|seafood|fish|poultry|dairy|milk|cheese|egg|bakery|bread|fresh)' then
+      v_reasons := v_reasons || 'manual_fresh'::text;
+    end if;
     if v_covstate <> 'ok' then v_reasons := v_reasons || 'coverage_not_ok'::text; end if;
     if coalesce(v_curbase, 0) <= 0 and v_curbase is not null then v_reasons := v_reasons || 'no_recent_sales'::text; end if;
     v_daily := case when v_curbase > 0 then v_curbase / 28 end;
@@ -124,10 +143,12 @@ begin
       if v_sched is null or v_sched.n <> 1 or v_sched.schedule_confirmed_on is null or v_sched.delivery_days is null
          or cardinality(v_sched.delivery_days) = 0 then
         v_reasons := v_reasons || 'schedule_unconfirmed'::text;
+      elsif v_sched.lead_days is null or v_sched.lead_days < 0 then
+        v_reasons := v_reasons || 'lead_time_unknown'::text;   -- never assume a lead time
       else
         for i in 0..21 loop
           v_day := v_today + i;
-          if i >= coalesce(v_sched.lead_days, 1) and to_char(v_day, 'Dy') = any (v_sched.delivery_days) then
+          if i >= v_sched.lead_days and to_char(v_day, 'Dy') = any (v_sched.delivery_days) then
             if v_d1 is null then v_d1 := v_day; elsif v_d2 is null then v_d2 := v_day; end if;
           end if;
         end loop;
@@ -138,10 +159,10 @@ begin
     v_est := jsonb_build_object(
       'advisory', true, 'reasons', to_jsonb(v_reasons),
       'unit', v_target->>'unit', 'on_hand', case when v_target is not null then (v_target->>'balance')::numeric end,
-      'daily_units', case when not (v_reasons && array['stock_unreliable','units_unknown','history_short','coverage_not_ok','no_recent_sales'])
+      'daily_units', case when not (v_reasons && v_block)
                           then round(v_daily, 3) end,
-      'days_left_available', not (v_reasons && array['stock_unreliable','units_unknown','history_short','coverage_not_ok','no_recent_sales']),
-      'days_left', case when not (v_reasons && array['stock_unreliable','units_unknown','history_short','coverage_not_ok','no_recent_sales'])
+      'days_left_available', not (v_reasons && v_block),
+      'days_left', case when not (v_reasons && v_block)
                         then floor(((v_target->>'balance')::numeric / v_daily) * 10) / 10 end,
       'supplier', case when cardinality(v_sup) = 1 then v_sup[1] end,
       'order_available', cardinality(v_reasons) = 0,
@@ -159,13 +180,15 @@ begin
     'data_from', v_from,
     'history', jsonb_build_object('live_sizes', v_live, 'discontinued_included', v_off, 'relinked_excluded', v_relinked,
                  'incomplete', v_relinked > 0 or v_from is null or v_from > v_week0),
+    'comparison_available', v_cmp_ok,
     'last_7',  public.item_sales_fig(v_vars, v_today - 6,  v_today, p_money)
                  || jsonb_build_object('partial_history', v_from is null or v_from > v_today - 6),
     'last_28', public.item_sales_fig(v_vars, v_today - 27, v_today, p_money)
                  || jsonb_build_object('partial_history', v_from is null or v_from > v_today - 27),
-    'avg_weekly_units', case when v_from <= v_today - 28 then round(v_cur / 4, 2) end,
-    'prev_avg_weekly_units', case when v_from <= v_today - 56 then round(v_prev / 4, 2) end,
-    'change_pct', case when v_from <= v_today - 56 and v_prev > 0 then round((v_cur - v_prev) / v_prev * 100) end,
+    'product_first_sale', v_pfrom,
+    'avg_weekly_units', case when v_hist_ok then round(v_cur / 4, 2) end,
+    'prev_avg_weekly_units', case when v_cmp_ok then round(v_prev / 4, 2) end,
+    'change_pct', case when v_cmp_ok and v_prev > 0 then round((v_cur - v_prev) / v_prev * 100) end,
     'weeks', (select jsonb_agg(case when v_from is null or least(w + 6, v_today) < v_from
                                     then jsonb_build_object('from', w, 'to', least(w + 6, v_today), 'units', null, 'no_data', true)
                                     else public.item_sales_fig(v_vars, w, least(w + 6, v_today), p_money)

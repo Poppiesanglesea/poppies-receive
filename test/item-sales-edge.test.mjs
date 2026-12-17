@@ -55,7 +55,7 @@ test('units-only shape (for the later staff look-up) carries no money key anywhe
 // ---- v51: coverage, history, averages, "no data" weeks and the advisory estimate (migration 20270107)
 const V2 = { ...SAMPLE, data_to: '2026-12-17T06:00:00+00:00', covered_to: '2026-12-17T06:30:00+00:00', coverage: 'ok', today_included: true,
   data_from: '2026-11-01', history: { live_sizes: 1, discontinued_included: 1, relinked_excluded: 0, incomplete: true, junk: 1 },
-  avg_weekly_units: 14, prev_avg_weekly_units: 10, change_pct: 40,
+  avg_weekly_units: 14, prev_avg_weekly_units: 10, change_pct: 40, comparison_available: true, product_first_sale: '2026-10-08',
   weeks: [{ from: '2026-10-26', to: '2026-11-01', units: null, no_data: true }, ...Array.from({ length: 7 }, (_, i) => ({ ...FIG(i), partial_history: i === 0 }))],
   by_size: [{ size: '500g', discontinued: false, ...FIG(6, 3000) }, { size: '2kg', discontinued: true, ...FIG(1, 1500) }],
   estimate: { advisory: true, reasons: [], days_left_available: true, order_available: true, unit: 'each', on_hand: 4, daily_units: 2, days_left: 2,
@@ -70,15 +70,26 @@ test('v51 shape: coverage time is the last good poll, history and averages pass 
   assert.equal(r.estimate.suggested_qty, 6); assert.equal(r.estimate.advisory, true);
 });
 
+test('no comparison unless the SQL says both periods are this product\'s history', () => {
+  const r = shapeItemSales({ ...V2, comparison_available: false }, true);
+  assert.equal(r.change_pct, null); assert.equal(r.prev_avg_weekly_units, null); assert.equal(r.avg_weekly_units, 14);
+  assert.equal(shapeItemSales({ ...V2, comparison_available: 'true' }, true).change_pct, null);
+  assert.equal(shapeItemSales(V2, true).product_first_sale, '2026-10-08');
+});
+
 test('a week with no Square data stays null, never 0', () => {
   const r = shapeItemSales(V2, true);
   assert.deepEqual(r.weeks[0], { from: '2026-10-26', to: '2026-11-01', units: null, no_data: true });
   assert.equal(r.weeks[1].partial_history, true); assert.equal(r.weeks[2].units, 1);
 });
 
-test('estimate numbers are dropped whenever the SQL gave a reason; unknown reasons are dropped', () => {
+test('estimate numbers are dropped whenever the SQL gave a reason; unknown reasons still block', () => {
   const e = shapeItemSales({ ...V2, estimate: { ...V2.estimate, reasons: ['schedule_unconfirmed', 'made_up'], order_available: true } }, true).estimate;
-  assert.deepEqual(e.reasons, ['schedule_unconfirmed']);
+  assert.deepEqual(e.reasons, ['schedule_unconfirmed', 'estimate_unchecked']);
+  const u = shapeItemSales({ ...V2, estimate: { ...V2.estimate, reasons: ['made_up'] } }, true).estimate;
+  assert.equal(u.suggested_qty, null); assert.equal(u.order_available, false);
+  const m = shapeItemSales({ ...V2, estimate: { ...V2.estimate, reasons: 'none' } }, true).estimate;
+  assert.deepEqual(m.reasons, ['estimate_unchecked']); assert.equal(m.suggested_qty, null);
   assert.equal(e.suggested_qty, null); assert.equal(e.next_delivery, null); assert.equal(e.days_left, 2);
   const s = shapeItemSales({ ...V2, estimate: { ...V2.estimate, reasons: ['stock_unreliable'], days_left_available: false, order_available: false } }, true).estimate;
   assert.equal(s.days_left, null); assert.equal(s.daily_units, null);
@@ -92,6 +103,22 @@ test('old SQL (no coverage keys) reads as unknown coverage, not "today"', () => 
 test('staff shape carries no estimate or money even when the SQL sent them', () => {
   const r = shapeItemSales(V2, false);
   assert.doesNotMatch(JSON.stringify(r), /cents|orders|estimate|suggested|on_hand/);
+});
+
+test('missing or malformed figures stay missing, never 0 (periods, weeks, sizes, estimate)', () => {
+  const r = shapeItemSales({ ok: true, stock_item_id: 1, linked: true, last_28: null, last_7: { units: 'x', net_cents: null },
+    weeks: [null, { from: '2026-12-01', units: null }, { from: '2026-12-08', units: 0, orders: 0, net_cents: 0 }],
+    by_size: [{ size: '1kg', units: true }], variations: null,
+    estimate: { advisory: true, reasons: [], days_left_available: true, order_available: true, on_hand: null, daily_units: 2, days_left: null, suggested_qty: null } }, true);
+  for (const f of [r.last_28, r.last_7, r.weeks[0], r.weeks[1], r.by_size[0]]) {
+    assert.equal(f.units, null); assert.equal(f.missing, true); assert.equal(f.net_cents, null); assert.equal(f.orders, null);
+  }
+  assert.equal(r.weeks[2].units, 0); assert.equal(r.weeks[2].net_cents, 0); assert.equal(r.weeks[2].missing, undefined);   // a real 0 stays 0
+  assert.equal(r.weeks[2].gross_cents, null);   // a cents key that wasn't sent is missing, not $0
+  assert.equal(r.variations, null);
+  assert.equal(r.estimate.days_left, null); assert.equal(r.estimate.days_left_available, false); assert.equal(r.estimate.suggested_qty, null);
+  const staff = shapeItemSales({ linked: true, last_28: null }, false);
+  assert.deepEqual(staff.last_28, { from: null, to: null, units: null, missing: true });
 });
 
 // ---- through the real index.ts

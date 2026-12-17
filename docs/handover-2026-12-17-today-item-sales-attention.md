@@ -31,9 +31,23 @@ Nothing is merged, deployed or applied. No production writes; live database used
 4. Help guide (Edge) describes the new Today next job and pinned carried-over deliveries. BUILD
    "delivery-app v51 2026-12-17 owner attention item sales v2", 17 hashed files (new `attention.ts`).
 
+## Codex review fixes (17 Dec, ~8 pm, on 33f2e78)
+- Missing or malformed figures stay missing through Edge and screen: periods, weekly bars ("Missing"), sizes and estimates
+  show "—", never 0 or $0. A real 0 stays 0. `Number(null)` is never used as a test (`num`/`cnt` in Edge, `isNum` on the page).
+- Attention: a section is clear only when it says ok, count exactly 0 and an empty list. Anything else (missing count,
+  text count, ok with items, half a pricing answer) is "Couldn't check". An attention row with a bad count says "count unknown".
+- SQL estimates and comparisons use the product's own first sale (`product_first_sale`), not the store's first order.
+  Any size also linked to another product blocks the average, comparison and estimate (`relinked_sizes`).
+- Fresh produce, meat, seafood, dairy, milk, eggs and bakery (by category or `perishable_no_stock`) never get an estimate,
+  even as scan items with a confirmed schedule (`manual_fresh`); no category blocks too (`category_unknown`).
+- A missing supplier lead time blocks the order suggestion (`lead_time_unknown`); it is no longer assumed to be 1 day.
+  Live, 2 of the 3 confirmed schedules (both Biodynamic) have no lead time, so they won't produce suggestions until set.
+- Unknown reason codes from a newer SQL still block the numbers (`estimate_unchecked`).
+
 ## Verification (synthetic data only)
-- `node --test test/*.test.mjs`: 684/684. `node scripts/check-edge.mjs`: ok.
-- Local PG 16: `db/tests/item_sales_v2_local.sql` 14 checks, `db/tests/owner_attention_local.sql` 7 checks, original
+- After the review fixes: `node --test test/*.test.mjs` 690/690; `node scripts/check-edge.mjs` ok.
+- Local PG 16: `db/tests/item_sales_v2_local.sql` 18 checks (incl. product history, mixed relinked sizes, fresh categories,
+  missing lead time), `db/tests/owner_attention_local.sql` 7 checks, original
   `db/tests/item_sales_local.sql` still passes; both rollbacks tested.
 - Playwright at 320, 375 and 820 px: `docs/item-sales/item-sales-mobile.mjs` 33/33,
   `docs/attention/attention-mobile.mjs` 24/24 (Today and Deliveries fit; Coming up strip scrolls sideways by design).

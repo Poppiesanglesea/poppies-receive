@@ -9,7 +9,9 @@ type Out = { status: number; body: unknown };
 export const ATTENTION_ROUTE = "/owner/attention";
 export const ATTENTION_SECTIONS = ["claims", "pricing", "overdue", "automations", "unusual"] as const;
 
-const num = (v: unknown) => { const n = Number(v); return v !== null && v !== "" && v !== undefined && Number.isFinite(n) ? n : null; };
+// Only real numbers count: Number(null) is 0, which would turn a missing count into "all clear".
+const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? v
+  : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
 const str = (v: unknown, max: number) => typeof v === "string" ? v.slice(0, max) : null;
 
 function item(x: any) {
@@ -22,12 +24,20 @@ function item(x: any) {
 }
 
 export function shapeSection(s: any) {
-  const state = s?.state === "ok" || s?.state === "attention" ? s.state : "unavailable";
+  let state = s?.state === "ok" || s?.state === "attention" ? s.state : "unavailable";
+  const count = num(s?.count), items = Array.isArray(s?.items) ? s.items : null;
+  // "ok" must say exactly 0 with an empty list; anything else malformed is "unavailable", never clear.
+  if (state === "ok" && (count !== 0 || items === null || items.length > 0)) state = "unavailable";
   if (state === "unavailable") return { state, count: null, items: [] };
   const out: Record<string, unknown> = {
-    state, count: num(s?.count) ?? 0, items: (Array.isArray(s?.items) ? s.items : []).slice(0, 5).map(item),
+    state, count: count !== null && count >= 0 ? Math.round(count) : null, items: (items ?? []).slice(0, 5).map(item),
   };
-  if ("engine_pending_over_3_days" in (s ?? {})) out.engine_pending_over_3_days = num(s.engine_pending_over_3_days) ?? 0;
+  if ("engine_pending_over_3_days" in (s ?? {})) {
+    const e = num(s.engine_pending_over_3_days);
+    if (e === null) return { state: "unavailable", count: null, items: [] };   // half a pricing answer is not an answer
+    if (e > 0 && state === "ok") { out.state = "attention"; }
+    out.engine_pending_over_3_days = e;
+  }
   if ("sales_checked" in (s ?? {})) out.sales_checked = s.sales_checked === true;
   return out;
 }
@@ -39,7 +49,7 @@ export async function attentionRoute(rpc: Rpc, method: string, path: string, own
   let r: { data: any; error: any };
   try { r = await rpc("owner_attention", {}); }
   catch { return { status: 503, body: { error: "Couldn't check what needs attention. Try again." } }; }
-  if (r.error || !r.data || r.data.ok !== true) {
+  if (r.error || !r.data || typeof r.data !== "object" || r.data.ok !== true) {
     const missing = r.error?.code === "PGRST202";
     return { status: 503, body: { error: missing ? "Attention summary isn't set up yet." : "Couldn't check what needs attention. Try again." } };
   }

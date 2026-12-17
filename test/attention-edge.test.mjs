@@ -27,7 +27,7 @@ test('owner gets five sections; unknown states become unavailable, never ok', as
 
 test('missing section is unavailable', () => {
   assert.equal(shapeSection(undefined).state, 'unavailable');
-  assert.equal(shapeSection({ state: 'ok' }).count, 0);
+  assert.equal(shapeSection({ state: 'ok' }).state, 'unavailable');   // ok without a count is not clear
 });
 
 test('staff, wrong method, other paths and failures', async () => {
@@ -75,4 +75,14 @@ test('index: staff device refused before any database call; no key 401; owner 20
   assert.equal((await handler(new Request(BASE + '/owner/attention'))).status, 401);
   const r = await handler(new Request(BASE + '/owner/attention', { headers: { 'x-device-key': KEY, 'x-owner-key': KEY } }));
   assert.equal(r.status, 200); assert.equal((await r.json()).claims.count, 1);
+});
+
+test('malformed counts never read as clear', () => {
+  for (const bad of [{ state: 'ok' }, { state: 'ok', count: null, items: [] }, { state: 'ok', count: '', items: [] }, { state: 'ok', count: 2, items: [] },
+    { state: 'ok', count: 0 }, { state: 'ok', count: 0, items: [{}] }, { state: 'ok', count: true, items: [] }, null, 'ok',
+    { state: 'ok', count: 0, items: [], engine_pending_over_3_days: null }])
+    assert.equal(shapeSection(bad).state, 'unavailable', JSON.stringify(bad));
+  assert.equal(shapeSection({ state: 'ok', count: 0, items: [] }).state, 'ok');
+  assert.equal(shapeSection({ state: 'ok', count: 0, items: [], engine_pending_over_3_days: 4 }).state, 'attention');
+  assert.equal(shapeSection({ state: 'attention', count: null, items: [{ what: 'x' }] }).count, null);
 });

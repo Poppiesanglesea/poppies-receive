@@ -54,3 +54,6 @@ Check: `docs/item-sales/item-sales-mobile.mjs` (27 checks at 320/375/820, staff 
   `reasons[]` explains any gap: purchase_only, stock_unreliable, units_unknown, history_short, coverage_not_ok, no_recent_sales,
   supplier_unknown, schedule_unconfirmed. Manual departments and purchase-only items are untouched.
 - `item_sales(id, false)` (later staff look-up) still returns units only and no `estimate` key.
+- Review fixes: missing figures come back `{units: null, missing: true}` (money keys null), never 0. `product_first_sale` and
+  `comparison_available` added; average needs 28 days of this product's own sales and no relinked size, comparison 56.
+  Extra reasons: manual_fresh, category_unknown, relinked_sizes, lead_time_unknown, estimate_unchecked (unknown code).

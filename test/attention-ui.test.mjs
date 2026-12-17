@@ -58,3 +58,13 @@ test('Today has no attention panel and the old 4+ day list is gone from the Josh
   const today = html.slice(html.indexOf('function homeScreen'), html.indexOf('function homeScreen') + 4000);
   assert.doesNotMatch(today, /owner-attention|ownerAttention/);
 });
+
+test('malformed counts in the page never show all clear', async () => {
+  for (const bad of [{ state: 'ok' }, { state: 'ok', count: null, items: [] }, { state: 'ok', count: '0', items: [{}] }, { state: 'ok', count: 3, items: [] }, { state: 'nope' }, null]) {
+    const p = page({ ...ALL_OK, claims: bad }); await p.run('ownerAttention(VIEW)');
+    assert.doesNotMatch(p.box(), /All clear/, JSON.stringify(bad));
+    assert.match(p.box(), /Couldn’t check: supplier claims open/, JSON.stringify(bad));
+  }
+  const q = page({ ...ALL_OK, overdue: { state: 'attention', count: null, items: [{ what: 'Celery', age_days: 5 }] } }); await q.run('ownerAttention(VIEW)');
+  assert.match(q.box(), /Staff jobs open 4\+ days · count unknown/);
+});
