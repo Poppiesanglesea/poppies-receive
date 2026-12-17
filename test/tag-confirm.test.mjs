@@ -66,15 +66,17 @@ test('grouped job shows each smaller tag by name with old -> new, and asks to co
   const h = el('app').innerHTML;
   assert.match(h, /Pumpkin – Half/); assert.match(h, /\$2\.50/); assert.match(h, /\$2\.70/);
   assert.match(h, /Pumpkin – Quarter/); assert.match(h, /Josh to check/);
-  assert.match(h, /All 3 tags changed — update register/); assert.match(h, /Change the main tag and the smaller tags first/);
+  assert.match(h, /All 3 tags changed — update register/); assert.match(h, /Change all 3 tags first/);
+  assert.match(h, /\(\+ 2 half and quarter tags\)/); assert.match(h, /55% of the whole price/);
   assert.doesNotMatch(h, /VAR[A-Z0-9]{10,}/);
 });
 test('partial job: retry only when a smaller tag can be retried; otherwise Josh', async () => {
-  for (const [state, re] of [['failed', /Try again — smaller tags/], ['conflict', /Josh needs to check a smaller tag/]]) {
+  for (const [state, re] of [['failed', /Half tag changed — update register/], ['ready', /Half tag changed — update register/], ['conflict', /Josh needs to check the half tag price/]]) {
     const { ctx, el } = app([tag({ price_mode: 'apply_on_confirm', apply_state: 'partial', parts: [{ ...parts[0], state }] })]);
     await settle(); await vm.runInContext('fetchDeliveries()', ctx); vm.runInContext('deliveryScreen("inv-1")', ctx);
     assert.match(el('app').innerHTML, re, state);
-    assert.match(el('app').innerHTML, /Main price is in the register/);
+    assert.match(el('app').innerHTML, /Whole price is in the register\. Half price is still to go\./);
+    if (state !== 'conflict') assert.match(el('app').innerHTML, /not in the register yet/);
   }
 });
 test('superseded tag-only reminder no longer asks staff to change the label; kept job says leave it', async () => {

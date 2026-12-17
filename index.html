@@ -2875,16 +2875,40 @@ function resolveOp(op, action) {
   });
 }
 // One shelf-tag job: the main tag row, then one row per half/quarter tag in the same group (names and prices only).
+// 17 Dec 2026 (Josh): say "half"/"quarter" instead of "smaller tag", say how a half's price is worked out, and give Josh's
+// phone a Custom price on each half/quarter (owner-tag-price /parts/:op/custom-price, before it reaches the register).
 const PART_STATE = { applied: "✓ register updated", skipped: "left as is", blocked: "Josh to check", conflict: "Josh to check",
-  failed: "not updated yet", ambiguous: "not updated yet", applying: "updating…", superseded: "replaced" };
+  failed: "not in the register yet", ambiguous: "not in the register yet", applying: "updating…", superseded: "replaced" };
+const partKind = p => /\bhalf\b/i.test(String((p && p.name) || "")) ? "half" : /\bquarter\b/i.test(String((p && p.name) || "")) ? "quarter" : "smaller";
+const PART_SHARE = { half: "55%", quarter: "30%" };
+// "half", "quarter", "half and quarter" or "smaller" for a list of half/quarter tags
+function partWord(list) {
+  const k = [...new Set(list.map(partKind))];
+  return k.length === 1 ? k[0] : k.every(x => x !== "smaller") ? k.join(" and ") : "smaller";
+}
+const livePart = p => !["skipped", "superseded"].includes(p.state);
+const mainChanges = t => !(t.info && t.info.old != null && Number(t.info.old) === Number(t.info.new));
+function partCustomOk(t, p) {
+  return DLV.owner === true && t.status === "open" && t.price_mode === "apply_on_confirm" && p.op != null
+    && ["ready", "failed"].includes(p.state) && ["ready", "failed", "partial", "conflict", undefined, null].includes(t.apply_state);
+}
 function tagRows(t) {
   const parts = Array.isArray(t.parts) ? t.parts : [];
-  const main = `<tr id="job-${Number(t.id)}"><td>${esc(t.info.name)} ${carriedBadge(t)}${parts.length ? ` <span class="muted">(+${parts.length} smaller tag${parts.length === 1 ? "" : "s"})</span>` : ""}</td>
+  const more = parts.length === 1 ? `+ ${partWord(parts)} tag` : `+ ${parts.length} ${partWord(parts)} tags`;
+  const main = `<tr id="job-${Number(t.id)}"><td>${esc(t.info.name)} ${carriedBadge(t)}${parts.length ? ` <span class="muted">(${esc(more)})</span>` : ""}</td>
     <td class="muted">${money(t.info.old)}</td><td><b>${money(t.info.new)}</b> ${esc(t.info.per || "")}</td>
     <td style="text-align:right"${parts.length ? ` rowspan="${parts.length + 1}"` : ""}>${tagCell(t)}</td></tr>`;
-  return main + parts.map(p => `<tr class="part"><td style="padding-left:22px">↳ ${esc(p.name || "Smaller tag")}</td>
+  return main + parts.map(p => {
+    const open = t.status === "open" && t.price_mode === "apply_on_confirm";
+    const share = PART_SHARE[partKind(p)];
+    const how = p.custom ? `Josh's price (worked out ${money(p.worked_out)})` : open && share && livePart(p) ? `${share} of the whole price` : "";
+    const state = !open ? "" : PART_STATE[p.state] && p.state !== "ready" ? PART_STATE[p.state]
+      : p.state === "ready" && t.apply_state === "partial" ? "not in the register yet" : "";
+    const custom = partCustomOk(t, p) ? `<div style="margin-top:4px"><button class="secondary small" onclick="openPartCustom(${Number(p.op)})">Custom price</button><div id="cpp${Number(p.op)}"></div></div>` : "";
+    return `<tr class="part"><td style="padding-left:22px">↳ ${esc(p.name || "Smaller tag")}</td>
     <td class="muted">${p.old == null ? "?" : money(p.old)}</td><td><b>${money(p.new)}</b> ${esc(p.per || "")}
-    ${t.status === "open" && PART_STATE[p.state] && p.state !== "ready" ? `<div class="muted">${esc(PART_STATE[p.state])}</div>` : ""}</td></tr>`).join("");
+    ${how ? `<div class="muted">${esc(how)}</div>` : ""}${state ? `<div class="muted">${esc(state)}</div>` : ""}${custom}</td></tr>`;
+  }).join("");
 }
 // Shelf-tag job cell. apply_on_confirm jobs update the register only when staff confirm the tag is changed;
 // tag_only (older) jobs are just ticked off. The server owns claim/idempotency; the page only blocks double taps.
@@ -2906,19 +2930,43 @@ function tagCell(t) {
   }
   const parts = Array.isArray(t.parts) ? t.parts : [];
   if (t.apply_state === "partial") {
+    const left = parts.filter(p => ["failed", "ambiguous", "ready", "blocked", "conflict"].includes(p.state));
+    const word = partWord(left.length ? left : parts), tags = left.length > 1 ? `${word} tags` : `${word} tag`;
     const retryable = parts.some(p => ["failed", "ambiguous", "ready"].includes(p.state));
-    return `<div class="muted">Main price is in the register.</div>` + (retryable
-      ? `<button class="primary small" id="tag${t.id}" onclick="tickTag(${t.id})">Try again — smaller tags</button>`
-      : `<span class="note err" style="display:inline-block;margin:0">Josh needs to check a smaller tag's price.</span>`);
+    const W = word[0].toUpperCase() + word.slice(1);
+    return `<div class="muted">Whole price is in the register. ${esc(W)} ${left.length > 1 ? "prices are" : "price is"} still to go.</div>` + (retryable
+      ? `<button class="primary small" id="tag${t.id}" onclick="tickTag(${t.id})">${esc(tags[0].toUpperCase() + tags.slice(1))} changed — update register</button>`
+      : `<span class="note err" style="display:inline-block;margin:0">Josh needs to check the ${esc(tags)} price.</span>`);
   }
   if (t.apply_state === "applying") return `<span class="muted">Updating the register…</span> <button class="secondary small" onclick="refreshDelivery()">Check</button>`;
   const retry = t.apply_state === "failed";
-  const n = 1 + parts.filter(p => !["skipped", "superseded"].includes(p.state)).length;
+  const live = parts.filter(livePart), whole = mainChanges(t) || !live.length;
+  const n = (whole ? 1 : 0) + live.length, word = partWord(live.length ? live : parts);
   // Josh's phone only (owner key; the server refuses anyone else and non-produce lines): type his own price before the tag goes up.
   const custom = DLV.owner === true ? `<div style="margin-top:6px"><button class="secondary small" onclick="openCustom(${t.id})">Custom price</button><div id="cp${t.id}"></div></div>` : "";
   const was = t.info && t.info.custom ? `<div class="muted">Josh's price (worked out ${money(t.info.worked_out)})</div>` : "";
-  const label = retry ? "Try again — update register" : n > 1 ? `All ${n} tags changed — update register` : "Tag changed — update register";
-  return `${retry ? `<div class="muted" style="color:var(--bad)">Last try didn't finish.</div>` : ""}${n > 1 && !retry ? `<div class="muted">Change the main tag and the smaller tags first.</div>` : ""}<button class="primary small" id="tag${t.id}" onclick="tickTag(${t.id})">${label}</button>${was}${custom}`;
+  const hint = !live.length || retry ? ""
+    : !whole ? `Whole stays ${money(t.info.new)}. Only the ${live.length > 1 ? `${word} tags change` : `${word} tag changes`}.`
+    : live.length === 1 ? `Change both tags (whole and ${word}) first.` : `Change all ${n} tags first.`;
+  const label = retry ? "Try again — update register"
+    : !live.length ? "Tag changed — update register"
+    : !whole ? `${live.length > 1 ? `${word[0].toUpperCase() + word.slice(1)} tags` : `${word[0].toUpperCase() + word.slice(1)} tag`} changed — update register`
+    : n === 2 ? "Both tags changed — update register" : `All ${n} tags changed — update register`;
+  return `${retry ? `<div class="muted" style="color:var(--bad)">Last try didn't finish.</div>` : ""}${hint ? `<div class="muted">${esc(hint)}</div>` : ""}<button class="primary small" id="tag${t.id}" onclick="tickTag(${t.id})">${label}</button>${was}${custom}`;
+}
+function openPartCustom(op) {
+  const box = document.getElementById("cpp" + op); if (!box) return;
+  box.innerHTML = `<div class="row" style="margin-top:6px"><input id="cpv${op}" inputmode="decimal" placeholder="New price" style="max-width:120px"><button class="primary small" onclick="savePartCustom(${op})">Set</button></div>`;
+  const el = document.getElementById("cpv" + op); if (el) el.focus();
+}
+// Only the price Josh typed is sent; empty or unreadable never falls back to the worked-out price.
+function savePartCustom(op) {
+  const el = document.getElementById("cpv" + op), v = el ? parsePrice(el.value) : null;
+  if (v === null || Number.isNaN(v) || !(v > 0)) return afterAction({ ok: false, body: { error: v === null ? "Type the new price first, then tap Set." : "That price isn't a number like 4.50." } }, null);
+  return once("pcustom" + op, async () => {
+    const v0 = VIEW, res = await api(`/parts/${op}/custom-price`, { method: "POST", body: JSON.stringify({ price: v }) }, API_OWNER_TAG);
+    await afterAction(res, res.body && res.body.status === "unchanged" ? "That's already the tag price." : `Tag price set to ${money(v)}. The register updates when the tag is confirmed.`, v0);
+  });
 }
 function openCustom(id) {
   const box = document.getElementById("cp" + id); if (!box) return;

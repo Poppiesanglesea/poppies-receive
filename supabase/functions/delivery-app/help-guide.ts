@@ -34,7 +34,7 @@ Most saves end with "Tap your name". If a save isn't confirmed, only do what tha
 
 ### Shelf tags and box counts (Deliveries to finish)
 1. Go to the **Deliveries** tab (or tap the green bar on Today) and look under **Deliveries to finish** at the top (tap **Show N more** for older ones), then tap the delivery. Each one says what is waiting, for example "2 tags · 1 to count" or "3 to match". For one that says "to match", tap **Choose the match** (or **Find the product**) or **It’s a new product** on each line. A **Carried over** badge marks jobs open for 2 days or more and they stay pinned at the top; at 4 days they show **Overdue** and Josh sees them too.
-2. **Change these shelf tags** shows Was and Now. Change the tag on the shelf, then tap **Tag changed — update register** (or **Done** on older jobs) and your name. If there are smaller tags too, change all of them first, then tap **All 2 tags changed — update register** (number varies). A failed one says **Try again — update register**.
+2. **Change these shelf tags** shows Was and Now. Change the tag on the shelf, then tap **Tag changed — update register** (or **Done** on older jobs) and your name. If there is a half or quarter tag too, change both first, then tap **Both tags changed — update register** (or **All 3 tags changed**). A half is 55% of the whole price and a quarter 30%, rounded up to 5c. If only the half's price moves, it says **Whole stays $4.70. Only the half tag changes.** and the button is **Half tag changed — update register**. If it says **Whole price is in the register. Half price is still to go.**, change the half tag and tap **Half tag changed — update register**. A failed one says **Try again — update register**.
 3. **Booked — no price change** lists produce whose price did not change: no button, just check the tag shows that price.
 4. **Count these boxes**: pick what each line is (or search "Not listed? Search our products"), answer the question under it (for example "How many came in one box?"; per-kg and per-bunch lines say what to enter), tap **Save count**, then your name. If nothing fits choose "None of these — it's a new product", say what you counted in (kg, items or bunches) and save; that sends it for set-up. Do not put out a tag for a new product until it shows "in Square — print the label".
 5. **Boxes on this delivery**: use **Different size?** only if a box was not the usual size, type what it had, **Save**.
@@ -155,7 +155,7 @@ In every case: do not print or put out a label, and ask Josh.
 - "This line is charged per kg, so the answer is how many in one kg — usually 1…": enter the per-unit answer, not the invoice amount.
 - ""None of these" sends this for set-up as a new product…": make sure it really is new.
 - "Already sorted — …": someone else already did it; nothing more.
-- "Josh needs to check: the register price was changed elsewhere." / "Josh needs to check a smaller tag's price.": leave it for Josh.
+- "Josh needs to check: the register price was changed elsewhere." / "Josh needs to check the half tag price." (or quarter): leave it for Josh.
 - "Josh kept the register price — leave this tag" / "Josh kept the register price. Put … back": do what the row says.
 
 **Notes, calendar, enquiries, claims**
