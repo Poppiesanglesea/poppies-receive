@@ -35,7 +35,8 @@ for (const [w,h] of [[320,640],[375,740],[820,1180]]) {
   const t=await p.locator('#app').innerText();
   ok(`${w}: figures shown`, /7 days\s+12\s+\$84\.00\s+\$3\.00/.test(t) && /28 days\s+41\s+\$287\.00/.test(t) && /GST/.test(t) && /before refunds/.test(t), t.slice(0,200).replace(/\n/g,' | '));
   ok(`${w}: Melbourne sync time, no "Today included"`, /Square sales up to Thu,? 17 Dec,? 6:30/.test(t) && !/Today included/.test(t));
-  ok(`${w}: no-data week, average, discontinued, estimate`, /No data/.test(t) && /Average 9\.5 a week/.test(t) && /no longer sold/.test(t) && /About 4\.4 days/.test(t) && /Suggested order from Test Dry Goods Co: 1/.test(t) && /Nothing is ordered/.test(t));
+  ok(`${w}: no-data week, average, discontinued, estimate`, [/No data/,/Average 9\.5 a week/,/no longer sold/,/About 4\.4 days/,/Suggested order from Test Dry Goods Co: 1\b/,/Nothing is ordered/].every(x=>x.test(t)),
+    [/No data/,/Average 9\.5 a week/,/no longer sold/,/About 4\.4 days/,/Suggested order from Test Dry Goods Co: 1\b/,/Nothing is ordered/].filter(x=>!x.test(t)).join(' '));
   ok(`${w}: 8 week bars + 2 sizes`, (t.match(/so far/g)||[]).length===1 && /500g/.test(t) && /1kg/.test(t));
   const o=await ovf(p); ok(`${w}: nothing wider than the screen`, o.length===0, o.join(','));
   await p.screenshot({path:`${OUT}/${w}-item-sales.png`,fullPage:true});
