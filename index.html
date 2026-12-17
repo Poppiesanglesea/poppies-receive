@@ -322,9 +322,9 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
 .guide-next{background:var(--brand-soft);border-radius:14px;padding:14px 16px;color:var(--brand-2)}
 .dlv-bar small{display:block;font-size:14px;font-weight:450;margin-top:4px}
 #notes-head button,#notes button,#calstrip button,.shift-head button,.tag-table button{min-height:44px;min-width:44px}
-#owner-aged details{margin-bottom:14px}
-#owner-aged summary{padding:14px 0;font-weight:600}
-#owner-aged button{width:100%;margin-top:6px;text-align:left;white-space:normal}
+#owner-attention details{margin-bottom:14px}
+#owner-attention summary{padding:14px 0;font-weight:600}
+#owner-attention button{width:100%;margin-top:6px;text-align:left;white-space:normal}
 @media(max-width:560px){
  .card>table.tag-table,.tag-table tbody{min-width:0;width:100%;display:block}
  .tag-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
@@ -741,15 +741,40 @@ function nextGuide(c,retail=false) {
 function askJosh(context="",sid=null){
   noteForm({kind:"unfinished",ask:true,context:String(context).slice(0,100),back:sid?{delivery:sid}:null});
 }
-async function ownerAged(v){
+// ---- Needs your attention (v51, 17 Dec 2026, Claude). Owner only; server GET /owner/attention checks the owner key first.
+// One line per area. "Couldn't check" is never shown as all clear. Each line opens the existing screen for it.
+const ATT_ROWS=[["claims","Supplier claims open","claimsScreen()"],["pricing","Price decisions","joshScreen()"],
+  ["overdue","Staff jobs open 4+ days",null],["automations","Automations needing a look",null],["unusual","Unusual sales or stock",null]];
+function attItem(k,x){
+  const age=Number.isFinite(x?.age_days)?' · '+x.age_days+(x.age_days===1?' day':' days'):'';
+  const txt=esc([x?.supplier,x?.what].filter(Boolean).join(' · ')||'Item')+(x?.detail?'<br><span class="muted">'+esc(x.detail)+'</span>':'')+age;
+  if(k==="overdue"&&x?.source_id&&Number.isSafeInteger(x?.id)) return '<button class="secondary" onclick="agedDelivery('+ja(x.source_id)+','+Number(x.id)+')">'+txt+'</button>';
+  return '<p style="margin:4px 0">'+txt+'</p>';
+}
+async function ownerAttention(v){
   if(!OWNER_OK) return;
-  const r=await api("/owner/aged-jobs",{inline:true});
-  const el=document.getElementById("owner-aged");
+  const box=document.getElementById("owner-attention");
+  if(box) box.innerHTML='<p class="muted">Checking what needs you…</p>';
+  const r=await api("/owner/attention",{inline:true,cache:"no-store",...stockTimeout(15000)});
+  const el=document.getElementById("owner-attention");
   if(v!==VIEW || !OWNER_OK || !el) return;
-  if(!r.ok||!Array.isArray(r.body?.jobs)){el.textContent="Older jobs unavailable. Refresh to retry.";return;}
-  const rows=r.body.jobs.filter(t=>["count","tag"].includes(t.kind)&&t.age_days>=4);
-  el.innerHTML=rows.length?`<details><summary>Open for 4+ days · ${Number(r.body.total)||rows.length}</summary>
-    ${rows.map(t=>`<button class="secondary" onclick="agedDelivery(${ja(t.source_id)},${Number(t.id)})">${esc(t.supplier)} · ${Number(t.age_days)} days<br>${t.kind==="tag"?"Shelf tag":"Count"} · ${esc(t.name)}</button>`).join("")}</details>`:"";
+  if(!r.ok||r.body?.ok!==true) return void (el.innerHTML='<div class="note"><b>Couldn’t check what needs your attention.</b> This is not an all clear. <a href="#" onclick="ownerAttention(VIEW);return false">Try again</a></div>');
+  const d=r.body, rows=[], missing=[];
+  for(const [k,label,open] of ATT_ROWS){
+    const s=d[k];
+    if(!s||s.state==="unavailable"){ missing.push(label.toLowerCase()); continue; }
+    if(s.state!=="attention") continue;
+    const n=Number(s.count)||0, items=Array.isArray(s.items)?s.items:[];
+    let extra='';
+    if(k==="pricing"&&s.engine_pending_over_3_days) extra='<p class="muted" style="margin:4px 0">'+Number(s.engine_pending_over_3_days)+' pricing-engine proposals waiting more than 3 days (approved outside this app).</p>';
+    const more=n>items.length&&k!=="pricing"?'<p class="muted" style="margin:4px 0">and '+(n-items.length)+' more</p>':'';
+    rows.push('<details data-att="'+k+'"><summary>'+esc(label)+' · '+(n||(k==="pricing"?0:items.length))+(k==="pricing"&&s.engine_pending_over_3_days?' · '+Number(s.engine_pending_over_3_days)+' in pricing engine':'')+'</summary>'+items.map(x=>attItem(k,x)).join("")+more+extra+
+      (open?'<button class="secondary small" onclick="'+open+'">Open</button>':'')+'</details>');
+  }
+  const when=d.as_of?new Date(d.as_of).toLocaleTimeString("en-AU",{hour:"numeric",minute:"2-digit",timeZone:"Australia/Melbourne"}):"";
+  const gap=missing.length?'<p class="warn" role="status">Couldn’t check: '+esc(missing.join(", "))+'. Not an all clear for '+(missing.length===1?'that':'those')+'.</p>':'';
+  el.innerHTML='<h3>Needs your attention</h3>'+(rows.length?rows.join(""):(missing.length?'<p>Nothing found in the parts that could be checked.</p>':'<p id="att-clear">All clear: nothing needs you right now.</p>'))+gap+
+    (when?'<p class="muted" style="margin:4px 0 12px">Checked '+esc(when)+'.</p>':'');
 }
 async function agedDelivery(sid,id){
   if(!OWNER_OK) return;
@@ -1586,7 +1611,7 @@ async function inboxLoad(v=VIEW) {
   inboxDraw();
 }
 function joshCounts(v) {
-  inboxLoad(v); ownerHandover(v); ownerAged(v);
+  ownerAttention(v); inboxLoad(v); ownerHandover(v);   // v51: 4+ day jobs now live in Needs your attention
   watchCount(v,"setup",setupCount(v));
   watchCount(v,"square",squareCount(v));
   if (ORDER_GUIDE_ENABLED) watchCount(v,"due",dueCount(v));
@@ -1612,7 +1637,7 @@ async function joshTab() {
   const ready = OWNER_OK === true;
   for (const key of Object.keys(JOSH_N)) JOSH_N[key]=null;
   JOSH_N.square=null;
-  $(`<div class="shift-head"><h2>Josh only</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div><div id="owner-handover"></div><div id="owner-aged"></div><section id="grocer-inbox" aria-label="Owner inbox"></section><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
+  $(`<div class="shift-head"><h2>Josh only</h2><button class="secondary small" onclick="homeScreen()">Refresh</button></div><section id="owner-attention" aria-label="Needs your attention"></section><div id="owner-handover"></div><section id="grocer-inbox" aria-label="Owner inbox"></section><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
   RETRY = homeScreen;
   const v = VIEW;
   if (ready) { drawJoshButtons(); joshCounts(v); }

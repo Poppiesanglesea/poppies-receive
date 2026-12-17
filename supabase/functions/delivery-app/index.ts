@@ -47,6 +47,7 @@ import { calendarRoute } from "./calendar.ts";
 import { enquiryRoute } from "./enquiries.ts";
 import { helpOwnerRoute, helpRoute } from "./help.ts";
 import { itemSalesRoute } from "./item-sales.ts";
+import { attentionRoute } from "./attention.ts";
 
 // v23 (29 Nov 2026): "Match existing product" can pick a live Square product with no Supabase link yet:
 //   GET /retail-lines/:id/search?square=1 -> delivery_retail_search_all; POST .../existing with square_variation_id
@@ -104,10 +105,12 @@ import { itemSalesRoute } from "./item-sales.ts";
 // v49.4 (16 Dec 2026, Claude): Help guide says Deliveries to finish is at the top of the Deliveries tab (page moved it off Today).
 // v49.5 (16 Dec 2026, Claude): Help guide says Deliveries to finish is an always-open list (no drop-down).
 // v49.6 (16 Dec 2026, Claude): Help guide: Deliveries to finish is newest first, 3 shown, older under "Show N more".
-export const BUILD = "delivery-app v50 2026-12-17 owner item sales";
+// v51 (17 Dec 2026, Claude): GET /owner/attention (attention.ts, owner only, needs migration 20270108_owner_attention);
+//   item sales v2 keys (item-sales.ts, migration 20270107_item_sales_v2); Help guide: Today next job and carried-over work.
+export const BUILD = "delivery-app v51 2026-12-17 owner attention item sales v2";
 // v50 (17 Dec 2026, Claude): GET /owner/item-sales/:stock_item_id (item-sales.ts), owner only; needs migration 20270105_item_sales.
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "39263e91dcd739f33470b46e8edb7b61bac2da92139cfd975413b0dec770ccff", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9", help: "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72", help_guide: "91fac61085368f431a35f24776f0d3bb8076d8dfbc8dba7058e6729813318240", item_sales: "1d9c209d24613bdfa25dd3b3d219f87b8feca3dd2cc902b41b8456585d4677d8" };
+export const SOURCE_SHA = { index: "1d1adbe3a9e872534e85b75bae20c318c843f0083d83443e40f13398630dd5b7", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9", help: "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72", help_guide: "12cc6d4933c0923b8531a2ed0f8f53258524ed953182f8a261027e33ad514ec6", item_sales: "3fb0b76730cdb0673a0a33579aa592a7e89b8acb85f64fbb361c553d16c6d3c7", attention: "77b118b98f454e9f5293bcd86ff0b642d58e446b58baef5ea2e80e5f9a1726bf" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -365,6 +368,9 @@ const handle = async (req: Request): Promise<Response> => {
       // v50: item sales for one product (units + money), owner only. Read only.
       const is = await itemSalesRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>, req.method, path, w.owner);
       if (is) return json(is.body, is.status);
+      // v51: owner attention summary. Read only.
+      const at = await attentionRoute((fn, args) => SB.rpc(fn, args) as unknown as Promise<{ data: any; error: RpcErr }>, req.method, path, w.owner);
+      if (at) return json(at.body, at.status);
       if (req.method === "GET" && path === "/owner/grocer-inbox") {
         const { data, error } = await SB.rpc("grocer_owner_inbox");
         if (error || !data || !Array.isArray(data.items)) return json({ error: "Could not check Grocer exceptions." }, 503);
