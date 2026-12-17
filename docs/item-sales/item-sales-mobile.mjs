@@ -1,4 +1,4 @@
-// Owner Item sales screen check (PR 97). Synthetic data only: node scripts/mock-staff-server.mjs 8781 &, then node docs/item-sales/item-sales-mobile.mjs
+// Owner Item sales screen check (PR 97; v51 adds coverage, no-data weeks, discontinued sizes, average and estimate). Synthetic data only: node scripts/mock-staff-server.mjs 8781 &, then node docs/item-sales/item-sales-mobile.mjs
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const BASE='http://127.0.0.1:8781', KEY='d'.repeat(48), OW='e'.repeat(48), OUT=process.argv[2]||'/tmp/item-sales-shots';
@@ -6,7 +6,11 @@ const res=[]; const ok=(n,p,i='')=>{res.push(!!p);console.log((p?'PASS ':'FAIL '
 const FIG=(u,n,d,from='2026-12-11')=>({from,to:'2026-12-17',units:u,orders:u,gross_cents:n+d,discount_cents:d,net_cents:n,gst_cents:Math.round(n/11)});
 const SALES={ok:true,stock_item_id:7,name:'Test rolled oats 500g',linked:true,money:true,today:'2026-12-17',data_to:'2026-12-17T07:30:00Z',variations:2,refunds_included:false,
  last_7:FIG(12,8400,300),last_28:FIG(41,28700,900,'2026-11-20'),weeks:[3,5,8,6,9,11,10,4].map((u,i)=>FIG(u,u*700,0,new Date(Date.UTC(2026,9,26+7*i)).toISOString().slice(0,10))),
- by_size:[{size:'500g',...FIG(30,21000,900)},{size:'1kg',...FIG(11,7700,0)}]};
+ by_size:[{size:'500g',...FIG(30,21000,900)},{size:'1kg',discontinued:true,...FIG(11,7700,0)}],
+ coverage:'ok',today_included:true,data_from:'2026-11-01',history:{live_sizes:1,discontinued_included:1,relinked_excluded:0,incomplete:true},
+ avg_weekly_units:9.5,prev_avg_weekly_units:6.25,change_pct:52,
+ estimate:{advisory:true,reasons:[],days_left_available:true,order_available:true,unit:'each',on_hand:6,daily_units:1.357,days_left:4.4,supplier:'Test Dry Goods Co',next_delivery:'2026-12-19',covers_to:'2026-12-22',suggested_qty:1}};
+SALES.weeks[0]={from:'2026-10-26',to:'2026-11-01',units:null,no_data:true};
 const b=await chromium.launch();
 async function pg(w,h,{owner=true,sales=SALES}={}){
   const c=await b.newContext({viewport:{width:w,height:h},deviceScaleFactor:1,isMobile:w<600,hasTouch:w<900});
@@ -30,6 +34,8 @@ for (const [w,h] of [[320,640],[375,740],[820,1180]]) {
   await p.locator('#is-res button').first().click(); await p.waitForTimeout(600);
   const t=await p.locator('#app').innerText();
   ok(`${w}: figures shown`, /7 days\s+12\s+\$84\.00\s+\$3\.00/.test(t) && /28 days\s+41\s+\$287\.00/.test(t) && /GST/.test(t) && /before refunds/.test(t), t.slice(0,200).replace(/\n/g,' | '));
+  ok(`${w}: Melbourne sync time, no "Today included"`, /Square sales up to Thu,? 17 Dec,? 6:30/.test(t) && !/Today included/.test(t));
+  ok(`${w}: no-data week, average, discontinued, estimate`, /No data/.test(t) && /Average 9\.5 a week/.test(t) && /no longer sold/.test(t) && /About 4\.4 days/.test(t) && /Suggested order from Test Dry Goods Co: 1/.test(t) && /Nothing is ordered/.test(t));
   ok(`${w}: 8 week bars + 2 sizes`, (t.match(/so far/g)||[]).length===1 && /500g/.test(t) && /1kg/.test(t));
   const o=await ovf(p); ok(`${w}: nothing wider than the screen`, o.length===0, o.join(','));
   await p.screenshot({path:`${OUT}/${w}-item-sales.png`,fullPage:true});

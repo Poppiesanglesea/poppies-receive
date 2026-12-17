@@ -386,6 +386,7 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
   .card>table.is-tbl{min-width:0}
   .is-tbl td,.is-tbl th{white-space:nowrap;padding-left:5px;padding-right:5px;font-size:15px}
   .is-tbl th{font-size:11px}
+  p.warn{color:var(--warn);font-weight:600;margin:6px 0}
   .invoice-lines,.invoice-lines tbody,.invoice-lines td{display:block;width:100%;min-width:0}
   .invoice-lines thead{display:none}
   .invoice-lines tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -5913,8 +5914,37 @@ async function itemSalesFind(){
     '<button class="secondary" style="display:block;width:100%;text-align:left;margin:6px 0" onclick="itemSalesShow('+x.stock_item_id+','+esc(JSON.stringify(q))+')">'+esc(x.name||"Product")+(x.department?' <span class="muted">· '+esc(x.department)+'</span>':'')+'</button>':'').join("");
 }
 const isMoney=c=>{ const n=Number(c); return Number.isFinite(n)?(n<0?"−$":"$")+(Math.abs(n)/100).toFixed(2):"—"; };
-const isUnits=u=>{ const n=Number(u); return Number.isFinite(n)?(Number.isInteger(n)?String(n):n.toFixed(2)):"0"; };
+const isUnits=u=>{ if(u===null||u===undefined||u==="") return "—"; const n=Number(u); return Number.isFinite(n)?(Number.isInteger(n)?String(n):n.toFixed(2)):"—"; };
 const isDay=d=>{ const t=/^\d{4}-\d{2}-\d{2}$/.test(d||"")?new Date(d+"T00:00:00"):null; return t&&!isNaN(t)?t.toLocaleDateString("en-AU",{day:"numeric",month:"short"}):""; };
+// v51: the "as of" line is the last good Square sync, shown as a Melbourne date and time, with a warning when old or unknown.
+function isAsOf(d){
+  const t=d?.data_to?new Date(d.data_to):null, ok=t&&!isNaN(t);
+  const when=ok?t.toLocaleString("en-AU",{weekday:"short",day:"numeric",month:"short",hour:"numeric",minute:"2-digit",timeZone:"Australia/Melbourne"}):"";
+  if(d?.coverage==="ok") return '<p class="muted" id="is-asof">Square sales up to '+esc(when)+(d.today_included?'':' (today not included yet)')+'.</p>';
+  if(d?.coverage==="stale"&&ok) return '<p class="warn" id="is-asof" role="status">Square sales last synced '+esc(when)+'. Newer sales are missing, so recent figures may be low.</p>';
+  return '<p class="warn" id="is-asof" role="status">Not sure how up to date these sales are: no recent good Square sync was found. Treat recent figures as possibly low.</p>';
+}
+const IS_REASON={purchase_only:"This product is tracked by purchases only, so there's no live stock count.",
+  stock_unreliable:"Square stock for this product isn't reliable enough yet (needs a scan-tracked item with a recent good count).",
+  units_unknown:"Some Square sizes have no unit size set, so units can't be added up safely.",
+  history_short:"Less than 28 days of sales history.",
+  coverage_not_ok:"Square sales aren't up to date right now.",
+  no_recent_sales:"No sales in the last 28 days.",
+  supplier_unknown:"No single regular supplier in the last 120 days of invoices.",
+  schedule_unconfirmed:"The supplier's delivery days aren't confirmed."};
+function isEstimate(e){
+  if(!e) return '';
+  const reasons=(Array.isArray(e.reasons)?e.reasons:[]).map(r=>IS_REASON[r]).filter(Boolean);
+  const unit=e.unit&&e.unit!=="each"?' '+esc(e.unit):'';
+  const lines=[];
+  if(e.days_left_available&&Number.isFinite(Number(e.days_left))) lines.push('<p>About <b>'+esc(isUnits(e.days_left))+' days</b> of stock left ('+esc(isUnits(e.on_hand))+unit+' on hand, about '+esc(isUnits(e.daily_units))+' a day).</p>');
+  else lines.push('<p>Days of stock left: not available.</p>');
+  if(e.order_available&&Number.isFinite(Number(e.suggested_qty))) lines.push('<p>Suggested order from '+esc(e.supplier||"supplier")+': <b>'+esc(isUnits(e.suggested_qty))+unit+'</b> to last until the delivery after next ('+esc(isDay(e.covers_to))+'). Next delivery '+esc(isDay(e.next_delivery))+'.</p>');
+  else lines.push('<p>Suggested order: not available.</p>');
+  return '<h3>Stock and ordering</h3><div class="card" id="is-est">'+lines.join("")+
+    (reasons.length?'<p class="muted" style="margin:6px 0 0">Why not: '+reasons.map(esc).join(" ")+'</p>':'')+
+    '<p class="muted" style="margin:6px 0 0">A guide only. Nothing is ordered and stock isn’t changed.</p></div>';
+}
 async function itemSalesShow(id,q){
   if(!itemSalesOk()) return;
   const back='<button class="secondary small" onclick="itemSalesScreen('+esc(JSON.stringify(q||""))+')">Search again</button>';
@@ -5924,19 +5954,33 @@ async function itemSalesShow(id,q){
   const d=r.body;
   if(!r.ok||!d||d.ok!==true) return $(isHead+'<p>'+esc(d?.error||"Couldn’t load item sales.")+'</p><button class="secondary" onclick="itemSalesShow('+Number(id)+','+esc(JSON.stringify(q||""))+')">Try again</button> '+back);
   if(!d.linked) return $(isHead+'<h3>'+esc(d.name||"Product")+'</h3><p>Not linked to Square, so no sales can be shown.</p>'+back);
-  const row=(label,f)=>'<tr><td>'+label+'</td><td style="text-align:right">'+isUnits(f?.units)+'</td><td style="text-align:right">'+isMoney(f?.net_cents)+'</td><td style="text-align:right">'+isMoney(f?.discount_cents)+'</td></tr>';
+  const part=f=>f?.partial_history?' <span class="muted">*</span>':'';
+  const row=(label,f)=>'<tr><td>'+label+part(f)+'</td><td style="text-align:right">'+isUnits(f?.units)+'</td><td style="text-align:right">'+isMoney(f?.net_cents)+'</td><td style="text-align:right">'+isMoney(f?.discount_cents)+'</td></tr>';
   const weeks=(Array.isArray(d.weeks)?d.weeks:[]);
   const max=Math.max(1,...weeks.map(w=>Number(w?.units)||0));
-  const bars=weeks.map((w,i)=>'<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="width:64px;font-size:13px" class="muted">'+esc(isDay(w?.from))+'</span><span style="flex:1;background:var(--line);border-radius:4px;height:14px"><span style="display:block;height:14px;border-radius:4px;background:var(--brand);width:'+Math.round(100*(Number(w?.units)||0)/max)+'%"></span></span><span style="width:84px;text-align:right;font-size:13px">'+isUnits(w?.units)+(i===weeks.length-1?' so far':'')+'</span></div>').join("");
+  const bars=weeks.map((w,i)=>'<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="width:64px;font-size:13px" class="muted">'+esc(isDay(w?.from))+'</span>'+
+    (w?.no_data||w?.units===null?'<span style="flex:1;font-size:13px" class="muted">No data</span><span style="width:84px"></span>':
+    '<span style="flex:1;background:var(--line);border-radius:4px;height:14px"><span style="display:block;height:14px;border-radius:4px;background:var(--brand);width:'+Math.round(100*(Number(w?.units)||0)/max)+'%"></span></span><span style="width:84px;text-align:right;font-size:13px">'+isUnits(w?.units)+(i===weeks.length-1?' so far':'')+part(w)+'</span>')+'</div>').join("");
   const sizes=(Array.isArray(d.by_size)?d.by_size:[]);
-  const asOf=d.data_to?new Date(d.data_to):null;
-  $(isHead+'<h3>'+esc(d.name||"Product")+'</h3>'+
+  const h=d.history||{}, avg=Number.isFinite(Number(d.avg_weekly_units))&&d.avg_weekly_units!==null;
+  const chg=d.change_pct===null||d.change_pct===undefined||!Number.isFinite(Number(d.change_pct))?null:Number(d.change_pct);
+  const trend=avg?'<p id="is-avg">Average <b>'+esc(isUnits(d.avg_weekly_units))+'</b> a week over the last 4 full weeks'+
+      (chg===null?' (no earlier 4 weeks to compare).':', '+(chg===0?'the same as':(chg>0?'up '+chg+'% on':'down '+Math.abs(chg)+'% on'))+' the 4 weeks before ('+esc(isUnits(d.prev_avg_weekly_units))+' a week).')+'</p>'
+    :'<p class="muted" id="is-avg">Weekly average: not available yet (less than 28 days of sales history).</p>';
+  const notes=[];
+  if(Number(h.discontinued_included)>0) notes.push('Includes '+Number(h.discontinued_included)+' size'+(Number(h.discontinued_included)===1?'':'s')+' no longer sold in Square.');
+  if(Number(h.relinked_excluded)>0) notes.push(Number(h.relinked_excluded)+' Square size'+(Number(h.relinked_excluded)===1?' was':'s were')+' left out because it was also linked to another product.');
+  if(h.incomplete) notes.push('History is incomplete'+(d.data_from?' (Square sales start '+esc(isDay(d.data_from))+')':'')+': rows marked * are partly before that.');
+  $(isHead+'<h3>'+esc(d.name||"Product")+'</h3>'+isAsOf(d)+
     '<div class="card"><table class="is-tbl"><thead><tr><th></th><th style="text-align:right;white-space:nowrap">Units</th><th style="text-align:right;white-space:nowrap">Net</th><th style="text-align:right;white-space:nowrap">Discounts</th></tr></thead><tbody>'+
     row("7 days",d.last_7)+row("28 days",d.last_28)+'</tbody></table>'+
     '<p class="muted" style="margin:6px 0 0">28 days: gross '+isMoney(d.last_28?.gross_cents)+' · GST '+isMoney(d.last_28?.gst_cents)+' · '+(Number(d.last_28?.orders)||0)+' sales</p></div>'+
+    trend+
     (weeks.length?'<h3>Units by week</h3>'+bars:'')+
-    (sizes.length?'<h3>By size · last 28 days</h3><div class="card"><table class="is-tbl"><tbody>'+sizes.map(s=>row(esc(s?.size||"Size"),s)).join("")+'</tbody></table></div>':'')+
-    '<p class="muted">Days end today; net sales are what was taken after discounts. Today included'+(asOf&&!isNaN(asOf)?' up to '+asOf.toLocaleTimeString("en-AU",{hour:"numeric",minute:"2-digit",timeZone:"Australia/Melbourne"}):'')+'. Amounts include GST and are before refunds. No margin: sales don’t record cost.</p>'+back);
+    (sizes.length?'<h3>By size · last 28 days</h3><div class="card"><table class="is-tbl"><tbody>'+sizes.map(s=>row(esc(s?.size||"Size")+(s?.discontinued?' <span class="muted">(no longer sold)</span>':''),s)).join("")+'</tbody></table></div>':'')+
+    (notes.length?'<p class="muted" id="is-hist">'+notes.join(" ")+'</p>':'')+
+    isEstimate(d.estimate)+
+    '<p class="muted">Days end today; net sales are what was taken after discounts. Amounts include GST and are before refunds. No margin: sales don’t record cost.</p>'+back);
 }
 function helpScreenName(){
   // Do not copy product, customer, note or owner text from the page into the chat.

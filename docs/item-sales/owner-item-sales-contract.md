@@ -35,3 +35,22 @@ Release on Josh's yes: SQL `20270105_item_sales`, then Edge v50 from the Mac, th
 Josh -> More -> Item sales (owner devices only). Search box, then: 7 and 28 days (units, net $, discounts $), 28-day gross, GST and
 number of sales, 8 weekly unit bars, sizes when there are several, footer with the fetch time (Melbourne), GST incl, before refunds.
 Check: `docs/item-sales/item-sales-mobile.mjs` (27 checks at 320/375/820, staff device, unlinked, not set up, escaping).
+
+## v51 additions (17 Dec 2026, migration 20270107_item_sales_v2, Edge v51)
+- `data_to` (and `covered_to`) is now the last good Square poll (`square_poll_log` status ok, not partial, not dry run), not
+  the order fetch time. `coverage`: `ok` (within 75 min), `stale` or `unknown`. `today_included` is true only when that poll
+  was today in Melbourne. The screen shows the Melbourne date and time and warns when stale or unknown.
+- `data_from`: first Square order on record. Weeks wholly before it come back `{units: null, no_data: true}` and show "No data",
+  never 0. Rows partly before it carry `partial_history: true` (starred on screen).
+- `history`: `discontinued_included` (inactive variations still linked only to this product: kept, their sales count),
+  `relinked_excluded` (a variation also linked to another product at any time: left out of both, so nothing double counts),
+  `incomplete`. `by_size[].discontinued` marks sizes no longer sold.
+- `avg_weekly_units` (last 28 complete days / 4, only with 28 days of history), `prev_avg_weekly_units` and `change_pct`
+  (the 28 days before that, only with 56 days of history and a non-zero earlier period).
+- `estimate` (owner only, advisory, never orders or changes stock): `days_left` and `suggested_qty` only when stock is reliable
+  (`staff_waste_target`: strict scan item, recent good count, ledger = Square), all sizes have a unit size, coverage is ok, 28 days of
+  history and sales in them; the order also needs one regular supplier (last 120 days of booked invoices) with confirmed delivery
+  days. `suggested_qty` = daily rate x days to the delivery after next (lead time respected) - on hand, rounded up, never below 0.
+  `reasons[]` explains any gap: purchase_only, stock_unreliable, units_unknown, history_short, coverage_not_ok, no_recent_sales,
+  supplier_unknown, schedule_unconfirmed. Manual departments and purchase-only items are untouched.
+- `item_sales(id, false)` (later staff look-up) still returns units only and no `estimate` key.

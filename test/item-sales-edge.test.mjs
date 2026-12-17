@@ -52,6 +52,48 @@ test('units-only shape (for the later staff look-up) carries no money key anywhe
   assert.equal(r.last_28.units, 7); assert.equal(r.by_size[1].units, 1);
 });
 
+// ---- v51: coverage, history, averages, "no data" weeks and the advisory estimate (migration 20270107)
+const V2 = { ...SAMPLE, data_to: '2026-12-17T06:00:00+00:00', covered_to: '2026-12-17T06:30:00+00:00', coverage: 'ok', today_included: true,
+  data_from: '2026-11-01', history: { live_sizes: 1, discontinued_included: 1, relinked_excluded: 0, incomplete: true, junk: 1 },
+  avg_weekly_units: 14, prev_avg_weekly_units: 10, change_pct: 40,
+  weeks: [{ from: '2026-10-26', to: '2026-11-01', units: null, no_data: true }, ...Array.from({ length: 7 }, (_, i) => ({ ...FIG(i), partial_history: i === 0 }))],
+  by_size: [{ size: '500g', discontinued: false, ...FIG(6, 3000) }, { size: '2kg', discontinued: true, ...FIG(1, 1500) }],
+  estimate: { advisory: true, reasons: [], days_left_available: true, order_available: true, unit: 'each', on_hand: 4, daily_units: 2, days_left: 2,
+    supplier: 'Dry Co', next_delivery: '2026-12-19', covers_to: '2026-12-22', suggested_qty: 6 } };
+
+test('v51 shape: coverage time is the last good poll, history and averages pass through', () => {
+  const r = shapeItemSales(V2, true);
+  assert.equal(r.data_to, '2026-12-17T06:30:00+00:00'); assert.equal(r.coverage, 'ok'); assert.equal(r.today_included, true);
+  assert.deepEqual(r.history, { live_sizes: 1, discontinued_included: 1, relinked_excluded: 0, incomplete: true });
+  assert.equal(r.avg_weekly_units, 14); assert.equal(r.change_pct, 40);
+  assert.equal(r.by_size[1].discontinued, true);
+  assert.equal(r.estimate.suggested_qty, 6); assert.equal(r.estimate.advisory, true);
+});
+
+test('a week with no Square data stays null, never 0', () => {
+  const r = shapeItemSales(V2, true);
+  assert.deepEqual(r.weeks[0], { from: '2026-10-26', to: '2026-11-01', units: null, no_data: true });
+  assert.equal(r.weeks[1].partial_history, true); assert.equal(r.weeks[2].units, 1);
+});
+
+test('estimate numbers are dropped whenever the SQL gave a reason; unknown reasons are dropped', () => {
+  const e = shapeItemSales({ ...V2, estimate: { ...V2.estimate, reasons: ['schedule_unconfirmed', 'made_up'], order_available: true } }, true).estimate;
+  assert.deepEqual(e.reasons, ['schedule_unconfirmed']);
+  assert.equal(e.suggested_qty, null); assert.equal(e.next_delivery, null); assert.equal(e.days_left, 2);
+  const s = shapeItemSales({ ...V2, estimate: { ...V2.estimate, reasons: ['stock_unreliable'], days_left_available: false, order_available: false } }, true).estimate;
+  assert.equal(s.days_left, null); assert.equal(s.daily_units, null);
+});
+
+test('old SQL (no coverage keys) reads as unknown coverage, not "today"', () => {
+  const r = shapeItemSales(SAMPLE, true);
+  assert.equal(r.coverage, 'unknown'); assert.equal(r.today_included, false); assert.equal(r.estimate, null);
+});
+
+test('staff shape carries no estimate or money even when the SQL sent them', () => {
+  const r = shapeItemSales(V2, false);
+  assert.doesNotMatch(JSON.stringify(r), /cents|orders|estimate|suggested|on_hand/);
+});
+
 // ---- through the real index.ts
 const SRC = new URL('../supabase/functions/delivery-app/', import.meta.url);
 const KEY = 'a'.repeat(48);
