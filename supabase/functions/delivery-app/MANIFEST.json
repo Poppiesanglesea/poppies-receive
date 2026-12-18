@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v52 2026-12-17 today without waiting on retail",
+  "build": "delivery-app v52.1 2026-12-19 help: deliveries to finish oldest first",
   "source_sha": {
-    "index": "557c09ec60dd5f5aabdf8c9afaeb2a89b905052062b55a36ae996725a513748a",
+    "index": "cf076ec780bed934b9ff9d3505be7ff49d8358005d2ed5589481078d10467d24",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -15,12 +15,12 @@
     "enquiries": "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710",
     "cards": "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9",
     "help": "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72",
-    "help_guide": "12cc6d4933c0923b8531a2ed0f8f53258524ed953182f8a261027e33ad514ec6",
+    "help_guide": "3c795da57d1fd1731878d16884b44510c839ec1bbe95e40f9aa1e450877382d3",
     "item_sales": "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566",
     "attention": "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9"
   },
   "file_sha256": {
-    "index.ts": "7a4b4c1bde7e8ebe8d7b064361a4c809acdfe6871e83cdadbb8cb86f3dbb6ceb",
+    "index.ts": "f0cd82a627f5b515a4cdf8c83133d6e8e8afb00d4bdd3951cb79b73268fec504",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -34,7 +34,7 @@
     "enquiries.ts": "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710",
     "cards.ts": "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9",
     "help.ts": "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72",
-    "help-guide.ts": "12cc6d4933c0923b8531a2ed0f8f53258524ed953182f8a261027e33ad514ec6",
+    "help-guide.ts": "3c795da57d1fd1731878d16884b44510c839ec1bbe95e40f9aa1e450877382d3",
     "item-sales.ts": "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566",
     "attention.ts": "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9"
   }

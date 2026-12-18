@@ -690,12 +690,21 @@ function nextShiftJob(w){
   // tag/count delivery; then a retail invoice with products to match, oldest invoice first. Pending-only invoices
   // (waiting on Josh or set-up) and practice runs are never offered. Either read can fail without hiding the other.
   const open=(w.open||[]).filter(x=>!x.practice);
-  const old=open.filter(c=>deliveryAge(c)>=2).sort((a,b)=>deliveryAge(b)-deliveryAge(a))[0];
+  // 19 Dec 2026: same order as the Deliveries to finish list (oldest invoice first).
+  const old=open.filter(c=>deliveryAge(c)>=2).sort(oldestFirst)[0];
   if(old) return {group:"carried",title:(deliveryAge(old)>=4?"Overdue":"Carried over")+" · "+old.supplier,run:()=>openWork("delivery",old.source_id)};
-  if(open[0]) return {title:"Start next delivery · "+open[0].supplier,run:()=>openWork("delivery",open[0].source_id)};
+  const first=[...open].sort(oldestFirst)[0];
+  if(first) return {title:"Start next delivery · "+first.supplier,run:()=>openWork("delivery",first.source_id)};
   const r=(w.retail||[]).filter(x=>x.open>0&&!x.practice)
     .sort((a,b)=>String(a.invoice_date||"9").localeCompare(String(b.invoice_date||"9")))[0];
   if(r) return {group:"retail",title:"Match products · "+r.supplier,run:()=>openWork("retail",r.source_id)};
+}
+// Deliveries to finish order (Josh, 19 Dec 2026): oldest invoice date first (no date last), then the oldest open job,
+// then supplier name, so the order never changes between reloads.
+function oldestFirst(a,b){
+  const d=x=>x.invoice_date||"9999";
+  return d(a).localeCompare(d(b))||deliveryAge(b)-deliveryAge(a)
+    ||String(a.supplier||"").localeCompare(String(b.supplier||""));
 }
 // Oldest known age (days) of a delivery's open tag/count jobs; -1 when no age is known (never guessed).
 function deliveryAge(c){return Math.max(-1,...openJobs(c,["tag","count"]).map(t=>jobAge(t)??-1));}
@@ -2573,16 +2582,15 @@ function drawFinish() {
   if (!box || FIN.view !== VIEW || FIN.dlv == null || FIN.retail == null) return;
   const queue = FIN.dlv === true ? deliveryQueue(DLV.cards) : [], open = queue.filter(c => !c.practice);
   const retail = FIN.retail === true ? retailWaiting() : [];
-  const newest = (a,b) => (a.invoice_date || "") < (b.invoice_date || "") ? 1 :
-    (a.invoice_date || "") > (b.invoice_date || "") ? -1 : 0;
-  const waiting = retail.filter(c => !(c.open > 0)).sort(newest);
-  const cards = [...open, ...retail.filter(c => c.open > 0)].sort(newest);
+  // 19 Dec 2026 (Josh): one order for every card, oldest invoice at the top (it replaced newest-first with carried-over
+  // work pinned above, which made the dates jump around). The top card is the next job Today offers.
+  const waiting = retail.filter(c => !(c.open > 0)).sort(oldestFirst);
+  const cards = [...open, ...retail.filter(c => c.open > 0)].sort(oldestFirst);
   const n = cards.length;
-  // 17 Dec 2026: work carried over (an open tag/count job 2+ days old, known ages only) is pinned above the newest three,
-  // oldest first, so it can't hide under Show more. Each delivery appears once. 4+ days is labelled Overdue (Josh's inbox rule).
-  const pinned = cards.filter(c => !retail.includes(c) && deliveryAge(c) >= 2).sort((a, b) => deliveryAge(b) - deliveryAge(a));
-  const rest = cards.filter(c => !pinned.includes(c));
-  const shown = [...pinned, ...rest.slice(0, 3)], hidden = rest.slice(3);
+  // At least 3 are shown; work carried over (an open tag/count job 2+ days old, known ages only) is never folded under
+  // Show more. 4+ days is labelled Overdue (Josh's inbox rule).
+  const keep = cards.reduce((k, c, i) => !retail.includes(c) && deliveryAge(c) >= 2 ? i + 1 : k, 3);
+  const shown = cards.slice(0, keep), hidden = cards.slice(keep);
   function retailButton(c) {
     const status = c.open > 0 ? esc(c.open) + " to match" :
       [c.lines.some(l => l.status === "with_josh") && "With Josh",

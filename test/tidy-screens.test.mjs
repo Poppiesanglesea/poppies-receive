@@ -180,7 +180,7 @@ test('Deliveries tab: Deliveries to finish is hidden when nothing is waiting, an
   assert.match(a.el('finish').innerHTML, /Couldn&#39;t load deliveries to finish[\s\S]*loadDeliveries\(\)">Try again/);
 });
 
-test('Deliveries to finish: newest first, the 3 newest always shown, older ones under Show N more', async () => {
+test('Deliveries to finish: oldest invoice first (Josh, 19 Dec), the 3 oldest shown, newer ones under Show N more', async () => {
   const a = tabsPage(); await tick();
   await a.run('goTab("deliveries")'); await tick(10);
   const job = '{id:1,kind:"tag",status:"open",info:{}}';
@@ -188,10 +188,10 @@ test('Deliveries to finish: newest first, the 3 newest always shown, older ones 
     RETAIL.cards=[{source_id:"R",supplier:"Sup R",department:"Gift Store",invoice_number:"G",invoice_date:"2026-12-13",open:1,lines:[]}]; drawFinish()`);
   const f = a.el('finish').innerHTML;
   assert.match(f, /Deliveries to finish \(5\)/);
-  const order = ['Sup B', 'Sup D', 'Sup R', 'Sup C', 'Sup A'].map(x => f.indexOf(x));
-  assert.deepEqual([...order].sort((x, y) => x - y), order, 'newest invoice first');
+  const order = ['Sup A', 'Sup C', 'Sup R', 'Sup D', 'Sup B'].map(x => f.indexOf(x));
+  assert.deepEqual([...order].sort((x, y) => x - y), order, 'oldest invoice first');
   const fold = f.indexOf('<details class="work-fold finish-more" data-k="more"><summary>Show 2 more</summary>');
-  assert.ok(fold > f.indexOf('Sup R') && fold < f.indexOf('Sup C'), 'only the two oldest are folded');
+  assert.ok(fold > f.indexOf('Sup R') && fold < f.indexOf('Sup D'), 'only the two newest are folded');
   a.run('DLV.cards=DLV.cards.slice(0,2); drawFinish()');
   assert.doesNotMatch(a.el('finish').innerHTML, /<details/, 'no drop-down for 3 or fewer');
 });
@@ -521,22 +521,22 @@ test('Waiting-only invoices never displace staff work, even when newer', async (
   assert.equal(a.el('finish').innerHTML.split('Pending0').length,2);
 });
 
-test('Carried-over work is pinned above the newest three, oldest first, once each; closed tasks and unknown ages ignored', async () => {
+test('Carried-over work is never folded under Show more and keeps the oldest-first order, once each; closed tasks and unknown ages ignored', async () => {
   const a = tabsPage(); await tick();
   await a.run('goTab("deliveries")'); await tick(10);
-  // Vendor0: 2 days (carried). Vendor1: its 4-day count is done, tag 1 day -> not carried. Vendor2: 5 days (overdue).
-  // Vendor3/4/5: fresh. Vendor6: no age known -> never pinned.
-  const ages = [2, 1, 5, 0, 0, 0, null];
+  // Vendor0: 2 days (carried). Vendor1: its 4-day count is done, tag 1 day -> not carried. Vendor4: 5 days (overdue).
+  // Vendor2/3/5: fresh. Vendor6: no age known -> never counted as carried.
+  const ages = [2, 1, 0, 0, 5, 0, null];
   a.run(`RETAIL.cards=[]; DLV.cards=${JSON.stringify(ages)}.map((d,i)=>({source_id:"v"+i,supplier:"Vendor"+i,invoice_date:"2026-12-1"+i,
     tasks:[{kind:"tag",status:"open",age_days:d??undefined},{kind:"count",status:i===1?"done":"open",age_days:i===1?4:(d??undefined)}]})); drawFinish()`);
   const f = a.el('finish').innerHTML, at = x => f.indexOf('>' + x + '<');
   assert.match(f, /Deliveries to finish \(7\)/);
-  // pinned (Vendor2 overdue, then Vendor0 carried), then the newest three of the rest (6, 5, 4), then Show 2 more (3, 1)
-  const order = ['Vendor2', 'Vendor0', 'Vendor6', 'Vendor5', 'Vendor4', 'Vendor3', 'Vendor1'].map(at);
+  // oldest invoice first throughout; shown down to the last carried-over card (Vendor4), then Show 2 more (5, 6)
+  const order = ['Vendor0', 'Vendor1', 'Vendor2', 'Vendor3', 'Vendor4', 'Vendor5', 'Vendor6'].map(at);
   assert.deepEqual([...order].sort((x, y) => x - y), order);
-  assert.ok(f.indexOf('Show 2 more') > at('Vendor4') && f.indexOf('Show 2 more') < at('Vendor3'));
-  assert.match(f, /Vendor2[\s\S]*Overdue · 5 days[\s\S]*Vendor0[\s\S]*Carried over/);
-  for (const v of ['Vendor0', 'Vendor2']) assert.equal(f.split('>' + v + '<').length, 2, v + ' appears once');
+  assert.ok(f.indexOf('Show 2 more') > at('Vendor4') && f.indexOf('Show 2 more') < at('Vendor5'));
+  assert.match(f, /Vendor0[\s\S]*Carried over[\s\S]*Vendor4[\s\S]*Overdue · 5 days/);
+  for (const v of ['Vendor0', 'Vendor4']) assert.equal(f.split('>' + v + '<').length, 2, v + ' appears once');
   assert.equal((f.match(/Carried over|Overdue/g) || []).length, 2);
 });
 
@@ -561,6 +561,12 @@ test('Today next job: pending-only and practice never offered; resume and due da
   assert.equal(job(`{open:[${fresh}],retail:[${ret}]}`), 'Start next delivery · Fresh');
   assert.equal(job(`{open:undefined,retail:[${ret}]}`), 'Match products · Shop', 'deliveries read failed: retail still offered');
   assert.equal(job(`{open:[${fresh}],retail:[]}`), 'Start next delivery · Fresh', 'retail read failed: deliveries still offered');
+  const newer = '{source_id:"n",supplier:"Newer",invoice_date:"2026-12-18",tasks:[{kind:"tag",status:"open",age_days:0}]}';
+  const older = '{source_id:"e",supplier:"Earlier",invoice_date:"2026-12-17",tasks:[{kind:"tag",status:"open",age_days:0}]}';
+  assert.equal(job(`{open:[${newer},${older}],retail:[]}`), 'Start next delivery · Earlier', 'same order as the list: oldest invoice first');
+  const old2 = '{source_id:"o2",supplier:"Old2",invoice_date:"2026-12-10",tasks:[{kind:"tag",status:"open",age_days:2}]}';
+  const old9 = '{source_id:"o9",supplier:"Old9",invoice_date:"2026-12-12",tasks:[{kind:"tag",status:"open",age_days:9}]}';
+  assert.equal(job(`{open:[${old9},${old2}],retail:[]}`), 'Carried over · Old2', 'carried over: oldest invoice first, like the list');
   a.run(`workState={view:VIEW}; RETAIL.cards=[${ret}]`);
   assert.equal(job(`{open:[${old}],retail:RETAIL.cards,resume:RETAIL.cards[0]}`), 'Resume · Shop');
   a.run('NOTES.open=[{id:9,item:"Milk",use_by:melDate(0)}]');
