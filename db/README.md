@@ -2,6 +2,7 @@
 
 | File | Status |
 |---|---|
+| `migrations/20261219_cleanup_leftovers.sql` | **Applied 19 Dec 2026** (~9:11 am Melbourne, Josh's yes). Dropped the `archive` schema (94 tables), 26 dated leftover tables, 6 dead views and 16 one-off functions; forecast prune now keeps 30 days. Record only, do not re-run. Restore from the Supabase Pro daily backup. |
 | `migrations/20261226_square_batch_result.sql` | Applied 15 Dec 2026 after 4 pm. Failed batches without an errors array no longer count as successful. |
 | `migrations/20261225_square_count_guard.sql` | Applied 15 Dec 2026 as `protect_square_grocer_stocktakes`. Do not reapply. The separately staged ordering preview remains off. |
 | `migrations/20261126_provenance_01_function_backup.sql` | Applied 26 Nov 2026 |
