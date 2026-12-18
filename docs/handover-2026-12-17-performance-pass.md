@@ -91,3 +91,16 @@ Raw JSON: `scripts/perf/results/2026-12-17-*.SIMULATED.json`. Reproduce:
 
 ## Not done
 No merge, deploy, SQL, production writes, Help pilot access or real transactions.
+
+## 18 Dec follow-up (after the ChatGPT review of the merged #99)
+Reproduced on main 34b905f with new tests (all four fail there and pass with the fix):
+1. **Missed use-by checks**: if the notes failed to load, Today still offered a delivery or retail job, so a use-by check
+   due today could be hidden behind it. Not new in #99 (5340b1b did the same), but #99 claimed the next job was safe.
+   Fix: no next job while the use-by dates are unknown ("Couldn't check use-by dates, so no next job yet"); retail
+   matching never shows while deliveries failed. A successful Try again lifts the hold.
+2. **Retries that didn't read again** (caused by #99): Refresh on a delivery and the Try again / retry buttons could get
+   back a shared read from the last 20 s. Fix: they now always read again (`freshReads()`).
+3. **Hidden price decisions / stale deliveries** (caused by #99): a reused read set `DLV_AT` to "now", so Price decisions
+   trusted a copy up to 50 s old. Fix: `DLV_AT` is when the server answered; reuse is limited to 20 s; a write or a
+   retry clears it; a copy saved on the device never counts as recent.
+Still by design: another iPad's change can take up to 20 s to show on a tab switch or Back; Refresh reads at once.
