@@ -2,6 +2,7 @@
 
 | File | Status |
 |---|---|
+| `migrations/20270113_app_error_log.sql` | **Staged, not applied** (needs Josh's yes). Staff app error log + health check 22. Rollback `rollback/20270113_app_error_log_rollback.sql`; before-copies `rollback/20270113_app_error_log_*_before.sql`. Tests `tests/app_error_log_local.sql`, live rolled back via `tests/build_app_error_log_live_test.py`. See `docs/handover-2026-12-18-app-error-log.md` |
 | `migrations/20261226_square_batch_result.sql` | Applied 15 Dec 2026 after 4 pm. Failed batches without an errors array no longer count as successful. |
 | `migrations/20261225_square_count_guard.sql` | Applied 15 Dec 2026 as `protect_square_grocer_stocktakes`. Do not reapply. The separately staged ordering preview remains off. |
 | `migrations/20261126_provenance_01_function_backup.sql` | Applied 26 Nov 2026 |

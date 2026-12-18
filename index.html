@@ -495,8 +495,61 @@ async function api(path, opts = {}, base = API) {
   if (r.status === 401) { noKey(); throw new Error("no key"); }
   // 503 = the back end couldn't read its settings. The key may be fine: never show the setup screen for this.
   if (r.status === 503 && !inline) busyBanner(b && b.error);
+  if (r.ok && base === API && ERRQ.length) setTimeout(errFlush, 0);   // page errors held while offline go after a good reply
   return { ok: r.ok, status: r.status, body: b };
 }
+// ---- Page error log (18 Dec 2026, Claude; server delivery-app v53, POST /client-errors). Uncaught errors and unhandled
+// promise rejections are cleaned of anything private (links, query strings, keys, long numbers, e-mails, quoted values)
+// and sent in the background for the 5:30 pm watchdog. Staff see nothing. At most 10 are held (same error on the same
+// screen counts up); if sending fails they wait in local storage until the next good reply. A failure of
+// /client-errors itself is never reported, and it never goes through api(), so it never clears any saved reads.
+const ERRQ_KEY = "pd_errq", PAGE_BUILD = "page 2026-12-18 error log";
+const ERR_NET = /load failed|failed to fetch|networkerror|network connection was lost|network request failed|internet connection appears to be offline/i;
+let ERRQ = [], ERR_SENDING = false, ERR_T = null;
+function errClean(raw) {
+  let s = String(raw ?? "").slice(0, 4000);
+  s = s.replace(/https?:\/\/\S+/gi, "<link>").replace(/\?\S*=\S*/g, "").replace(/#\S*key=\S*/gi, "")
+    .replace(/[\w.%+-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
+    .replace(/\beyJ[\w-]+\.[\w-]+(\.[\w-]*)?/g, "<key>")
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, ":id")
+    .replace(/\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{20,}/g, "<key>")
+    .replace(/\+?\d[\d ()-]{6,}\d/g, "<number>")
+    .replace(/"([^"]*)"/g, (m, v) => /^[a-z_][a-z0-9_.]*$/.test(v) ? m : '"…"')
+    .replace(/(^|[^A-Za-z])'([^']*)'/g, (m, pre, v) => /^[a-z_$][\w$.]*$/.test(v) ? m : pre + "'…'")
+    .replace(/\s+/g, " ").trim();
+  return s.slice(0, 300);
+}
+function errSave() { try { ERRQ.length ? localStorage.setItem(ERRQ_KEY, JSON.stringify(ERRQ.slice(0, 10))) : localStorage.removeItem(ERRQ_KEY); } catch (e) {} }
+function errNote(raw) {
+  try {
+    const message = errClean(raw);
+    if (!message || message === "no key") return;   // "no key" is the set-up screen, not a fault
+    let route = "unknown";
+    try { route = String(SCREEN || TAB || "unknown").replace(/[^\w -]/g, "").slice(0, 40) || "unknown"; } catch (e) {}
+    const same = ERRQ.find(e => e.message === message && e.route === route);
+    if (same) same.count = Math.min((same.count || 1) + 1, 100);
+    else if (ERRQ.length < 10) ERRQ.push({ kind: ERR_NET.test(message) ? "network" : "page", message, route, build: PAGE_BUILD, count: 1 });
+    else return;
+    errSave();
+    clearTimeout(ERR_T); ERR_T = setTimeout(errFlush, 3000);
+  } catch (e) {}
+}
+async function errFlush() {
+  if (ERR_SENDING || !ERRQ.length || !KEY) return;
+  ERR_SENDING = true;
+  const batch = ERRQ.slice(0, 10);
+  try {
+    const r = await fetch(API + "/client-errors", { method: "POST", body: JSON.stringify({ errors: batch }),
+      headers: { "content-type": "application/json", "x-device-key": KEY, ...(OWNER ? { "x-owner-key": OWNER } : {}) } });
+    // sent, or refused as malformed/too large: drop them (never retried for ever); anything else waits for the next good reply
+    if (r.ok || r.status === 400 || r.status === 413) { ERRQ = ERRQ.filter(e => !batch.includes(e)); errSave(); }
+  } catch (e) {} finally { ERR_SENDING = false; }
+}
+try { const q = JSON.parse(localStorage.getItem(ERRQ_KEY) || "[]"); if (Array.isArray(q)) ERRQ = q.filter(e => e && typeof e.message === "string").slice(0, 10); } catch (e) {}
+try {
+  window.addEventListener("error", ev => errNote((ev && (ev.message || (ev.error && ev.error.message))) || "error"));
+  window.addEventListener("unhandledrejection", ev => { const r = ev && ev.reason; errNote(r && r.message ? (r.name && r.name !== "Error" ? r.name + ": " : "") + r.message : String(r)); });
+} catch (e) {}
 // ---- Shared reads (v52, 17 Dec 2026, Claude). /deliveries and /retail-lines are read by Today, Deliveries, Back and the
 // Josh tab. One read on its way is shared (no second request), and a good answer is reused for 20 s, so switching
 // Today -> Deliveries or coming Back from a delivery doesn't read them again. Safety:

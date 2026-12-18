@@ -48,6 +48,8 @@ import { enquiryRoute } from "./enquiries.ts";
 import { helpOwnerRoute, helpRoute } from "./help.ts";
 import { itemSalesRoute } from "./item-sales.ts";
 import { attentionRoute } from "./attention.ts";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { dbErrorText, parseClientErrors, recordError, withErrorLog, type ErrCtx, type LogIO } from "./errorlog.ts";
 
 // v23 (29 Nov 2026): "Match existing product" can pick a live Square product with no Supabase link yet:
 //   GET /retail-lines/:id/search?square=1 -> delivery_retail_search_all; POST .../existing with square_variation_id
@@ -108,13 +110,39 @@ import { attentionRoute } from "./attention.ts";
 // v51 (17 Dec 2026, Claude): GET /owner/attention (attention.ts, owner only, needs migration 20270108_owner_attention);
 //   item sales v2 keys (item-sales.ts, migration 20270107_item_sales_v2); Help guide: Today next job and carried-over work.
 // v52 (17 Dec 2026, Claude): /today?skip=/retail-lines so the slow retail read no longer holds up Today's other parts.
-export const BUILD = "delivery-app v52 2026-12-17 today without waiting on retail";
+// v53 (18 Dec 2026, Claude): staff app error log (errorlog.ts, needs migration 20270113_app_error_log). The whole handler,
+//   its own nested calls included (/today parts, Help look-ups), logs every reply of 500+ and every exception with the
+//   underlying database error (staff wording unchanged); failed background hand-offs to new-stock-setup are logged as
+//   "background"; POST /client-errors takes page errors from the iPad (device key, <= 10 errors, <= 8 KB). Writes run
+//   after the reply and never change it; before the migration they fail quietly (console.error only).
+export const BUILD = "delivery-app v53 2026-12-18 staff app error log";
 // v50 (17 Dec 2026, Claude): GET /owner/item-sales/:stock_item_id (item-sales.ts), owner only; needs migration 20270105_item_sales.
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "557c09ec60dd5f5aabdf8c9afaeb2a89b905052062b55a36ae996725a513748a", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9", help: "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72", help_guide: "12cc6d4933c0923b8531a2ed0f8f53258524ed953182f8a261027e33ad514ec6", item_sales: "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566", attention: "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9" };
+export const SOURCE_SHA = { index: "6b50fb838241213e2beaaafbc7175acc0868949091c934d4c184e355975f9c91", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9", help: "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72", help_guide: "12cc6d4933c0923b8531a2ed0f8f53258524ed953182f8a261027e33ad514ec6", item_sales: "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566", attention: "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9", errorlog: "7b0489ad8f8d4d7bfb348a2ac1b33a6fd61f9f19df46b79056dfe2b962ee07d9" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
-const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+// v53: each request runs in its own ErrCtx; a failed database/storage call notes its "code: message" there, so a reply
+// that hides it behind staff wording ("Couldn't load this job.") is still logged with the real cause.
+const ERR_CTX = new AsyncLocalStorage<ErrCtx>();
+const trackedFetch: typeof fetch = async (input, init) => {
+  const r = await fetch(input, init);
+  if (!r.ok) {
+    const c = ERR_CTX.getStore();
+    if (c) { try { c.db = dbErrorText(r.status, await r.clone().text()); } catch { /* keep the reply */ } }
+  }
+  return r;
+};
+const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { global: { fetch: trackedFetch } });
+const SB_LOG = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);   // the log write itself is never tracked
+const LOG: LogIO = {
+  write: async (e) => {
+    const { error } = await SB_LOG.rpc("log_app_error", { p_source: e.source, p_route: e.route, p_status: e.status, p_message: e.message, p_build: e.build, p_count: e.count ?? 1 });
+    if (error) throw new Error(`${error.code ?? ""} ${error.message ?? ""}`);
+  },
+  // deno-lint-ignore no-explicit-any
+  later: (p) => (globalThis as any).EdgeRuntime.waitUntil(p),
+  warn: (...a) => console.error(...a),
+};
 const HOOK_KEY = Deno.env.get("POPPIES_INVOICE_HOOK_KEY") ?? "";
 const DEPTS = ["Garden", "Grocer", "Gift Store"];
 const ANTHROPIC_KEY = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
@@ -229,12 +257,23 @@ const GARDEN_STORE: GardenStore = {
 function setup(body: unknown) {
   return fetch(`${URL_}/functions/v1/new-stock-setup`, { method: "POST", headers: { "content-type": "application/json", "x-poppies-key": HOOK_KEY }, body: JSON.stringify(body) });
 }
+// v53: a background hand-off to new-stock-setup that fails (or answers non-2xx) is logged as "background". The sweep
+// still retries it; the staff reply never waits for it.
+function setupLater(body: { receipt_id?: unknown; sweep?: boolean }) {
+  const what = body.sweep ? "sweep" : "receipt";
+  // deno-lint-ignore no-explicit-any
+  (globalThis as any).EdgeRuntime.waitUntil(setup(body).then((r) => {
+    if (!r.ok) recordError(LOG, { source: "background", route: "/new-stock-setup", status: r.status, message: `set-up hand-off (${what}) answered ${r.status}`, build: BUILD });
+    return r.body?.cancel().catch(() => null);
+  }).catch((e) => {
+    recordError(LOG, { source: "background", route: "/new-stock-setup", status: null, message: `set-up hand-off (${what}) failed: ${(e as Error)?.message ?? e}`, build: BUILD });
+  }));
+}
 let lastSweep = 0;
 function sweepSoon() {
   if (Date.now() - lastSweep < 10 * 60000) return;
   lastSweep = Date.now();
-  // deno-lint-ignore no-explicit-any
-  (globalThis as any).EdgeRuntime.waitUntil(setup({ sweep: true }).catch(() => null));
+  setupLater({ sweep: true });
 }
 
 // A staff box count: a positive number (number or numeric string). Blank, missing, zero or junk -> null.
@@ -288,7 +327,7 @@ const helpRpc = async (fn: string, args: Record<string, unknown>) => {
   const {data,error}=await SB.rpc(fn,args);
   return {data,error};
 };
-const handle = async (req: Request): Promise<Response> => {
+const handleRoutes = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const path = new URL(req.url).pathname.replace(/^.*\/delivery-app/, "") || "/";
   try {
@@ -297,6 +336,16 @@ const handle = async (req: Request): Promise<Response> => {
     }
     const w = await who(req);
     if (!w.device) return json({ error: "This device isn't set up. Ask Josh for the setup link." }, 401);
+
+    // v53: page errors from the iPad (device or owner key). Never logged itself; refuses more than 10 errors or 8 KB.
+    if (path === "/client-errors") {
+      if (req.method !== "POST") return json({ error: "POST only" }, 405);
+      if (Number(req.headers.get("content-length") ?? 0) > 8192) return json({ error: "too large" }, 413);
+      const out = parseClientErrors(await req.text());
+      if ("error" in out) return json({ error: out.error }, out.status);
+      for (const e of out.entries) recordError(LOG, e);
+      return json({ ok: true, received: out.entries.length });
+    }
 
     // v36: Today in one request. Runs the five reads Today needs side by side through this same handler (same key
     // check, same answers, nothing new), and returns each one's status and body. Read-only; the page falls back to
@@ -425,8 +474,7 @@ const handle = async (req: Request): Promise<Response> => {
       if (ro) {
         const b = ro.body as { receipt_id?: string; status?: string } | null;
         if (ro.status === 200 && b?.receipt_id && b.status === "setting_up") {
-          // deno-lint-ignore no-explicit-any
-          (globalThis as any).EdgeRuntime.waitUntil(setup({ receipt_id: b.receipt_id }).catch(() => null));
+          setupLater({ receipt_id: b.receipt_id });
         }
         return json(ro.body, ro.status);
       }
@@ -458,8 +506,7 @@ const handle = async (req: Request): Promise<Response> => {
       if (out) {
         const b = out.body as { receipt_id?: string; status?: string } | null;
         if (out.status === 200 && b?.receipt_id && b.status === "setting_up") {
-          // deno-lint-ignore no-explicit-any
-          (globalThis as any).EdgeRuntime.waitUntil(setup({ receipt_id: b.receipt_id }).catch(() => null));  // the sweep retries a lost hand-off
+          setupLater({ receipt_id: b.receipt_id });  // the sweep retries a lost hand-off
         }
         return json(out.body, out.status);
       }
@@ -688,8 +735,7 @@ const handle = async (req: Request): Promise<Response> => {
         }).eq("id", rec.id).eq("status", "ready").select("id");
         if (!upd?.length) return json({ error: "already sent", status: "submitted" }, 409);
         await SB.from("engine_runs").insert({ steps_ok: 1, steps_failed: 0, notes: `NEW-STOCK-APP submitted source=${rec.source_id} supplier=${rec.supplier} dept=${rec.department} lines=${lines.length}` });
-        // deno-lint-ignore no-explicit-any
-        (globalThis as any).EdgeRuntime.waitUntil(setup({ receipt_id: rec.id }).catch(() => null));
+        setupLater({ receipt_id: rec.id });
         return json({ status: "submitted" });
       }
     }
@@ -711,4 +757,6 @@ const handle = async (req: Request): Promise<Response> => {
     return json({ error: String((e as Error).message ?? e).slice(0, 300) }, 500);
   }
 };
+// v53: the wrapped handler is the one nested calls use too, so /today parts and Help look-ups are logged on their own.
+const handle = withErrorLog(handleRoutes, LOG, BUILD, (fn) => { const c: ErrCtx = { db: null }; return ERR_CTX.run(c, () => fn(c)); });
 Deno.serve(handle);

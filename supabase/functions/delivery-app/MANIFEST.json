@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v52 2026-12-17 today without waiting on retail",
+  "build": "delivery-app v53 2026-12-18 staff app error log",
   "source_sha": {
-    "index": "557c09ec60dd5f5aabdf8c9afaeb2a89b905052062b55a36ae996725a513748a",
+    "index": "6b50fb838241213e2beaaafbc7175acc0868949091c934d4c184e355975f9c91",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -17,10 +17,11 @@
     "help": "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72",
     "help_guide": "12cc6d4933c0923b8531a2ed0f8f53258524ed953182f8a261027e33ad514ec6",
     "item_sales": "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566",
-    "attention": "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9"
+    "attention": "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9",
+    "errorlog": "7b0489ad8f8d4d7bfb348a2ac1b33a6fd61f9f19df46b79056dfe2b962ee07d9"
   },
   "file_sha256": {
-    "index.ts": "7a4b4c1bde7e8ebe8d7b064361a4c809acdfe6871e83cdadbb8cb86f3dbb6ceb",
+    "index.ts": "046fdd9db62ea678899bb648296b3f53d62ef2ce97e21b4a184ec70caaf6930d",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -36,6 +37,7 @@
     "help.ts": "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72",
     "help-guide.ts": "12cc6d4933c0923b8531a2ed0f8f53258524ed953182f8a261027e33ad514ec6",
     "item-sales.ts": "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566",
-    "attention.ts": "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9"
+    "attention.ts": "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9",
+    "errorlog.ts": "7b0489ad8f8d4d7bfb348a2ac1b33a6fd61f9f19df46b79056dfe2b962ee07d9"
   }
 }
