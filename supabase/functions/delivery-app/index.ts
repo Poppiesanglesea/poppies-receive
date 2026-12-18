@@ -107,10 +107,11 @@ import { attentionRoute } from "./attention.ts";
 // v49.6 (16 Dec 2026, Claude): Help guide: Deliveries to finish is newest first, 3 shown, older under "Show N more".
 // v51 (17 Dec 2026, Claude): GET /owner/attention (attention.ts, owner only, needs migration 20270108_owner_attention);
 //   item sales v2 keys (item-sales.ts, migration 20270107_item_sales_v2); Help guide: Today next job and carried-over work.
-export const BUILD = "delivery-app v51 2026-12-17 owner attention item sales v2";
+// v52 (17 Dec 2026, Claude): /today?skip=/retail-lines so the slow retail read no longer holds up Today's other parts.
+export const BUILD = "delivery-app v52 2026-12-17 today without waiting on retail";
 // v50 (17 Dec 2026, Claude): GET /owner/item-sales/:stock_item_id (item-sales.ts), owner only; needs migration 20270105_item_sales.
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "1d1adbe3a9e872534e85b75bae20c318c843f0083d83443e40f13398630dd5b7", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9", help: "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72", help_guide: "12cc6d4933c0923b8531a2ed0f8f53258524ed953182f8a261027e33ad514ec6", item_sales: "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566", attention: "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9" };
+export const SOURCE_SHA = { index: "557c09ec60dd5f5aabdf8c9afaeb2a89b905052062b55a36ae996725a513748a", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9", help: "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72", help_guide: "12cc6d4933c0923b8531a2ed0f8f53258524ed953182f8a261027e33ad514ec6", item_sales: "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566", attention: "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -303,7 +304,10 @@ const handle = async (req: Request): Promise<Response> => {
     if (req.method === "GET" && path === "/today") {
       const u = new URL(req.url), from = u.searchParams.get("from") ?? "", to = u.searchParams.get("to") ?? "";
       const base = req.url.replace(/\/today(\?.*)?$/, "");
-      const subs = ["/notes", "/deliveries", "/retail-lines", "/shift"];
+      // v52: ?skip=/retail-lines leaves a part out so the slowest read (retail matching, ~0.9-1.7 s) no longer holds up
+      // the others; the page then reads it on its own, side by side. Only these known parts can be skipped.
+      const skip = new Set((u.searchParams.get("skip") ?? "").split(",").filter((p) => p === "/retail-lines" || p === "/deliveries"));
+      const subs = ["/notes", "/deliveries", "/retail-lines", "/shift"].filter((p) => !skip.has(p));
       if (from && to) subs.push(`/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
       const parts = await Promise.all(subs.map(async (p) => {
         try {
@@ -313,7 +317,7 @@ const handle = async (req: Request): Promise<Response> => {
           return [p, { status: 500, body: { error: "Couldn't load this part." } }];
         }
       }));
-      return json({ ok: true, parts: Object.fromEntries(parts) });
+      return json({ ok: true, parts: Object.fromEntries(parts), skipped: [...skip] });
     }
 
     // ---- Staff Help chat (v49). Look-ups run through this same handler as GETs with the device key only (staff view).
