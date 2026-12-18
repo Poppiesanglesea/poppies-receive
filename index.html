@@ -507,13 +507,14 @@ async function api(path, opts = {}, base = API) {
 const READ_TTL = 20000;
 let READ_GEN = 0, READS = new Map();
 function readsChanged() {
-  READ_GEN++; READS = new Map(); TODAY_B = null;
+  READ_GEN++; READS = new Map(); TODAY_B = null; DLV_AT = 0;
   try { localStorage.removeItem("pd_today"); } catch (e) {}
 }
 function readRole() { return (OWNER ? "o" + String(OWNER).slice(0, 6) : "d") + String(KEY || "").slice(0, 6); }
-function readCopy(r) { return { ok: r.ok, status: r.status, body: r.body && typeof r.body === "object" ? JSON.parse(JSON.stringify(r.body)) : r.body }; }
+function readCopy(r, at = Date.now()) { return { ok: r.ok, status: r.status, at, body: r.body && typeof r.body === "object" ? JSON.parse(JSON.stringify(r.body)) : r.body }; }
 // A tapped Refresh always reads again (switching tabs and Back reuse a recent read; Refresh never does).
-function freshView() { READ_GEN++; READS = new Map(); return homeScreen(); }
+function freshReads() { READ_GEN++; READS = new Map(); DLV_AT = 0; }
+function freshView() { freshReads(); return homeScreen(); }
 function readFresh(path) { const e = READS.get(readRole() + path); return !!e && e.gen === READ_GEN && (!!e.p || Date.now() - e.at < READ_TTL); }
 function readKeep(path, r, gen) {   // store a good answer read in generation gen (ignored if a write happened since)
   if (gen !== READ_GEN || !r || !r.ok || !r.body || typeof r.body !== "object") return;
@@ -524,11 +525,12 @@ async function readShared(path) {
   if (TODAY_B && TODAY_B.view === VIEW && TODAY_B.want.has(path)) {
     const gen = READ_GEN, saved = TODAY_B.saved, r = await api(path);
     if (!saved) readKeep(path, r, gen);
+    else r.at = 1;   // a copy saved on this device: never counts as a recent read
     return r;
   }
   const k = readRole() + path, e = READS.get(k);
   if (e && e.gen === READ_GEN && (e.p || Date.now() - e.at < READ_TTL)) {
-    if (!e.p) return readCopy(e.r);
+    if (!e.p) return readCopy(e.r, e.at);
     const r = await e.p;
     return e.gen === READ_GEN ? readCopy(r) : readShared(path);   // a write landed meanwhile: never hand back the older answer
   }
@@ -547,11 +549,12 @@ function busyBanner(msg) {
   el.innerHTML = `<div class="note err" style="margin:0 0 14px">${esc(msg || "The app can't reach its settings right now.")} <button class="secondary small" onclick="retryView()">${RETRY ? "Try again" : "OK"}</button></div>`;
 }
 function clearBusy() { const el = document.getElementById("busy"); if (el) el.innerHTML = ""; }
-function retryView() { clearBusy(); const f = RETRY; if (f) f(); }
+function retryView() { clearBusy(); freshReads(); const f = RETRY; if (f) f(); }
 // Error block for a failed read: says what happened and offers a retry of the same read only.
 function loadErr(r, what, retryCall) {
   const msg = r && r.status === 0 ? "No connection." : r && r.status === 503 ? "The app can't reach its settings right now." : `Couldn't load ${what}.`;
-  return `<div class="note err">${esc(msg)} <button class="secondary small" onclick="${retryCall}">Try again</button></div>`;
+  // Try again always reads again: a shared read from before the failure is never handed back as the retry's answer
+  return `<div class="note err">${esc(msg)} <button class="secondary small" onclick="freshReads();${retryCall}">Try again</button></div>`;
 }
 function noKey(){ READ_GEN++; READS = new Map(); $(`<h2>This iPad isn't set up yet</h2><p>Ask Josh to open the setup link on this iPad once. After that it opens straight to the app.</p><p class="q">Opened from the home screen? Copy the setup link, paste it here and tap Set up.</p><input id="setup-link" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste setup link"><p id="setup-msg" class="q"></p><button class="primary" onclick="setupFromLink()">Set up</button>`); tabsShow(false, false); }
 // Home-screen web apps on iPhone/iPad keep their own storage, separate from Safari, and have no address bar,
@@ -722,7 +725,11 @@ function startShiftJob(){
 // so without that the next job need not wait for the slow retail read.
 function jobKnown(w,job){
   const out=Object.keys(w?.waiting||{});
-  if(!out.length||job?.group==="dates") return true;
+  if(job?.group==="dates") return true;
+  // a failed read can't say what outranks this job: no use-by dates (notes failed) means no other job at all, and
+  // retail matching never shows while deliveries (which outrank it) failed
+  if(w?.notesFail||(w?.dlvFail&&job?.group==="retail")) return false;
+  if(!out.length) return true;
   if(!job||out.some(k=>k!=="retail")) return false;
   let work=null; try{work=wipRead().work;}catch{}
   return job.group!=="retail"&&!(work?.type==="retail"&&work.day===melDate(0));
@@ -732,6 +739,8 @@ function workUpdate(key, value) {
   if(!box || !workState || workState.view!==VIEW) return;
   const w=workState;
   w[key]=value;
+  if(key==="dates") w.notesFail=false;   // a retry that worked clears the failure
+  if(key==="open") w.dlvFail=false;
   // v52: reads now land at different times, so the next job waits until every read that can change its priority has
   // answered (or failed): notes (use-by dates), retail and deliveries (resume, carried-over, next delivery). A use-by
   // check due now outranks everything, so it can show as soon as the notes are in.
@@ -751,6 +760,7 @@ function workUpdate(key, value) {
   const next=document.getElementById("shift-next");
   if(next){
     next.innerHTML=job?'<button class="secondary" onclick="startShiftJob()">'+esc(job.title)+'</button>':
+      fresh&&w.notesFail?'<p class="muted" style="margin:0 0 10px">Couldn’t check use-by dates, so no next job yet. Use Try again on the notes.</p>':
       fresh&&!known?'<p class="muted" style="margin:0 0 10px">Finding your next job…</p>':"";
   }
   const resume=job?.group!=="resume"&&w.resume;
@@ -2507,10 +2517,10 @@ function unitWord(u, n) {
   return u;
 }
 // Replace the Deliveries data only with a well-formed reply: a malformed or partial read never wipes what is shown.
-let DLV_AT = 0;   // when DLV was last read; Price decisions reuses a read from the last 30 s (e.g. the Josh tab's)
+let DLV_AT = 0;   // when the server answered DLV's read (not when it was reused); Price decisions reuses one under 20 s old
 async function fetchDeliveries() {
   const r = await readShared("/deliveries");
-  if (r.ok && r.body && typeof r.body === "object" && Array.isArray(r.body.cards)) { DLV = r.body; DLV_AT = Date.now(); ownerSeen(DLV.owner === true); return true; }
+  if (r.ok && r.body && typeof r.body === "object" && Array.isArray(r.body.cards)) { DLV = r.body; DLV_AT = r.at || Date.now(); ownerSeen(DLV.owner === true); return true; }
   return false;
 }
 // Today: only the bar (and the next-job / resume buttons) need these. Deliveries: Deliveries to finish and box sizes.
@@ -3113,6 +3123,7 @@ async function afterAction(res, okText, v0) {
   view === "josh" ? joshScreen(msg) : deliveryScreen(sid, msg);
 }
 async function refreshDelivery() {
+  freshReads();   // Refresh means read again, never a shared read from the last 20 s
   const sid=S.delivery,v=VIEW,ok=await fetchDeliveries();
   if(v!==VIEW||sid!==S.delivery) return;
   if(!ok) return busyBanner("Couldn’t refresh. These jobs may be out of date.");
@@ -3121,7 +3132,7 @@ async function refreshDelivery() {
 async function joshScreen(msg) {
   S.view = "josh";
   const view = VIEW;
-  if (!msg && !(DLV_AT && Date.now() - DLV_AT < 30000)) {
+  if (!msg && !(DLV_AT && Date.now() - DLV_AT < READ_TTL)) {   // DLV_AT = when the answer was read, never when reused
     const ok = await fetchDeliveries();
     if (view !== VIEW) return;
     if (!ok || !DLV.owner) return homeScreen();

@@ -213,7 +213,8 @@ test('next job: all three reads failing still settles (no endless "Finding"), an
   await tick();
   for (const p of ['/retail-lines', '/notes', '/deliveries', '/shift', '/calendar']) for (const c of a.held(p)) c.fail(500);
   await tick();
-  assert.equal(a.el('shift-next').innerHTML, '');
+  assert.match(a.el('shift-next').innerHTML, /Couldn.*?t check use-by dates, so no next job yet/);
+  assert.doesNotMatch(a.el('shift-next').innerHTML, /<button/);
   assert.doesNotMatch(a.el('dlv-bar').innerHTML, /jobs? on/, 'no false all-clear: the bar shows the error');
   assert.match(a.el('dlv-bar').innerHTML, /Couldn.*?t load deliveries to finish/);
 });
@@ -329,4 +330,56 @@ test('drafts: a count draft typed before a tab switch is still there after Today
   await a.run('goTab("today")'); await tick();
   await a.run('freshView()'); await tick();
   assert.equal(a.run('COUNT_DRAFT[1]'), '4', 'task 1 is still open, so its draft stays');
+});
+
+// ---------- 18 Dec 2026: follow-up after the ChatGPT review of #99 (missed use-by, stale deliveries, hidden price
+// decisions, retries that don't read again)
+test('use-by: when the notes fail, no delivery or retail job is offered over a use-by check that may be due', async () => {
+  const a = harness({ hold: p => p.startsWith('/today') || p === '/notes' });
+  await tick();
+  const c = a.held('/today')[0], b = a.bundle(c.path);
+  b.parts['/notes'] = { status: 500, body: { error: 'boom' } };
+  c.ok(b); await tick();
+  // the part failed in the bundle, so /notes is read on its own: fail that too
+  for (const n of a.calls.filter(x => x.path === '/notes' && x.ok)) n.fail(500);
+  await tick();
+  assert.doesNotMatch(a.el('shift-next').innerHTML, /Start next delivery|Match products|Carried over/);
+  assert.match(a.el('shift-next').innerHTML, /use-by/i);
+  // Try again on the notes works: the hold lifts and the delivery job shows
+  a.run('freshReads();loadNotes()'); await tick();
+  a.calls.filter(x => x.path === '/notes' && x.ok).at(-1).ok(); await tick();
+  assert.match(a.el('shift-next').innerHTML, /Start next delivery · Veg Co/);
+});
+
+test('deliveries: Try again and a delivery Refresh always read again, even with a recent shared read', async () => {
+  const a = harness();
+  await tick();
+  await a.run('goTab("deliveries")'); await tick();
+  const n = a.gets('/deliveries').length;
+  await a.run('refreshDelivery()'); await tick();
+  assert.equal(a.gets('/deliveries').length, n + 1, 'Refresh on a delivery reads again');
+  await a.run('goTab("deliveries")'); await tick();
+  const m = a.gets('/deliveries').length, r2 = a.gets('/retail-lines').length;
+  await a.run('loadDeliveries()'); await tick();
+  assert.equal(a.gets('/deliveries').length, m, 'plain reload reuses the shared read');
+  await a.run('freshReads();loadDeliveries()'); await tick();
+  assert.equal(a.gets('/deliveries').length, m + 1, 'Try again reads again');
+  await a.run('freshReads();loadRetail()'); await tick();
+  assert.equal(a.gets('/retail-lines').length, r2 + 1);
+  assert.match(a.run('loadErr({}, "x", "loadDeliveries()")'), /onclick="freshReads\(\);loadDeliveries\(\)"/);
+});
+
+test('price decisions: a reused deliveries read keeps its own age, so Price decisions never trusts one over 20 s old', async () => {
+  const a = harness({ owner: true });
+  await tick();
+  await a.run('goTab("josh")'); await tick();
+  const age = ms => a.run(`for (const e of READS.values()) if (e.at) e.at -= ${ms}; DLV_AT -= ${ms}`);
+  age(15000);
+  await a.run('goTab("today")'); await tick();
+  await a.run('goTab("josh")'); await tick();   // reuses the 15 s old read
+  const n = a.gets('/deliveries').length;
+  assert.ok(Date.now() - a.run('DLV_AT') >= 15000, 'reuse does not reset the read time (the old code set it to now)');
+  age(10000);
+  await a.run('joshScreen()'); await tick();
+  assert.equal(a.gets('/deliveries').length, n + 1, '25 s old: read again');
 });

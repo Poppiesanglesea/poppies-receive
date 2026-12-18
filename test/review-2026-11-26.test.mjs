@@ -120,7 +120,7 @@ test('supplier list 503 shows an error with retry instead of throwing', async ()
   await settle();
   await vm.runInContext('supplierScreen()', ctx);
   assert.match(el('sup').innerHTML, /can&#39;t reach its settings/);
-  assert.match(el('sup').innerHTML, /onclick="supplierScreen\(\)"/);
+  assert.match(el('sup').innerHTML, /onclick="(freshReads\(\);)?supplierScreen\(\)"/);
 });
 
 test('price-needs 503 shows an error instead of throwing', async () => {
@@ -128,7 +128,7 @@ test('price-needs 503 shows an error instead of throwing', async () => {
   await settle();
   await vm.runInContext('needsScreen()', ctx);
   assert.match(el('app').innerHTML, /can&#39;t reach its settings/);
-  assert.match(el('app').innerHTML, /onclick="needsScreen\(\)"/);
+  assert.match(el('app').innerHTML, /onclick="(freshReads\(\);)?needsScreen\(\)"/);
 });
 
 test('delivery products 503 shows an error, not a blank heading and empty table', async () => {
