@@ -444,6 +444,7 @@ header button.help-btn{border-color:var(--brand);color:var(--brand);font-weight:
 const API = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/delivery-app";
 const API_OWNER_TAG = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-tag-price";  // Josh's custom tag price (owner key only)
 const API_OWNER_CAFE = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-cafe-lines";  // Josh's café lines (owner key only)
+const API_OWNER_SETUP = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-setup-reply";  // Josh's replies on waiting set-ups (owner key only)
 const DEPTS = ["Garden","Gift Store","Grocer"];
 // one-time device setup: open .../#key=<device key> on the shop iPad
 (function(){
@@ -2058,9 +2059,52 @@ async function needsScreen(section = "") {
      <div class="muted">${esc(dr.supplier)} · ${esc(dr.department)} · cost ex GST ${d.unit_cost_ex != null ? "$" + Number(d.unit_cost_ex).toFixed(2) : "unknown"}</div>
      ${DOUBT_TEXT[d.doubt] ? `<div class="muted">What to check: <b>${esc(DOUBT_TEXT[d.doubt])}</b></div>` : ""}
      <div class="note">${esc(x.note || "")}</div>
-     ${x.status === "needs_josh" && d.action && d.action !== "unsure" ? `${Number(d.confidence) < 0.8 ? `<p class="muted">Typing a price approves this set-up as shown (name, tile and cost above).</p>` : ""}<div class="row"><input id="p${x.id}" inputmode="decimal" placeholder="Shelf price incl. GST${d.sold_by_kg ? " per kg" : ""}" style="max-width:220px"><button class="primary" id="sp${x.id}" onclick="setPrice(${x.id})">Set price and create</button></div><div id="m${x.id}"></div>` : `<p class="muted">Needs checking in a chat with Claude.</p>`}</div>`; }).join("")}
+     ${x.status === "needs_josh" ? setupPlan(x) : `<p class="muted">Needs checking in a chat with Claude.</p>`}</div>`; }).join("")}
    <button class="secondary" onclick="joshScreen()">Back</button>`);
   if(section === "setup" && rows.length) jumpTo("setup-target");
+}
+// 17 Dec 2026 (Josh): a waiting set-up shows the plan, and Josh can create it, confirm it, or tell Claude what to change.
+function setupPlan(x) {
+  const d = x.decision || {}, i = x.input || {}, id = Number(x.id), pr = x.price && Number(x.price.price) > 0 ? x.price : null;
+  const opt = d.variation_name || "Regular", isNew = d.action === "new_item" || d.action === "new_variation";
+  const match = d.action === "known" && d.existing_stock_item_id, skip = d.action === "not_stock";
+  const plan = d.action === "new_variation" ? `Add <b>${esc(opt)}</b> to the existing tile <b>${esc(d.item_name || "")}</b>${d.blank_sibling_name ? `, and name the original option <b>${esc(d.blank_sibling_name)}</b>` : ""}.`
+    : d.action === "new_item" ? `Make a new tile, <b>${esc(d.item_name || "")}</b>${opt !== "Regular" ? `, with the option <b>${esc(opt)}</b>` : ""}.`
+    : match ? `It's already in Square${d.item_name ? ` as <b>${esc(d.item_name)}${opt !== "Regular" ? " — " + esc(opt) : ""}</b>` : ""}. Match this delivery line to it.`
+    : skip ? "Not stock. Leave it out." : "Claude isn't sure yet. Tell it what this is below.";
+  return `<p><span class="muted">Plan:</span> ${plan}</p>
+     ${i.josh_note ? `<p class="muted">You said: “${esc(i.josh_note)}”</p>` : ""}
+     ${isNew ? `${Number(d.confidence) < 0.8 ? `<p class="muted">Setting a price approves this plan as shown.</p>` : ""}${pr && pr.explain ? `<p class="muted">Suggested price: ${esc(pr.explain)}</p>` : ""}<div class="row"><input id="p${id}" inputmode="decimal" aria-label="Shelf price" placeholder="Shelf price incl. GST${d.sold_by_kg ? " per kg" : ""}" value="${pr ? Number(pr.price).toFixed(2) : ""}" style="max-width:220px"><button class="primary" id="sp${id}" onclick="setPrice(${id})">Set price and create</button></div>` : ""}
+     ${match || skip ? `<button class="primary" id="ok${id}" onclick="setupConfirm(${id})">${match ? "Yes, match it" : "Yes, leave it out"}</button>` : ""}
+     <div id="m${id}"></div>
+     <label class="muted" for="n${id}" style="display:block;margin-top:12px">Not right? Tell Claude what to change</label>
+     <textarea id="n${id}" rows="2" maxlength="600" placeholder="e.g. Put it on the Sauerkraut tile as Red 330g"></textarea>
+     <button class="secondary" id="nb${id}" style="margin-top:8px" onclick="setupReply(${id})">Update the plan</button><div id="nm${id}"></div>`;
+}
+function setupReply(id) {
+  return once("setup" + id, async () => {
+    const t = document.getElementById("n" + id), m = document.getElementById("nm" + id), b = document.getElementById("nb" + id), c = document.getElementById("sp" + id) || document.getElementById("ok" + id);
+    const note = String(t.value || "").trim();
+    if (note.length < 3) { m.innerHTML = `<div class="note err">Type what to change first.</div>`; return; }
+    b.disabled = true; if (c) c.disabled = true;   // the old plan can't be created while a new one is being worked out
+    m.innerHTML = `<div class="spinner"></div><p class="muted">Claude is redoing the plan. This can take up to a minute. Nothing goes into Square yet.</p>`;
+    const v = VIEW, r = await api(`/lines/${id}/reply`, { method: "POST", body: JSON.stringify({ note }) }, API_OWNER_SETUP);
+    if (v !== VIEW) return;
+    if (r.ok) return needsScreen("setup");
+    b.disabled = false; if (c) c.disabled = false;
+    m.innerHTML = `<div class="note err">${esc(r.body.error || "Couldn't update the plan. Try again.")}</div>`;
+  });
+}
+function setupConfirm(id) {
+  return once("setup" + id, async () => {
+    const m = document.getElementById("m" + id), b = document.getElementById("ok" + id), n = document.getElementById("nb" + id);
+    b.disabled = true; if (n) n.disabled = true;
+    m.innerHTML = `<div class="spinner"></div>`;
+    const r = await api(`/lines/${id}/confirm`, { method: "POST", body: "{}" }, API_OWNER_SETUP), res = (r.body && r.body.result) || {};
+    const done = r.ok && (res.status === "known" || res.status === "skipped");
+    if (!done) { b.disabled = false; if (n) n.disabled = false; }
+    m.innerHTML = done ? `<div class="note ok">${res.status === "known" ? "Matched." : "Left out."}</div>` : `<div class="note err">${esc(r.ok ? res.note || "It still needs checking." : r.body.error || "Couldn't save. Try again.")}</div>`;
+  });
 }
 // Retail products booked from invoices (last 60 days) with no price in Square, or not linked to a Square product.
 function retailSection(ok, ret) {
@@ -2073,15 +2117,18 @@ function retailSection(ok, ret) {
        + (nl.length ? `<h3>Retail not linked to a Square product</h3><p class="muted">Booked from invoices, but the app can't find it in Square, so it can't tell what the register charges. Link it to the Square product, or create it.</p>${table(nl)}` : "");
 }
 function setPrice(id) {
-  return once("price" + id, async () => {
+  return once("setup" + id, async () => {
     const input = document.getElementById("p" + id), m = document.getElementById("m" + id), b = document.getElementById("sp" + id);
     const v = parsePrice(input.value);
     if (!(v > 0)) { m.innerHTML = `<div class="note err">Type the shelf price, like 4.50.</div>`; return; }
+    const n = document.getElementById("nb" + id);
     if (b) b.disabled = true;
+    if (n) n.disabled = true;
     m.innerHTML = `<div class="spinner"></div>`;
     const r = await api("/owner/price", { method: "POST", body: JSON.stringify({ line_id: id, price: v }) });
     const res = (r.body && r.body.result) || {};
-    if (r.ok) { input.disabled = true; } else if (b) b.disabled = false;   // after success the button stays off: no second create
+    const again = !r.ok || res.status === "needs_josh";   // after a create the buttons stay off: no second create
+    if (again) { if (b) b.disabled = false; if (n) n.disabled = false; } else input.disabled = true;
     m.innerHTML = r.ok ? `<div class="note ok">${esc(res.status === "created" ? "Created in Square." : res.status === "dry_run" ? "Test mode: recorded, not created in Square." : res.status === "needs_josh" ? `Not created: ${res.note || "it still needs checking."}` : (res.status || "Done"))}</div>` : `<div class="note err">${esc(r.body.error || "Couldn't save")}</div>`;
   });
 }
