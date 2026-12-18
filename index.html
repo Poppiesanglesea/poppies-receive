@@ -2205,13 +2205,13 @@ const MATCH_WHY = { barcode: "barcode matches", name: "name matches", range: "sa
 function retailLineActions(l) {
   const id = Number(l.unmatched_id), top = retailSuggestion(l), n = (l.candidates || []).length;
   const newBtn = `<button class="secondary" onclick="openRetail(${id},'new')">It’s a new product</button>`;
-  if (!top) return `<p class="muted">${n ? `${esc(n)} possible matches.` : "No close match found in our products."}</p>
+  if (!top) return `<p class="muted">${n ? `${esc(n)} possible matches.` : "No close match found. Find the product searches Square too."}</p>
     <div class="row"><button class="${n ? "primary" : "secondary"}" onclick="openRetail(${id},'existing')">${n ? "Choose the match" : "Find the product"}</button>${newBtn}</div>`;
   const value = top.square_only ? "sq:" + String(top.square_variation_id || "").replace(/[^A-Z0-9]/g, "") : String(Number(top.stock_item_id));
   const why = top.barcode_match ? MATCH_WHY.barcode : MATCH_WHY[top.match] || "";
   const g = packGuess(l, top);
   return `<div class="note" style="margin:8px 0"><span class="pill ${top.barcode_match?"staff":"warn"}">${top.barcode_match?"Barcode matched":"Suggested · check product"}</span><br><b>Looks like:</b> ${esc(top.name)}${why ? ` <span class="muted">· ${esc(why)}</span>` : ""}${
-      g.units ? `<br><span class="pack-check">Suggested · check pack</span><b>${esc(g.units)} per ${esc(retailUnitWord(l) || "carton")}</b> <span class="muted">· ${esc(g.why.join(", and "))}</span>` : ""}</div>
+      g.units ? `<br><span class="pack-check">Suggested · check pack</span><b>${retailUnitWord(l) ? `${esc(g.units)} per ${esc(retailUnitWord(l))}` : g.units === 1 ? "1 item each" : `${esc(g.units)} per carton`}</b> <span class="muted">· ${esc(g.why.join(", and "))}</span>` : ""}</div>
     <div class="row"><button class="primary" onclick="openRetail(${id},'existing',${ja(value)})">Yes, match this</button>
     <button class="secondary" onclick="openRetail(${id},'existing')">Pick a different product</button>${newBtn}</div>`;
 }
@@ -2231,14 +2231,29 @@ function retailOptions(rows) {
 const PACK_WORDS = { case: "case", cs: "case", carton: "carton", ctn: "carton", box: "box", bx: "box", tray: "tray", pack: "pack", pk: "pack",
   outer: "outer", inner: "inner", bag: "bag", bunch: "bunch", punnet: "punnet", dozen: "dozen", doz: "dozen", sleeve: "sleeve", bundle: "bundle", crate: "crate" };
 const retailUnitWord = l => PACK_WORDS[String(l.unit || "").trim().toLowerCase().replace(/\.$/, "")] || "";
+// 19 Dec 2026 (Josh): "enter quantity" read like the delivered count, so 4 came in as 4 per item (16 booked). The question
+// now shows the invoice line, asks whether its price is for one item or a pack, and shows what will be booked.
 function retailUnitsQuestion(l) {
   const word = retailUnitWord(l), price = Number(l.invoice_unit_cost_ex) > 0 ? money(l.invoice_unit_cost_ex) : "";
+  const qty = Number(l.qty) > 0 ? Number(l.qty) : null;
   const single = /^(each|ea|unit|item)$/i.test(String(l.unit || "").trim());
-  const q = word ? `How many items do you sell from <b>1 ${esc(word)}</b>?` : "How many items do you sell from <b>each 1</b> on the invoice?";
-  const help = single ? `The invoice counts these as “${esc(String(l.unit).trim())}”, so this is usually 1. Enter more only if one of them is a pack you split up to sell.`
-    : word ? `${price ? `The invoice charges ${price} ex GST for 1 ${esc(word)}. ` : ""}If a ${esc(word)} holds 6, enter 6. If the invoice already counts single items, enter 1.`
-    : `${price ? `The invoice charges ${price} ex GST for each 1. ` : ""}If that’s a carton of 6, enter 6. If it’s one item, enter 1.`;
-  return `<p><label>${q} <input required type="number" inputmode="numeric" min="1" max="500" step="1" id="retail-units" oninput="retailForm.unitsTouched=true;retailEach()"></label></p><p class="muted">${help}</p>`;
+  const each = word ? `1 ${esc(word)}` : price ? `each ${price}` : "each 1 on the invoice";
+  const head = qty || price ? `<p><b>Invoice: ${qty ? esc(qty) + " × " : ""}${price ? price + " ex GST" : ""}${word ? " per " + esc(word) : ""}</b></p>` : "";
+  const q = word ? `Is <b>${price || "the price"}</b> for 1 ${esc(word)} of several items, or for one item?`
+    : `Is <b>${price || "each 1 on the invoice"}</b> for one item, or for a pack?`;
+  const help = single ? `The invoice counts these as “${esc(String(l.unit).trim())}”, so this is usually one item.`
+    : `Not how many arrived${qty ? ` (that’s the ${esc(qty)} on the invoice)` : ""}. Only how many you sell from ${each}.`;
+  return `${head}<p>${q}</p><div class="row"><button type="button" class="secondary" id="retail-one" onclick="retailSetUnits(1)">One item</button>
+    <button type="button" class="secondary" id="retail-pack" onclick="retailSetUnits(null)">A pack</button></div>
+    <p><label>Items you sell from ${each} <input required type="number" inputmode="numeric" min="1" max="500" step="1" id="retail-units" oninput="retailForm.unitsTouched=true;retailEach()"></label></p><p class="muted">${help}</p>`;
+}
+function retailSetUnits(n) {
+  const f = retailForm, box = retailEl("units");
+  if (!f || !box) return;
+  f.unitsTouched = true;
+  box.value = n == null ? (Number(box.value) > 1 ? box.value : "") : n;
+  if (n == null) box.focus?.();
+  retailEach();
 }
 // price per item within 25% of a known per-item cost
 const packFits = (price, units, each) => price > 0 && each > 0 && units > 0 && price / units / each >= 0.75 && price / units / each <= 1.33;
@@ -2261,6 +2276,11 @@ function packGuess(line, opt) {
     const names = (sib.names || []).map(String).slice(0, 3);
     found.push([sibUnits, `${names.length ? names.join(" and ") : "other lines"} on this invoice, same price${sib.price != null ? " " + money(sib.price) : ""}, came ${sibUnits} to a carton`]);
   }
+  // 19 Dec 2026: with nothing else to go on, an invoice price that fits one item at the product's shelf price means 1
+  // (Diesel & Dutch "[4]" lines are the quantity ordered, $9.09 for a $19.99 trivia box)
+  const shelf = Number(opt?.shelf_price);
+  if (!found.length && price > 0 && shelf > 0 && price / (shelf / 1.1) >= 0.3 && price / (shelf / 1.1) <= 0.75)
+    found.push([1, `${money(price)} fits one item that sells for ${money(shelf)}`]);
   const values = [...new Set(found.map(f => f[0]))];
   if (values.length === 1) return { units: values[0], why: found.map(f => f[1]) };
   if (values.length > 1) return { units: null, why: found.map(f => f[1]), clash: true };
@@ -2281,7 +2301,8 @@ function retailPackFill(picked) {
 function retailEach() {
   const f = retailForm, out = retailEl("each"), n = Number(retailEl("units")?.value), price = Number(f?.line?.invoice_unit_cost_ex);
   if (!out) return;
-  out.textContent = Number.isInteger(n) && n >= 1 && n <= 500 && price > 0 ? `That makes each one ${money(price / n)} ex GST.` : "";
+  const qty = Number(f?.line?.qty) > 0 ? Number(f.line.qty) : null, ok = Number.isInteger(n) && n >= 1 && n <= 500;
+  out.textContent = !ok ? "" : `${qty ? `This books ${+(qty * n).toFixed(3)} item${qty * n === 1 ? "" : "s"}` : "This books"}${price > 0 ? `${qty ? ", " : " "}each one ${money(price / n)} ex GST` : ""}.`;
 }
 function openRetail(id, action, pick = null) {
   const card = RETAIL.cards.find(c => c.source_id === S.delivery);

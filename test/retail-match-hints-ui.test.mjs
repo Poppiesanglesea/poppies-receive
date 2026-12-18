@@ -54,7 +54,7 @@ test('several options: no single suggestion, staff choose; none: find or new', (
   const h = p.html();
   assert.match(h, /2 possible matches\./);
   assert.match(h, /class="primary" onclick="openRetail\(1,'existing'\)">Choose the match/);
-  assert.match(h, /No close match found in our products\./);
+  assert.match(h, /No close match found\. Find the product searches Square too\./);
   assert.match(h, /openRetail\(2,'existing'\)">Find the product/);
   assert.doesNotMatch(h, /Looks like/);
   assert.match(h, /2 lines need a match\./);

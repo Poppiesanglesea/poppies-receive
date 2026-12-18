@@ -29,13 +29,38 @@ test('Little Harvesters: catalogue fills 6 on open, and picking the product keep
   assert.match(p.why(), /last delivery .* had 6, and the supplier’s catalogue/);
   assert.match(p.el('retail-each').textContent, /each one \$3\.62 ex GST/);
 });
-test('wording uses the invoice unit and the price', () => {
-  const p = page(pouch);
-  assert.match(p.html(), /How many items do you sell from <b>1 case<\/b>\?/);
-  assert.match(p.html(), /charges \$21\.71 ex GST for 1 case\. If a case holds 6, enter 6\. If the invoice already counts single items, enter 1\./);
+test('wording shows the invoice line and asks one item or a pack', () => {
+  const p = page({ ...pouch, qty: 2 });
+  assert.match(p.html(), /Invoice: 2 × \$21\.71 ex GST per case/);
+  assert.match(p.html(), /Is <b>\$21\.71<\/b> for 1 case of several items, or for one item\?/);
+  assert.match(p.html(), /Items you sell from 1 case/);
+  assert.match(p.html(), /Not how many arrived \(that’s the 2 on the invoice\)/);
   assert.doesNotMatch(p.html(), /sellable units came in/);
-  assert.match(page({ ...pouch, unit: null }).html(), /from <b>each 1<\/b> on the invoice/);
-  assert.match(page({ ...pouch, unit: 'EA' }).html(), /usually 1/);
+  const top = page({ description: 'Top Dogs 10 Minute Games Set [4]', unit: null, qty: 4, invoice_unit_cost_ex: 6.82 });
+  assert.match(top.html(), /Invoice: 4 × \$6\.82 ex GST<\/b>/);
+  assert.match(top.html(), /Is <b>\$6\.82<\/b> for one item, or for a pack\?/);
+  assert.match(top.html(), /Items you sell from each \$6\.82/);
+  assert.match(page({ ...pouch, unit: 'EA' }).html(), /usually one item/);
+});
+test('19 Dec Top Dogs: the booked total is shown, so 4 per item reads as 16', () => {
+  const p = page({ description: 'Top Dogs 10 Minute Games Set [4]', unit: null, qty: 4, invoice_unit_cost_ex: 6.82 });
+  p.el('retail-units').value = '4'; p.run('retailEach()');
+  assert.match(p.el('retail-each').textContent, /This books 16 items, each one \$1\.71 ex GST/);
+  p.run('retailSetUnits(1)');
+  assert.equal(String(p.units()), '1');
+  assert.match(p.el('retail-each').textContent, /This books 4 items, each one \$6\.82 ex GST/);
+  p.run('retailSetUnits(null)');
+  assert.equal(p.units(), '');
+});
+test('19 Dec Movie Fan: price that fits one item at the shelf price fills 1; a carton price does not', () => {
+  const line = { description: 'Movie Fan Trivia Box [4]', unit: null, qty: 4, invoice_unit_cost_ex: 9.09 };
+  const p = page(line, [{ stock_item_id: null, square_only: true, square_variation_id: 'A'.repeat(24), name: 'Trivia Box – Movie Fan', shelf_price: 19.99 }]);
+  p.run(`retailPackFill("sq:${'A'.repeat(24)}")`);
+  assert.equal(p.units(), 1);
+  assert.match(p.why(), /\$9\.09 fits one item that sells for \$19\.99/);
+  const q = page({ ...line, invoice_unit_cost_ex: 54 }, [{ stock_item_id: 7, name: 'Trivia Box', shelf_price: 19.99 }]);
+  q.run('retailPackFill("7")');
+  assert.equal(q.units(), '');
 });
 test('no facts: blank', () => {
   const p = page(pouch);
