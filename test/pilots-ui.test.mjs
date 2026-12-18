@@ -46,19 +46,19 @@ const SHIFT = { today: '2026-12-06', now: '2026-12-06T00:00:00Z', owner: false,
   low_arrived_today: [{ id: 9, name: 'Rice Test', status: 'received' }],
   claims_open: [{ id: 5, supplier: 'Fresh Test', description: 'Pears', kind: 'short', qty_affected: 1, status: 'reported' }] };
 
-test('Today: no "This shift" button; claims on Deliveries for staff and on the Josh tab for the owner; no bread order button for anyone', async () => {
+test('Today: no "This shift" button; no Supplier claims buttons (removed 18 Dec 2026); no bread order button for anyone', async () => {
   const s = page(async p => p === '/recent' ? [200, { owner: false, items: [] }] : DEFAULT);
   await s.run('homeScreen()'); await flush();
   assert.doesNotMatch(s.app(), /This shift|shiftScreen/);
   assert.equal(s.run('typeof shiftScreen'), 'undefined');
   await s.run('goTab("deliveries")'); await flush();
-  assert.match(s.app(), /onclick="claimsScreen\(\)">Supplier claims/);
+  assert.doesNotMatch(s.app(), /claimsScreen|claimReport/);
   assert.doesNotMatch(s.app(), /bread/i);
   const o = page(async p => p === '/recent' ? [200, { owner: true, items: [] }] : p === '/deliveries' ? [200, { owner: true, staff: [], cards: [] }] : p.startsWith('/owner-cafe') ? [200, []] : DEFAULT, { owner: true });
   await o.run('goTab("josh")'); await flush();
   assert.doesNotMatch(o.el('own-needs').innerHTML, /bread/i);
   assert.equal(o.run('typeof breadScreen'), 'undefined');
-  assert.match(o.el('own-needs').innerHTML, /claimsScreen\(\)">supplier claims/);
+  assert.doesNotMatch(o.el('own-needs').innerHTML, /claimsScreen/);
 });
 
 test('Today: Labels to print and Done today come from /shift after Today is drawn; nothing to type, writes nothing', async () => {

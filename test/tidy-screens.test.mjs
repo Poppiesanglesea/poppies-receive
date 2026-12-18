@@ -158,13 +158,12 @@ test('tabs: the app opens on Today with notes and a Deliveries to finish bar tha
   assert.doesNotMatch(a.app(), /New delivery|Recent deliveries|Shelf prices|Running low/);
 });
 
-test('Deliveries tab: Deliveries to finish sits at the very top, above New delivery and Supplier claims, with one count', async () => {
+test('Deliveries tab: Deliveries to finish sits at the very top, above New delivery, with one count', async () => {
   const a = tabsPage(); await tick();
   await a.run('openDlvList()'); await tick(10);
   assert.equal(a.run('TAB'), 'deliveries');
   const h = a.app();
   assert.ok(h.indexOf('id="finish"') < h.indexOf('<h2>New delivery</h2>'), 'above New delivery');
-  assert.ok(h.indexOf('<h2>New delivery</h2>') < h.indexOf('claimsScreen()'), 'claims still under New delivery');
   const f = a.el('finish').innerHTML;
   assert.match(f, /<h2 id="finish-head">Deliveries to finish \(2\)<\/h2><div class="grid">/);
   assert.doesNotMatch(f, /<details|<summary/, 'never folded away');
@@ -197,7 +196,7 @@ test('Deliveries to finish: newest first, the 3 newest always shown, older ones 
   assert.doesNotMatch(a.el('finish').innerHTML, /<details/, 'no drop-down for 3 or fewer');
 });
 
-test('tabs: Deliveries has New delivery (department picker), Recent deliveries with department buttons, and staff claims', async () => {
+test('tabs: Deliveries has New delivery (department picker), Recent deliveries with department buttons, and no claims button', async () => {
   const a = tabsPage(); await tick();
   await a.run('goTab("deliveries")'); await tick();
   const h = a.app();
@@ -206,7 +205,7 @@ test('tabs: Deliveries has New delivery (department picker), Recent deliveries w
   for (const d of ['Garden', 'Gift Store', 'Grocer']) assert.match(h, new RegExp(`data-d="${d}" onclick="S.dept='${d}';supplierScreen\\(\\)"`));
   assert.match(h, /id="rd-All"[\s\S]*id="rd-Cafe"/);
   assert.match(a.el('recent').innerHTML, /Veg Co/);
-  assert.match(h, /onclick="claimsScreen\(\)">Supplier claims/);
+  assert.doesNotMatch(h, /claimsScreen|claimReport/);
 });
 
 test('tabs: Find shows Shelf prices under a Produce / Garden chip row (Gift Store hidden) and remembers the chip', async () => {
@@ -264,7 +263,7 @@ test('tabs: Josh tab is shown once the server confirms the owner key, with verif
   const n = a.el('own-needs').innerHTML;
   assert.match(n, /onclick="cafeScreen\(\)">café lines/);
   assert.match(n, /Check stock requests/);
-  assert.match(n, /onclick="claimsScreen\(\)">supplier claims/);
+  assert.doesNotMatch(n, /claimsScreen/, 'claims button removed 18 Dec 2026');
 });
 
 test('tabs: Back from a screen returns to the tab it was opened from', async () => {
@@ -315,7 +314,7 @@ test('tabs: the 15-minute idle return goes to Today, never during the line check
 });
 
 // ---------- 5 Dec 2026 review: Josh tab counts and instant buttons; Supplier claims at the top of Deliveries
-test('Josh tab: buttons show at once on a confirmed owner device, with stock requests and claim counts, and a More row', async () => {
+test('Josh tab: buttons show at once on a confirmed owner device, with stock requests, no claims button, and a More row', async () => {
   const a = tabsPage({ owner: true }); await tick();
   a.run('goTab("josh")');   // no tick: the buttons must already be there before /deliveries answers
   assert.match(a.el('own-josh').innerHTML, /onclick="joshScreen\(\)">price decisions/);
@@ -327,7 +326,8 @@ test('Josh tab: buttons show at once on a confirmed owner device, with stock req
   await a.run('Promise.all([dueScreen(),calScreen(),dueCount(VIEW),copyOrder(0)])');
   assert.ok(!a.calls.some(c=>/due-today|supplier-schedules/.test(c.path)));
   assert.doesNotMatch(a.run('reqWho({expected_day:"2026-12-14",requested_by:"Pat"})'),/Expected|check delivery/);
-  assert.equal(a.el('claims-btn').textContent, 'supplier claims (2)', 'claims not closed');
+  assert.doesNotMatch(a.el('own-needs').innerHTML, /claims-btn|claimsScreen/, 'no claims button');
+  assert.ok(!a.calls.some(c => c.path === '/claims'), 'no claims count read');
 });
 
 test('Josh tab: Price decisions reuses the Josh tab read of /deliveries instead of loading it again', async () => {
@@ -346,12 +346,12 @@ test('Josh tab: a staff device still calls no owner route and no claims count', 
   assert.equal(a.el('own-more').innerHTML, '', 'no More row');
 });
 
-test('Deliveries: Supplier claims sits under New delivery, above Recent deliveries, once', async () => {
+test('Deliveries: no Supplier claims button (trial ended 18 Dec 2026, no claims logged)', async () => {
   const a = tabsPage(); await tick();
   await a.run('goTab("deliveries")'); await tick();
-  const h = a.app(), c = h.indexOf('onclick="claimsScreen()">Supplier claims');
-  assert.ok(c > h.indexOf('New delivery') && c < h.indexOf('id="rd-head"'), 'between New delivery and Recent deliveries');
-  assert.equal(h.split('onclick="claimsScreen()"').length, 2, 'only one claims button on the tab');
+  const h = a.app();
+  assert.ok(h.indexOf('New delivery') < h.indexOf('id="rd-head"'));
+  assert.doesNotMatch(h, /claimsScreen|claimReport|Supplier claims/);
 });
 
 test('Retail deliveries to finish: open lines offer Match and Set up only, no Ask Josh; With Josh lines still say so', async () => {

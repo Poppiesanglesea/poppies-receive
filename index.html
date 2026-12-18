@@ -822,7 +822,7 @@ function askJosh(context="",sid=null){
 }
 // ---- Needs your attention (v51, 17 Dec 2026, Claude). Owner only; server GET /owner/attention checks the owner key first.
 // One line per area. "Couldn't check" is never shown as all clear. Each line opens the existing screen for it.
-const ATT_ROWS=[["claims","Supplier claims open","claimsScreen()"],["pricing","Price decisions","joshScreen()"],
+const ATT_ROWS=[["pricing","Price decisions","joshScreen()"],
   ["overdue","Staff jobs open 4+ days",null],["automations","Automations needing a look",null],["unusual","Unusual sales or stock",null]];
 function attItem(k,x){
   const age=Number.isFinite(x?.age_days)?' · '+x.age_days+(x.age_days===1?' day':' days'):'';
@@ -936,7 +936,7 @@ function quickTopics(){
   if(SCREEN==="low-entry" || has("lowq")) return ["low","waste","retry"];
   if(SCREEN==="calendar" || SCREEN==="use-by" || SCREEN==="note-form") return ["addDate","dates","note"];
   if(["claims","claim-photo","claim-form"].includes(SCREEN)) return ["claim","receipt","note"];
-  if(SCREEN==="invoice" || SCREEN?.startsWith("delivery:") || has("retail-form") || has("go") || has("photo-count") || TAB==="deliveries") return ["receipt","barcode","claim","labels"];
+  if(SCREEN==="invoice" || SCREEN?.startsWith("delivery:") || has("retail-form") || has("go") || has("photo-count") || TAB==="deliveries") return ["receipt","barcode","labels"];
   if(TAB==="find") return ["product","low","waste"];
   return ["start","labels","dates","waste"];
 }
@@ -1069,14 +1069,14 @@ async function todayLoad() {
   TODAY_B = gen === READ_GEN ? { view: v, want: todayWant(r, skip), p: Promise.resolve(parts) } : null;
   todayLoaders();
 }
-// Deliveries: Deliveries to finish (moved here from Today, 16 Dec 2026), New delivery (department picker), Supplier claims
-// (moved up from under the list, 5 Dec review), Recent deliveries.
+// Deliveries: Deliveries to finish (moved here from Today, 16 Dec 2026), New delivery (department picker), Recent deliveries.
+// Supplier claims buttons removed 18 Dec 2026 (trial 5–18 Dec, no claims logged).
 async function deliveriesTab() {
   const pick = CLAIM_PICK && claimPilotOpen();
   $(`${pick ? `<div class="note" id="claim-pick" style="margin:0 0 14px"><b>Report a short or damaged delivery.</b> In <b>Recent deliveries</b> below, tap the delivery it came on, then tap <b>Short/damaged</b> on that line. Josh then tracks the credit or replacement with the supplier.
   <div class="row" style="margin-top:8px"><button class="secondary small" onclick="claimPickOff()">Cancel</button></div></div>` : ""}<div id="finish"></div><h2>New delivery</h2><p class="q">If the invoice is missing, choose a department to take photos.</p>
   <div class="grid">${DEPTS.map(d=>`<button class="big dept" data-d="${d}" onclick="S.dept='${d}';supplierScreen()">${d}</button>`).join("")}</div>
-  <div class="row" style="margin-top:12px">${claimPilotOpen() && !pick ? '<button class="secondary" onclick="claimReport()">Report short or damaged stock</button>' : ""}<button class="secondary" id="claims-top" onclick="claimsScreen()">Supplier claims</button></div>
+
   <div id="dlv-more"></div><h2 id="rd-head">Recent deliveries</h2><p class="muted" style="margin:-6px 0 10px">Deliveries from the last 14 days — retail and café. Tap one to see what came in; tap a <span class="tag">photo</span> one to see its new products and print labels.</p>
   <div class="row seg">${RD_TABS.map(d => `<button id="rd-${d.replace(" ","")}" class="secondary small" onclick="RD.dept='${d}';drawRecent()">${esc(deptLabel(d))}</button>`).join("")}</div>
   <div class="list" id="recent"><span class="muted">Loading…</span></div><div id="months"></div>`);
@@ -1252,7 +1252,6 @@ function syncOwnerHints() {
   ownerHint("price-btn",increases?plural(increases,"cost increase")+" · compare margins":"Review changes, register checks and pack sizes",n.price);
   if (ORDER_GUIDE_ENABLED) ownerHint("due-btn", n.deadline || "Check suppliers and cut-offs", n.due);
   else ownerHint("requests-btn","Review staff reports by product or supplier");
-  ownerHint("claims-btn","Follow up credits and replacements",n.claims);
   ownerHint("cafe-btn","Match purchases to café stock",n.cafe);
   ownerHint("setup-btn","Check stopped product set-ups",n.setup);
   ownerHint("square-btn",n.squareHelp || "Review products missing a fixed price",n.square);
@@ -1638,7 +1637,7 @@ function drawJoshButtons() {
   const a = document.getElementById("own-josh"), b = document.getElementById("own-needs"), m = document.getElementById("own-more");
   if (!a || !b) return;
   a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", JOSH_N.price)}</button><button class="big" id="setup-btn" onclick="needsScreen('setup')">${jn("Product set-up",JOSH_N.setup)}</button>`;
-  b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button>${ORDER_GUIDE_ENABLED ? `<button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button>` : `<button class="big" id="requests-btn" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button>`}<button class="big" id="claims-btn" onclick="claimsScreen()">${jn("supplier claims", JOSH_N.claims)}</button><button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
+  b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button>${ORDER_GUIDE_ENABLED ? `<button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button>` : `<button class="big" id="requests-btn" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button>`}<button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
   syncOwnerHints();
   if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}${OWNER_OK && OWNER ? '<button class="secondary" onclick="helpReport()">Help report</button>' : ''}${OWNER_OK && OWNER ? '<button class="secondary" onclick="itemSalesScreen()">Item sales</button>' : ''}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="wasteScreen('',true)">Wastage log</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
@@ -1730,7 +1729,6 @@ function joshCounts(v) {
   watchCount(v,"setup",setupCount(v));
   watchCount(v,"square",squareCount(v));
   if (ORDER_GUIDE_ENABLED) watchCount(v,"due",dueCount(v));
-  watchCount(v,"claims",claimCount(v));
   watchCount(v,"cafe",cafeCount(v));
   watchCount(v,"garden",gReviewCount(v));
 }
