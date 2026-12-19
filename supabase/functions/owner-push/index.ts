@@ -2,9 +2,9 @@
 // Web Push alerts to Josh's iPhone (the home-screen app). Three kinds only, queued by the database
 // (db/migrations/20270116_owner_push.sql): a new product waiting on his price, an Ask Josh question from staff,
 // and an "alert" from the morning health check. Nothing else is pushed.
-//   GET  /health                      -> { ok, build, ready }
+//   GET  /health                      -> { ok, build }
 //   GET  /key          (owner key)    -> { public_key }          VAPID public key for subscribing
-//   GET  /status       (owner key)    -> { on, phones, last_sent }
+//   GET  /status       (owner key)    -> { on, phones, last_sent, kinds }
 //   POST /subscribe    (owner key)    { subscription: {endpoint, keys:{p256dh, auth}}, label }
 //   POST /unsubscribe  (owner key)    { endpoint }
 //   POST /test         (owner key)    queues a test alert and sends it now
