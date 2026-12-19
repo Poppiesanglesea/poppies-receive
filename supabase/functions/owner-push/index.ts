@@ -141,10 +141,9 @@ Deno.serve(async (req) => {
     }
     if (path === "/kinds") {
       if (!Array.isArray(b?.kinds) || b.kinds.some((k: unknown) => !KINDS.includes(k as string))) return json({ error: "Unknown alert." }, 400);
-      const value = KINDS.filter(k => b.kinds.includes(k)).join(",");
-      const { error } = await SB.from("app_config").upsert({ key: "owner_push_kinds", value, updated_at: new Date().toISOString() }, { onConflict: "key" });
+      const { data, error } = await SB.rpc("owner_push_set_kinds", { p_kinds: KINDS.filter(k => b.kinds.includes(k)) });
       if (error) throw error;
-      return json({ ok: true, kinds: value ? value.split(",") : [] });
+      return json({ ok: true, kinds: data ?? [] });
     }
     if (path === "/test") {
       const { data, error } = await SB.rpc("owner_push_enqueue", { p_kind: "test", p_key: `test:${Date.now()}`,

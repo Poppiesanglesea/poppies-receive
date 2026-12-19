@@ -10,6 +10,14 @@ fail=0; is() { local g; g=$(q "$2" 2>&1); [ "$g" = "$3" ] && echo "pass: $1" || 
 psql -X -q -d pt -v ON_ERROR_STOP=1 -f $R/tests/local/owner_push_stubs.sql >/dev/null
 psql -X -q -d pt -v ON_ERROR_STOP=1 -f $R/migrations/20270116_owner_push.sql >/dev/null && echo "pass: applies" || { echo FAIL apply; exit 1; }
 psql -X -q -d pt -v ON_ERROR_STOP=1 -f $R/migrations/20270116_owner_push.sql >/dev/null && echo "pass: re-run is harmless" || echo "FAIL: re-run"
+psql -X -q -d pt -v ON_ERROR_STOP=1 -f $R/migrations/20270117_owner_push_grants.sql >/dev/null && echo "pass: grants fix applies" || { echo "FAIL grants"; fail=1; }
+is "service role can use the queue" "select has_table_privilege('service_role','public.owner_push_outbox','select')::text||has_table_privilege('service_role','public.owner_push_subscriptions','insert')::text" "truetrue"
+is "set kinds: ordered, deduped" "select array_to_string(owner_push_set_kinds(array['health','new_product','health']),',')" "new_product,health"
+is "set kinds: saved" "select value from app_config where key='owner_push_kinds'" "new_product,health"
+is "set kinds: unknown refused" "select coalesce((select 'ran' from (select owner_push_set_kinds(array['x'])) z), 'ran')" "ERROR:  unknown alert kind
+CONTEXT:  PL/pgSQL function public.owner_push_set_kinds(text[]) line 5 at RAISE"
+q "select owner_push_set_kinds(array['new_product','ask_josh','health'])" >/dev/null
+is "anon can't set kinds" "select has_function_privilege('anon','public.owner_push_set_kinds(text[])','execute')" "f"
 is "two jobs" "select string_agg(jobname||' '||schedule, '; ' order by jobname) from cron.job" "owner-push-health 15 19,20 * * *; owner-push-send * * * * *"
 is "switch on" "select value from app_config where key='owner_push'" "on"
 is "anon can't read" "select has_table_privilege('anon','public.owner_push_outbox','select')" "f"

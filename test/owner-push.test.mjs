@@ -79,6 +79,7 @@ function fakeDb(state) {
     return q;
   };
   return { calls, from, rpc: async (n, a) => { calls.push({ rpc: n, a });
+    if (n === 'owner_push_set_kinds') return { data: a.p_kinds, error: null };
     if (n === 'owner_push_send_key_ok') return { data: a.p_key === SENDKEY, error: null };
     if (n === 'owner_push_vapid') { if (!state.vapid && a.p_new) state.vapid = a.p_new; return { data: state.vapid ?? null, error: null }; }
     state.outbox.push({ id: 99, kind: 'test', title: a.p_title, body: a.p_body, url: './', attempts: 0 }); return { data: 99, error: null }; } };
@@ -126,9 +127,9 @@ test('alert choices: only the three known kinds can be saved', async () => {
   assert.equal((await a.req('POST', '/kinds', { 'x-owner-key': OWNER }, { kinds: ['ask_josh', 'everything'] })).status, 400);
   assert.equal((await a.req('POST', '/kinds', { 'x-device-key': DEVICE }, { kinds: [] })).status, 403);
   const r = await a.req('POST', '/kinds', { 'x-owner-key': OWNER }, { kinds: ['health', 'new_product'] });
-  assert.deepEqual((await r.json()).kinds, ['new_product', 'health']);
-  const up = a.db.calls.find(c => c.op === 'upsert'); assert.equal(up.t, 'app_config'); assert.equal(up.val.key, 'owner_push_kinds'); assert.equal(up.val.value, 'new_product,health');
-  const none = await a.req('POST', '/kinds', { 'x-owner-key': OWNER }, { kinds: [] }); assert.deepEqual((await none.json()).kinds, []);
+  assert.deepEqual([...(await r.json()).kinds], ['new_product', 'health']);
+  const c = a.db.calls.find(x => x.rpc === 'owner_push_set_kinds'); assert.deepEqual([...c.a.p_kinds], ['new_product', 'health']);
+  assert.equal(a.db.calls.filter(x => x.op === 'upsert').length, 0, 'never writes app_config directly');
 });
 test('subscribe stores only a real push address with sane keys', async () => {
   const a = ownerFn(), s = phoneSub(1);

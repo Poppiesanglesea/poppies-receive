@@ -16,3 +16,5 @@ drop table if exists public.owner_push_subscriptions;
 delete from public.app_config where key in ('owner_push', 'owner_push_kinds');
 commit;
 -- Then delete Edge function owner-push (dashboard or CLI).
+-- 20270117_owner_push_grants: its function goes too (grants go with the tables).
+drop function if exists public.owner_push_set_kinds(text[]);
