@@ -445,6 +445,7 @@ const API = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/delivery-app"
 const API_OWNER_TAG = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-tag-price";  // Josh's custom tag price (owner key only)
 const API_OWNER_CAFE = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-cafe-lines";  // Josh's café lines (owner key only)
 const API_OWNER_SETUP = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-setup-reply";  // Josh's replies on waiting set-ups (owner key only)
+const API_OWNER_PUSH = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-push";  // Josh's iPhone alerts (owner key only)
 const DEPTS = ["Garden","Gift Store","Grocer"];
 // one-time device setup: open .../#key=<device key> on the shop iPad
 (function(){
@@ -1648,7 +1649,7 @@ function drawJoshButtons() {
   a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", JOSH_N.price)}</button><button class="big" id="setup-btn" onclick="needsScreen('setup')">${jn("Product set-up",JOSH_N.setup)}</button>`;
   b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button>${ORDER_GUIDE_ENABLED ? `<button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button>` : `<button class="big" id="requests-btn" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button>`}<button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
   syncOwnerHints();
-  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}${OWNER_OK && OWNER ? '<button class="secondary" onclick="helpReport()">Help report</button>' : ''}${OWNER_OK && OWNER ? '<button class="secondary" onclick="itemSalesScreen()">Item sales</button>' : ''}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="wasteScreen('',true)">Wastage log</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
+  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}${OWNER_OK && OWNER ? '<button class="secondary" onclick="helpReport()">Help report</button>' : ''}${OWNER_OK && OWNER ? '<button class="secondary" onclick="itemSalesScreen()">Item sales</button>' : ''}${OWNER_OK && OWNER ? '<button class="secondary" onclick="pushScreen()">iPhone alerts</button>' : ''}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="wasteScreen('',true)">Wastage log</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
 // Read-only owner exceptions. No contacts, invoice contents or cached inbox data on shared devices.
 let inboxRows = null;
@@ -6104,6 +6105,81 @@ async function helpReport(){
     '<p class="muted">Possible follow-ups are chats with an offer or a failed answer and no recorded handover. Staff may have solved them. Local guides are not counted.</p>'+
     (topics?'<h3>Most asked about</h3><ol>'+topics+'</ol>':'<p>No chat topics recorded.</p>')+
     '<p>Estimated model cost · US$'+(Number(d.cost_usd)||0).toFixed(3)+'</p>');
+}
+// ---- iPhone alerts (19 Dec 2026, Claude, Josh's ask). Owner only. Web Push to the home-screen app on Josh's phone
+// via Edge owner-push: a new product waiting on his price, an Ask Josh question, a serious morning health check.
+// The service worker (sw.js) is registered only here, when Josh turns alerts on, so staff iPads never get one.
+const pushHead='<div class="shift-head"><h2>iPhone alerts</h2><button class="secondary small" onclick="homeScreen()">Back</button></div>';
+const PUSH_WHAT='<p>You get an alert when:</p><ul><li>a new product is waiting on your price</li><li>staff send you an Ask Josh question</li><li>the 6 am app check finds a serious problem</li></ul>';
+let PUSH_BUSY=false, PUSH_KT=null;
+const PUSH_KINDS=[["new_product","a new product is waiting on my price"],["ask_josh","staff send me an Ask Josh question"],["health","the 6 am app check finds a serious problem"]];
+// Each switch saves straight away (the last change wins if several are tapped quickly).
+function pushKinds(){
+  if(!pushOk()) return;
+  clearTimeout(PUSH_KT);
+  PUSH_KT=setTimeout(async()=>{
+    const kinds=PUSH_KINDS.map(([k])=>k).filter(k=>{ const e=document.getElementById("pk-"+k); return e&&e.checked; });
+    const m=document.getElementById("pk-msg"); if(m) m.textContent="Saving…";
+    const r=await api("/kinds",{method:"POST",inline:true,body:JSON.stringify({kinds})},API_OWNER_PUSH);
+    const m2=document.getElementById("pk-msg"); if(m2) m2.textContent=r.ok?(kinds.length?"Saved.":"Saved. All alerts are off, but this phone stays set up."):(r.body.error||"Didn’t save. Try again.");
+  },400);
+}
+function pushOk(){ return OWNER_OK && !!OWNER && TAB==="josh"; }
+function pushSupported(){ return typeof navigator!=="undefined" && "serviceWorker" in navigator && typeof window!=="undefined" && "PushManager" in window && typeof Notification!=="undefined"; }
+async function pushCurrent(){ try { const reg=await navigator.serviceWorker.getRegistration(); return reg ? await reg.pushManager.getSubscription() : null; } catch(e) { return null; } }
+function pushKeyBytes(s){ const b=atob(s.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((s.length+3)%4)); return Uint8Array.from(b,c=>c.charCodeAt(0)); }
+async function pushScreen(msg){
+  if(!pushOk()) return;
+  if(!pushSupported()) return $(pushHead+PUSH_WHAT+'<p><b>Open the app from its home-screen icon to turn alerts on.</b></p><p class="muted">iPhone only sends alerts to the home-screen app, not to Safari. In Safari tap Share, then Add to Home Screen. Needs iOS 16.4 or later.</p>');
+  if(Notification.permission==="denied") return $(pushHead+PUSH_WHAT+'<p><b>Alerts are blocked on this phone.</b></p><p class="muted">Open the iPhone Settings app, tap Notifications, find this app by its home-screen name and turn on Allow Notifications. Then come back here.</p>');
+  $(pushHead+'<p role="status">Checking…</p>');
+  const v=VIEW, sub=await pushCurrent();
+  if(v!==VIEW || !pushOk()) return;
+  const note=msg?'<p class="note" role="status">'+esc(msg)+'</p>':'';
+  if(sub && Notification.permission==="granted"){
+    const st=await api("/status",{inline:true,cache:"no-store"},API_OWNER_PUSH);
+    if(v!==VIEW || !pushOk()) return;
+    const on=st.ok&&Array.isArray(st.body.kinds)?st.body.kinds:null;
+    const rows=on?PUSH_KINDS.map(([k,label])=>'<label style="display:flex;flex-wrap:nowrap;gap:12px;align-items:center;margin:12px 0"><input type="checkbox" id="pk-'+k+'" style="width:24px;height:24px;flex:none;margin:0"'+(on.includes(k)?' checked':'')+' onchange="pushKinds()"><span>'+esc(label)+'</span></label>').join(""):'<p class="muted">Couldn’t load your alert choices. Go Back and open this again.</p>';
+    return $(pushHead+note+'<p><b>Alerts are on for this phone.</b></p><p>Send me an alert when:</p>'+rows+'<p id="pk-msg" class="muted" role="status"></p>'+
+      '<div class="row"><button class="primary" id="push-test" onclick="pushTest()">Send a test</button><button class="secondary" id="push-off" onclick="pushOff()">Turn off on this phone</button></div>');
+  }
+  $(pushHead+note+PUSH_WHAT+'<p class="muted">Nothing else is sent. Staff iPads never get alerts.</p><button class="primary" id="push-on" onclick="pushOn()">Turn on alerts</button>');
+}
+// requestPermission must be the first thing the tap does (iPhone only asks from a direct tap).
+function pushOn(){
+  if(PUSH_BUSY || !pushOk() || !pushSupported()) return;
+  PUSH_BUSY=true; const btn=document.getElementById("push-on"); if(btn) btn.disabled=true;
+  const asked=Notification.requestPermission();
+  (async()=>{
+    try{
+      if(await asked!=="granted") return pushScreen("Alerts weren't allowed. Tap Turn on alerts and choose Allow.");
+      const k=await api("/key",{inline:true,cache:"no-store"},API_OWNER_PUSH);
+      if(!k.ok||typeof k.body.public_key!=="string") return pushScreen(k.body.error||"Couldn't turn alerts on. Try again in a minute.");
+      const reg=await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready;
+      const sub=(await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:pushKeyBytes(k.body.public_key) });
+      const r=await api("/subscribe",{method:"POST",inline:true,body:JSON.stringify({subscription:sub.toJSON(),label:"iPhone"})},API_OWNER_PUSH);
+      if(!r.ok) { await sub.unsubscribe().catch(()=>{}); return pushScreen(r.body.error||"Couldn't turn alerts on. Try again in a minute."); }
+      pushScreen("Alerts are on. Tap Send a test to check.");
+    } catch(e) { pushScreen("Couldn't turn alerts on on this phone. Try again in a minute."); }
+    finally { PUSH_BUSY=false; }
+  })();
+}
+async function pushTest(){
+  if(PUSH_BUSY || !pushOk()) return;
+  PUSH_BUSY=true; const btn=document.getElementById("push-test"); if(btn) btn.disabled=true;
+  try { const r=await api("/test",{method:"POST",inline:true,body:"{}"},API_OWNER_PUSH);
+    pushScreen(r.ok?"Test sent. It should arrive in a few seconds.":(r.body.error||"The test didn't send. Try again in a minute.")); }
+  finally { PUSH_BUSY=false; }
+}
+async function pushOff(){
+  if(PUSH_BUSY || !pushOk()) return;
+  PUSH_BUSY=true; const btn=document.getElementById("push-off"); if(btn) btn.disabled=true;
+  try { const sub=await pushCurrent();
+    if(sub){ await api("/unsubscribe",{method:"POST",inline:true,body:JSON.stringify({endpoint:sub.endpoint})},API_OWNER_PUSH); await sub.unsubscribe().catch(()=>{}); }
+    pushScreen("Alerts are off for this phone."); }
+  catch(e) { pushScreen("Couldn't turn alerts off. Try again in a minute."); }
+  finally { PUSH_BUSY=false; }
 }
 // ---- Item sales (v50, 17 Dec 2026, Claude). Owner only: units and money for one product. Server: GET /owner/item-sales/:id
 // (contract docs/item-sales/owner-item-sales-contract.md). Search reuses /order-items/search (name or barcode). Read only.
