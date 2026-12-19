@@ -1,0 +1,13 @@
+do $$ begin create role anon; create role authenticated; create role service_role; exception when duplicate_object then null; end $$;
+create schema cron; create schema net; create schema vault;
+create table cron.job (jobid serial, jobname text unique, schedule text, command text);
+create function cron.schedule(n text, s text, c text) returns int language sql as $$ insert into cron.job (jobname, schedule, command) values (n, s, c) on conflict (jobname) do update set schedule = excluded.schedule returning jobid $$;
+create function cron.unschedule(j int) returns bool language sql as $$ delete from cron.job where jobid = j returning true $$;
+create table net.calls (id serial, url text, body jsonb, headers jsonb);
+create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds int) returns bigint language sql as $$ insert into net.calls (url, body, headers) values (url, body, headers) returning id $$;
+create table vault.decrypted_secrets (name text, decrypted_secret text);
+create table public.app_config (key text primary key, value text, note text, updated_at timestamptz default now());
+create table public.delivery_receipts (id uuid primary key default gen_random_uuid(), supplier text, is_fixture boolean default false);
+create table public.new_stock_lines (id bigserial primary key, receipt_id uuid, line_no int, input jsonb, status text);
+create table public.shift_notes (id bigserial primary key, kind text, body text, created_by text, removed_at timestamptz);
+create table public.pipeline_health_log (id bigserial primary key, captured_at timestamptz default now(), check_name text, status text, metric numeric, detail text);
