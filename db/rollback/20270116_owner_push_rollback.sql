@@ -8,8 +8,11 @@ drop function if exists public.owner_push_ask_josh();
 drop function if exists public.owner_push_health(timestamptz);
 drop function if exists public.owner_push_send_request();
 drop function if exists public.owner_push_enqueue(text, text, text, text, text);
+drop function if exists public.owner_push_send_key_ok(text);
+drop function if exists public.owner_push_vapid(jsonb);
+delete from vault.secrets where name in ('owner_push_send_key', 'owner_push_vapid');
 drop table if exists public.owner_push_outbox;
 drop table if exists public.owner_push_subscriptions;
-delete from public.app_config where key = 'owner_push';
+delete from public.app_config where key in ('owner_push', 'owner_push_kinds');
 commit;
--- Then: delete vault secret owner_push_send_key and Edge function owner-push (dashboard or CLI).
+-- Then delete Edge function owner-push (dashboard or CLI).

@@ -6,7 +6,9 @@
 -- The database only queues messages (owner_push_outbox). A 1-minute job calls Edge owner-push /send when something
 -- is waiting; that function encrypts and sends to each phone Josh turned alerts on for. Nothing is sent to staff.
 -- Switch: app_config.owner_push = 'on' | 'off' (off = nothing new is queued and the job never calls out).
--- Needs before applying: vault secret 'owner_push_send_key' = Edge secret PUSH_SEND_KEY; Edge owner-push deployed.
+-- Per alert: app_config.owner_push_kinds (comma list), set by Josh's on/off switches on the iPhone alerts screen.
+-- Keys never leave Supabase: this migration makes the send key in Vault; owner-push makes its own VAPID key pair on
+-- first use and keeps it in Vault (owner_push_vapid). Deploy Edge owner-push first.
 -- Undo: db/rollback/20270116_owner_push_rollback.sql
 begin;
 
@@ -46,6 +48,10 @@ revoke all on public.owner_push_subscriptions, public.owner_push_outbox from ano
 insert into public.app_config (key, value, note)
 values ('owner_push', 'on', 'Josh''s iPhone alerts (owner-push). off = nothing new is queued or sent.')
 on conflict (key) do nothing;
+-- Josh's per-alert choices from the iPhone alerts screen (all three on to start).
+insert into public.app_config (key, value, note)
+values ('owner_push_kinds', 'new_product,ask_josh,health', 'Which iPhone alerts Josh wants (owner-push): any of new_product, ask_josh, health.')
+on conflict (key) do nothing;
 
 -- Queue one message. Same event_key while still unsent = refresh its text (a delivery's 2nd waiting line updates the
 -- 1st alert instead of sending two). Returns the outbox id, or null when switched off / already sent.
@@ -53,8 +59,9 @@ create or replace function public.owner_push_enqueue(p_kind text, p_key text, p_
 returns bigint language plpgsql security definer set search_path to '' as $$
 declare v_id bigint;
 begin
-  if p_kind <> 'test' and coalesce((select value from public.app_config where key = 'owner_push'), 'off') <> 'on' then
-    return null;
+  if p_kind <> 'test' and (coalesce((select value from public.app_config where key = 'owner_push'), 'off') <> 'on'
+      or not p_kind = any(string_to_array(coalesce((select value from public.app_config where key = 'owner_push_kinds'), ''), ','))) then
+    return null;   -- switched off, or Josh turned this kind off on his phone
   end if;
   insert into public.owner_push_outbox (kind, event_key, title, body, url)
   values (p_kind, p_key, left(p_title, 80), left(p_body, 240), p_url)
@@ -135,6 +142,41 @@ begin
 end $$;
 revoke all on function public.owner_push_health(timestamptz) from public, anon, authenticated;
 
+-- Keys, all in Vault and readable only by the service role (Edge functions).
+do $k$ begin
+  if not exists (select 1 from vault.secrets where name = 'owner_push_send_key') then
+    perform vault.create_secret(encode(extensions.gen_random_bytes(24), 'hex'), 'owner_push_send_key', 'owner-push /send key (20270116_owner_push)');
+  end if;
+end $k$;
+
+create or replace function public.owner_push_send_key_ok(p_key text) returns boolean
+language plpgsql stable security definer set search_path to '' as $$
+declare k text; r int := 0;
+begin
+  select decrypted_secret into k from vault.decrypted_secrets where name = 'owner_push_send_key';
+  if k is null or p_key is null or length(p_key) <> length(k) then return false; end if;
+  for i in 1..length(k) loop r := r | (ascii(substr(k, i, 1)) # ascii(substr(p_key, i, 1))); end loop;
+  return r = 0;
+end $$;
+revoke all on function public.owner_push_send_key_ok(text) from public, anon, authenticated;
+
+-- VAPID key pair as {"public": ..., "private": ...}. The first call stores the pair it is given; every later call
+-- (including a second function instance racing it) gets the stored pair back, so there is only ever one.
+create or replace function public.owner_push_vapid(p_new jsonb default null) returns jsonb
+language plpgsql security definer set search_path to '' as $$
+declare v text;
+begin
+  select decrypted_secret into v from vault.decrypted_secrets where name = 'owner_push_vapid';
+  if v is not null or p_new is null then return v::jsonb; end if;
+  if jsonb_typeof(p_new->'public') <> 'string' or jsonb_typeof(p_new->'private') <> 'string' then raise exception 'bad key pair'; end if;
+  perform pg_advisory_xact_lock(hashtext('owner_push_vapid'));
+  select decrypted_secret into v from vault.decrypted_secrets where name = 'owner_push_vapid';
+  if v is not null then return v::jsonb; end if;
+  perform vault.create_secret(jsonb_build_object('public', p_new->>'public', 'private', p_new->>'private')::text, 'owner_push_vapid', 'owner-push VAPID key pair');
+  return jsonb_build_object('public', p_new->>'public', 'private', p_new->>'private');
+end $$;
+revoke all on function public.owner_push_vapid(jsonb) from public, anon, authenticated;
+
 -- Calls owner-push /send only when something has waited at least 20 s (so a delivery's lines are grouped first).
 -- Also clears sent messages after 30 days.
 create or replace function public.owner_push_send_request() returns bigint
@@ -161,6 +203,8 @@ revoke all on function public.owner_push_send_request() from public, anon, authe
 do $g$ begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     grant execute on function public.owner_push_enqueue(text, text, text, text, text) to service_role;
+    grant execute on function public.owner_push_send_key_ok(text) to service_role;
+    grant execute on function public.owner_push_vapid(jsonb) to service_role;
   end if;
 end $g$;
 

@@ -6111,7 +6111,19 @@ async function helpReport(){
 // The service worker (sw.js) is registered only here, when Josh turns alerts on, so staff iPads never get one.
 const pushHead='<div class="shift-head"><h2>iPhone alerts</h2><button class="secondary small" onclick="homeScreen()">Back</button></div>';
 const PUSH_WHAT='<p>You get an alert when:</p><ul><li>a new product is waiting on your price</li><li>staff send you an Ask Josh question</li><li>the 6 am app check finds a serious problem</li></ul>';
-let PUSH_BUSY=false;
+let PUSH_BUSY=false, PUSH_KT=null;
+const PUSH_KINDS=[["new_product","a new product is waiting on my price"],["ask_josh","staff send me an Ask Josh question"],["health","the 6 am app check finds a serious problem"]];
+// Each switch saves straight away (the last change wins if several are tapped quickly).
+function pushKinds(){
+  if(!pushOk()) return;
+  clearTimeout(PUSH_KT);
+  PUSH_KT=setTimeout(async()=>{
+    const kinds=PUSH_KINDS.map(([k])=>k).filter(k=>{ const e=document.getElementById("pk-"+k); return e&&e.checked; });
+    const m=document.getElementById("pk-msg"); if(m) m.textContent="Saving…";
+    const r=await api("/kinds",{method:"POST",inline:true,body:JSON.stringify({kinds})},API_OWNER_PUSH);
+    const m2=document.getElementById("pk-msg"); if(m2) m2.textContent=r.ok?(kinds.length?"Saved.":"Saved. All alerts are off, but this phone stays set up."):(r.body.error||"Didn’t save. Try again.");
+  },400);
+}
 function pushOk(){ return OWNER_OK && !!OWNER && TAB==="josh"; }
 function pushSupported(){ return typeof navigator!=="undefined" && "serviceWorker" in navigator && typeof window!=="undefined" && "PushManager" in window && typeof Notification!=="undefined"; }
 async function pushCurrent(){ try { const reg=await navigator.serviceWorker.getRegistration(); return reg ? await reg.pushManager.getSubscription() : null; } catch(e) { return null; } }
@@ -6124,8 +6136,14 @@ async function pushScreen(msg){
   const v=VIEW, sub=await pushCurrent();
   if(v!==VIEW || !pushOk()) return;
   const note=msg?'<p class="note" role="status">'+esc(msg)+'</p>':'';
-  if(sub && Notification.permission==="granted") return $(pushHead+note+'<p><b>Alerts are on for this phone.</b></p>'+PUSH_WHAT+
-    '<div class="row"><button class="primary" id="push-test" onclick="pushTest()">Send a test</button><button class="secondary" id="push-off" onclick="pushOff()">Turn off on this phone</button></div>');
+  if(sub && Notification.permission==="granted"){
+    const st=await api("/status",{inline:true,cache:"no-store"},API_OWNER_PUSH);
+    if(v!==VIEW || !pushOk()) return;
+    const on=st.ok&&Array.isArray(st.body.kinds)?st.body.kinds:null;
+    const rows=on?PUSH_KINDS.map(([k,label])=>'<label style="display:flex;flex-wrap:nowrap;gap:12px;align-items:center;margin:12px 0"><input type="checkbox" id="pk-'+k+'" style="width:24px;height:24px;flex:none;margin:0"'+(on.includes(k)?' checked':'')+' onchange="pushKinds()"><span>'+esc(label)+'</span></label>').join(""):'<p class="muted">Couldn’t load your alert choices. Go Back and open this again.</p>';
+    return $(pushHead+note+'<p><b>Alerts are on for this phone.</b></p><p>Send me an alert when:</p>'+rows+'<p id="pk-msg" class="muted" role="status"></p>'+
+      '<div class="row"><button class="primary" id="push-test" onclick="pushTest()">Send a test</button><button class="secondary" id="push-off" onclick="pushOff()">Turn off on this phone</button></div>');
+  }
   $(pushHead+note+PUSH_WHAT+'<p class="muted">Nothing else is sent. Staff iPads never get alerts.</p><button class="primary" id="push-on" onclick="pushOn()">Turn on alerts</button>');
 }
 // requestPermission must be the first thing the tap does (iPhone only asks from a direct tap).

@@ -5,7 +5,10 @@ create function cron.schedule(n text, s text, c text) returns int language sql a
 create function cron.unschedule(j int) returns bool language sql as $$ delete from cron.job where jobid = j returning true $$;
 create table net.calls (id serial, url text, body jsonb, headers jsonb);
 create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds int) returns bigint language sql as $$ insert into net.calls (url, body, headers) values (url, body, headers) returning id $$;
-create table vault.decrypted_secrets (name text, decrypted_secret text);
+create table vault.secrets (id serial, name text unique, secret text, description text);
+create view vault.decrypted_secrets as select name, secret as decrypted_secret from vault.secrets;
+create function vault.create_secret(s text, n text, d text default '') returns int language sql as $$ insert into vault.secrets (name, secret, description) values (n, s, d) returning id $$;
+create schema if not exists extensions; create extension if not exists pgcrypto schema extensions;
 create table public.app_config (key text primary key, value text, note text, updated_at timestamptz default now());
 create table public.delivery_receipts (id uuid primary key default gen_random_uuid(), supplier text, is_fixture boolean default false);
 create table public.new_stock_lines (id bigserial primary key, receipt_id uuid, line_no int, input jsonb, status text);

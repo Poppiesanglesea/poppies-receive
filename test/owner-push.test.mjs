@@ -61,7 +61,7 @@ test('only real browser push services are accepted as a phone address', () => {
 });
 
 // ---- owner-push function
-const OWNER = 'a'.repeat(48), DEVICE = 'b'.repeat(48), SENDKEY = 's'.repeat(40);
+const OWNER = 'a'.repeat(48), DEVICE = 'b'.repeat(48), SENDKEY = 'c'.repeat(48);
 function fakeDb(state) {
   const calls = [];
   const from = (t) => {
@@ -78,19 +78,22 @@ function fakeDb(state) {
     };
     return q;
   };
-  return { calls, from, rpc: async (n, a) => { calls.push({ rpc: n, a }); state.outbox.push({ id: 99, kind: 'test', title: a.p_title, body: a.p_body, url: './', attempts: 0 }); return { data: 99, error: null }; } };
+  return { calls, from, rpc: async (n, a) => { calls.push({ rpc: n, a });
+    if (n === 'owner_push_send_key_ok') return { data: a.p_key === SENDKEY, error: null };
+    if (n === 'owner_push_vapid') { if (!state.vapid && a.p_new) state.vapid = a.p_new; return { data: state.vapid ?? null, error: null }; }
+    state.outbox.push({ id: 99, kind: 'test', title: a.p_title, body: a.p_body, url: './', attempts: 0 }); return { data: 99, error: null }; } };
 }
-function ownerFn({ subs = [], outbox = [], status = 201, env = {} } = {}) {
+function ownerFn({ subs = [], outbox = [], status = 201, vapid } = {}) {
   let handler; const sent = [];
-  const v = vapidPair(), state = { subs, outbox }, db = fakeDb(state);
-  const E = { SUPABASE_URL: 'https://synthetic', PUSH_VAPID_PUBLIC: v.pub, PUSH_VAPID_PRIVATE: v.priv, PUSH_SEND_KEY: SENDKEY, ...env };
+  const state = { subs, outbox, vapid }, db = fakeDb(state);
+  const E = { SUPABASE_URL: 'https://synthetic' };
   const src = stripTypeScriptTypes([read('supabase/functions/owner-push/auth.ts'), read('supabase/functions/owner-push/webpush.ts'), read('supabase/functions/owner-push/index.ts')].join('\n')
     .replace(/^import .*;$/mg, '').replace(/^export /mg, ''));
   vm.runInNewContext(src, { createClient: () => db, Deno: { env: { get: k => E[k] }, serve: f => { handler = f; } }, Response, Request, URL, Headers, Map, JSON, Date, Promise,
     TextEncoder, crypto: globalThis.crypto, atob, btoa, Uint8Array, String, Number, Math, Array, Error, console: { error() {} },
     fetch: async (url, o) => { sent.push({ url, headers: o.headers, body: o.body }); return new Response(null, { status: typeof status === 'function' ? status(url) : status }); } });
   const req = (method, path, headers = {}, body) => handler(new Request('https://x/functions/v1/owner-push' + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }));
-  return { db, sent, state, req, v };
+  return { db, sent, state, req };
 }
 const phoneSub = (id, host = 'web.push.apple.com') => { const p = phone(); return { id, endpoint: `https://${host}/p${id}`, p256dh: b64u(p.ua.getPublicKey()), auth: b64u(p.auth), _p: p }; };
 
@@ -107,10 +110,25 @@ test('the shop iPad, a wrong key and no key are refused; /send needs the databas
   assert.equal(a.sent.length, 0);
   assert.equal((await a.req('GET', '/health')).status, 200);
 });
-test('without its keys set the function says so and sends nothing', async () => {
-  const a = ownerFn({ env: { PUSH_VAPID_PRIVATE: '' } });
-  assert.equal((await (await a.req('GET', '/health')).json()).ready, false);
-  assert.equal((await a.req('GET', '/key', { 'x-owner-key': OWNER })).status, 503);
+test('the VAPID key pair is made once, kept in the database, and reused; the page gets only the public half', async () => {
+  const a = ownerFn();
+  const k1 = await (await a.req('GET', '/key', { 'x-owner-key': OWNER })).json();
+  assert.match(k1.public_key, /^[A-Za-z0-9_-]{87}$/); assert.equal(Buffer.from(k1.public_key, 'base64url')[0], 4);
+  assert.equal(a.state.vapid.public, k1.public_key); assert.match(a.state.vapid.private, /^[A-Za-z0-9_-]{43}$/);
+  assert.doesNotMatch(JSON.stringify(k1), new RegExp(a.state.vapid.private));
+  const k2 = await (await a.req('GET', '/key', { 'x-owner-key': OWNER })).json(); assert.equal(k2.public_key, k1.public_key);
+  const stored = vapidPair(), b = ownerFn({ vapid: { public: stored.pub, private: stored.priv } });
+  assert.equal((await (await b.req('GET', '/key', { 'x-owner-key': OWNER })).json()).public_key, stored.pub);
+  assert.equal(b.db.calls.filter(c => c.rpc === 'owner_push_vapid' && c.a.p_new).length, 0, 'never replaces a stored pair');
+});
+test('alert choices: only the three known kinds can be saved', async () => {
+  const a = ownerFn();
+  assert.equal((await a.req('POST', '/kinds', { 'x-owner-key': OWNER }, { kinds: ['ask_josh', 'everything'] })).status, 400);
+  assert.equal((await a.req('POST', '/kinds', { 'x-device-key': DEVICE }, { kinds: [] })).status, 403);
+  const r = await a.req('POST', '/kinds', { 'x-owner-key': OWNER }, { kinds: ['health', 'new_product'] });
+  assert.deepEqual((await r.json()).kinds, ['new_product', 'health']);
+  const up = a.db.calls.find(c => c.op === 'upsert'); assert.equal(up.t, 'app_config'); assert.equal(up.val.key, 'owner_push_kinds'); assert.equal(up.val.value, 'new_product,health');
+  const none = await a.req('POST', '/kinds', { 'x-owner-key': OWNER }, { kinds: [] }); assert.deepEqual((await none.json()).kinds, []);
 });
 test('subscribe stores only a real push address with sane keys', async () => {
   const a = ownerFn(), s = phoneSub(1);
@@ -154,7 +172,7 @@ test('Send a test queues a test alert and sends only that one', async () => {
 
 // ---- page
 const scripts = [...read('index.html').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-function page({ owner = true, supported = true, permission = 'default', existing = null, reply = { ok: true, status: 200, body: { ok: true, public_key: 'BAAA' } } } = {}) {
+function page({ owner = true, supported = true, permission = 'default', existing = null, reply = { ok: true, status: 200, body: { ok: true, public_key: 'BAAA', kinds: ['new_product', 'health'] } } } = {}) {
   const els = new Map(), reqs = [], app = { innerHTML: '' }; let registered = 0;
   const el = id => id === 'app' ? app : (els.has(id) || els.set(id, { value: '', innerHTML: '', textContent: '', disabled: false, focus() {}, style: {}, dataset: {}, hidden: false, classList: { toggle() {}, add() {}, remove() {}, contains: () => false }, setAttribute() {}, removeAttribute() {}, addEventListener() {}, querySelectorAll: () => [] }), els.get(id));
   const sub = { endpoint: 'https://web.push.apple.com/me', toJSON: () => ({ endpoint: 'https://web.push.apple.com/me', keys: { p256dh: 'BP', auth: 'au' } }), unsubscribe: async () => true };
@@ -197,9 +215,20 @@ test('when on, it shows Send a test and Turn off; the test posts to the owner fu
   const a = page({ permission: 'granted', existing: { endpoint: 'https://web.push.apple.com/me', unsubscribe: async () => true } });
   await a.ctx.pushScreen(); await settle();
   assert.match(a.app.innerHTML, /Alerts are on for this phone/); assert.match(a.app.innerHTML, /Send a test/);
+  assert.match(a.app.innerHTML, /id="pk-new_product"[^>]*checked/); assert.doesNotMatch(a.app.innerHTML, /id="pk-ask_josh"[^>]*checked/); assert.match(a.app.innerHTML, /id="pk-health"[^>]*checked/);
   await a.ctx.pushTest(); await settle();
   assert.equal(a.pushes().filter(r => /\/test$/.test(r.url) && r.method === 'POST').length, 1);
   assert.match(a.app.innerHTML, /Test sent/);
+});
+
+test('ticking an alert switch saves the ticked kinds', async () => {
+  const a = page({ permission: 'granted', existing: { endpoint: 'https://web.push.apple.com/me', unsubscribe: async () => true } });
+  await a.ctx.pushScreen(); await settle();
+  vm.runInContext('setTimeout = (f) => { f(); return 1; }', a.ctx);
+  a.ctx.document.getElementById('pk-new_product').checked = true; a.ctx.document.getElementById('pk-ask_josh').checked = true;
+  a.ctx.pushKinds(); await settle();
+  const k = a.pushes().filter(r => /\/kinds$/.test(r.url)); assert.equal(k.length, 1);
+  assert.deepEqual(JSON.parse(k[0].body), { kinds: ['new_product', 'ask_josh'] });
 });
 
 // ---- service worker and SQL
@@ -222,7 +251,7 @@ test('migration: locked tables, the three triggers only, alerts can never block 
   assert.match(m, /coalesce\(new\.created_by, ''\) <> 'Josh'/);
   assert.match(m, /is_fixture/);
   assert.doesNotMatch(m, /from public\.v_pipeline_health/, 'never runs the slow health view again');
-  assert.doesNotMatch(m, /owner_push_send_key'\s*,\s*'/, 'no secret in the file');
-  for (const x of ['owner-push-send', 'owner-push-health', 'owner_push_new_product on public.new_stock_lines', 'owner_push_ask_josh on public.shift_notes', 'owner_push_outbox', 'owner_push_subscriptions', "key = 'owner_push'"])
+  assert.doesNotMatch(m, /[0-9a-f]{32}/, 'no secret in the file'); assert.match(m, /vault\.create_secret\(encode\(extensions\.gen_random_bytes\(24\), 'hex'\), 'owner_push_send_key'/);
+  for (const x of ['owner-push-send', 'owner-push-health', 'owner_push_new_product on public.new_stock_lines', 'owner_push_ask_josh on public.shift_notes', 'owner_push_outbox', 'owner_push_subscriptions', "key in ('owner_push', 'owner_push_kinds')", 'owner_push_vapid'])
     assert.ok(rb.includes(x), x);
 });

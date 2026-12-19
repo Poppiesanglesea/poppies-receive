@@ -35,6 +35,12 @@ q "alter table owner_push_outbox add constraint boom check (length(body) < 3) no
 q "insert into shift_notes (kind, body, created_by) values ('unfinished','Ask Josh: long question here','Deb')" >/dev/null 2>&1 && echo "pass: note still saves when queueing fails" || { echo "FAIL: note blocked"; fail=1; }
 q "update new_stock_lines set status='pending' where line_no=1; update new_stock_lines set status='needs_josh' where line_no=1" >/dev/null 2>&1 && echo "pass: set-up still saves when queueing fails" || { echo "FAIL: setup blocked"; fail=1; }
 q "alter table owner_push_outbox drop constraint boom" >/dev/null
+# per-alert choice
+q "update app_config set value='new_product,health' where key='owner_push_kinds'" >/dev/null
+q "insert into shift_notes (kind, body, created_by) values ('unfinished','Ask Josh: kinds off?','Deb')" >/dev/null
+is "Ask Josh turned off: not queued" "select count(*) from owner_push_outbox where body='kinds off?'" "0"
+q "update app_config set value='new_product,ask_josh,health' where key='owner_push_kinds'" >/dev/null
+is "kinds default" "select value from app_config where key='owner_push_kinds'" "new_product,ask_josh,health"
 # switch off
 q "update app_config set value='off' where key='owner_push'" >/dev/null
 q "insert into shift_notes (kind, body, created_by) values ('unfinished','Ask Josh: off?','Deb')" >/dev/null
@@ -44,10 +50,15 @@ is "off: sender never calls out" "select coalesce(owner_push_send_request()::tex
 q "update app_config set value='on' where key='owner_push'" >/dev/null
 # sender
 q "update owner_push_outbox set created_at = now() - interval '1 minute'" >/dev/null
-is "no vault key: no call" "select coalesce(owner_push_send_request()::text,'null') || '|' || (select count(*) from net.calls)" "null|0"
-q "insert into vault.decrypted_secrets values ('owner_push_send_key','k123')" >/dev/null
+K=$(q "select decrypted_secret from vault.decrypted_secrets where name='owner_push_send_key'")
+is "send key made once, 48 hex" "select count(*)||'|'||(select decrypted_secret ~ '^[0-9a-f]{48}$' from vault.decrypted_secrets where name='owner_push_send_key') from vault.secrets where name='owner_push_send_key'" "1|true"
 q "select owner_push_send_request()" >/dev/null
-is "calls owner-push/send with the key" "select url||'|'||(headers->>'x-poppies-push-key') from net.calls" "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-push/send|k123"
+is "calls owner-push/send with the key" "select url||'|'||(headers->>'x-poppies-push-key') from net.calls" "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-push/send|$K"
+is "key check" "select owner_push_send_key_ok('$K')::text||owner_push_send_key_ok('x')::text||owner_push_send_key_ok(null)::text" "truefalsefalse"
+is "anon can't check key or read VAPID" "select has_function_privilege('anon','public.owner_push_send_key_ok(text)','execute')::text||has_function_privilege('anon','public.owner_push_vapid(jsonb)','execute')::text" "falsefalse"
+is "no VAPID yet" "select coalesce(owner_push_vapid()::text,'null')" "null"
+is "first pair stored" "select owner_push_vapid('{\"public\":\"P1\",\"private\":\"S1\"}')->>'public'" "P1"
+is "second pair ignored (only one ever)" "select owner_push_vapid('{\"public\":\"P2\",\"private\":\"S2\"}')->>'public'" "P1"
 q "update owner_push_outbox set sent_at = now()" >/dev/null; q "delete from net.calls" >/dev/null
 q "select owner_push_send_request()" >/dev/null
 is "nothing waiting: no call" "select count(*) from net.calls" "0"
@@ -66,5 +77,5 @@ q "select owner_push_health('2026-12-21 06:15+11')" >/dev/null
 is "health: alerts listed" "select title||'|'||body from owner_push_outbox where event_key='health:2026-12-21'" "App check found 2 problems|Invoice reader queue, Xero sync. Ask Claude to look."
 is "health: all ok/warn -> nothing" "select coalesce(owner_push_health('2026-12-22 06:15+11')::text,'null')" "null"
 psql -X -q -d pt -v ON_ERROR_STOP=1 -f $R/rollback/20270116_owner_push_rollback.sql >/dev/null && echo "pass: rollback" || { echo "FAIL rollback"; fail=1; }
-is "rollback clean" "select (select count(*) from cron.job)||'|'||(select count(*) from pg_trigger where tgname like 'owner_push%')||'|'||(select count(*) from pg_proc where proname like 'owner_push%')||'|'||coalesce(to_regclass('public.owner_push_outbox')::text,'-')" "0|0|0|-"
+is "rollback clean" "select (select count(*) from cron.job)||'|'||(select count(*) from pg_trigger where tgname like 'owner_push%')||'|'||(select count(*) from pg_proc where proname like 'owner_push%')||'|'||coalesce(to_regclass('public.owner_push_outbox')::text,'-')||'|'||(select count(*) from vault.secrets)||'|'||(select count(*) from app_config)" "0|0|0|-|0|0"
 exit $fail
