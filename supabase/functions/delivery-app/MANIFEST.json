@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v53 2026-12-21 attention: cost rises and cafe margins",
+  "build": "delivery-app v54 2026-12-22 help: supplier claims removed",
   "source_sha": {
-    "index": "084f7e5177fa658f7fca60e0c3a3a28fdf4f6c202c9f7776e4540e0eb973679e",
+    "index": "6478aae946d6bae548dd09f86865b6f6ee6fde29fce9470d33996aca60cbc8ae",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -15,12 +15,12 @@
     "enquiries": "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710",
     "cards": "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9",
     "help": "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72",
-    "help_guide": "3c795da57d1fd1731878d16884b44510c839ec1bbe95e40f9aa1e450877382d3",
+    "help_guide": "4dadd770ca418f014f180e0693ba7a93f2faa3af06c63d9c29502c07c10e3a14",
     "item_sales": "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566",
     "attention": "f0d1da24672ddd1a567de5475fe36e9e33a36c4c64afca89d4b177d31abc31d8"
   },
   "file_sha256": {
-    "index.ts": "485dee221a09259751d74c82320e7c05f6c7c461878de534ccdc7bc4ebc4615e",
+    "index.ts": "697830b9f8fb43291726e0b3f9675d2712adbc83492146e2e299e22e59a7cb02",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -34,7 +34,7 @@
     "enquiries.ts": "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710",
     "cards.ts": "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9",
     "help.ts": "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72",
-    "help-guide.ts": "3c795da57d1fd1731878d16884b44510c839ec1bbe95e40f9aa1e450877382d3",
+    "help-guide.ts": "4dadd770ca418f014f180e0693ba7a93f2faa3af06c63d9c29502c07c10e3a14",
     "item-sales.ts": "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566",
     "attention.ts": "f0d1da24672ddd1a567de5475fe36e9e33a36c4c64afca89d4b177d31abc31d8"
   }

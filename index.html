@@ -2189,7 +2189,7 @@ function retailScreen(sid, message = "") {
   if (!c) return homeScreen();
   S.delivery = sid; rememberWork("retail",sid);
   $(`<h2>${esc(c.supplier)} · ${esc(c.invoice_number)}</h2><p>${esc(c.department)} · ${esc(dday(c.invoice_date))}</p>
-    ${message ? `<p class="note">${esc(message)}</p>` : ""}
+    ${message ? `<p class="note" id="retail-note-line">${esc(message)}</p>` : ""}
     ${retailIntro(c)}${nextGuide(c,true)}
     ${c.lines.map(l => `<div class="card" id="job-${Number(l.unmatched_id)}"><b>${esc(l.description)}</b><p class="muted">${l.department && l.department !== c.department ? esc(l.department) + " · " : ""}${retailInvoiceText(l)}</p>
       ${l.status === "open" ? retailLineActions(l) : esc(retailStatus(l))}</div>`).join("")}
@@ -2408,18 +2408,10 @@ async function saveRetail() {
       f.card.lines[index] = b.line;
       f.card.open = f.card.lines.filter(l => l.status === "open").length;
       WHO = body.by;
-      // Matching can book other lines with identical wording. Refresh the whole queue before offering another action.
-      const fresh = await api("/retail-lines");
-      if (retailForm !== f || !document.getElementById("retail-form")) return;
-      const result = r.ok ? retailStatus(b.line) : b.error || "This line was already answered.";
-      if (!fresh.ok || !Array.isArray(fresh.body.cards)) {
-        retailForm = null;
-        $(`<h2>${esc(result)}</h2><p>Reopen deliveries to load the latest waiting lines.</p><button class="primary" onclick="homeScreen()">Back to deliveries</button>`);
-        return;
-      }
-      RETAIL = fresh.body;
-      if (RETAIL.cards.some(c => c.source_id === f.card.source_id)) retailScreen(f.card.source_id, result);
-      else { retailForm = null; $(`<h2>${esc(result)}</h2><button class="primary" onclick="homeScreen()">Back to deliveries</button>`); }
+      // 22 Dec 2026: show the saved answer at once. Matching can also book other lines with identical wording, so the
+      // queue is read again behind it (retailRefresh); if one of those is tapped first, the server says it's answered.
+      retailScreen(f.card.source_id, r.ok ? retailStatus(b.line) : b.error || "This line was already answered.");
+      retailRefresh(f.card.source_id, JSON.stringify(f.card));
       return;
     }
     if (b.code === "needs_confirm" && b.checks?.length && b.checks.every(c => c.soft === true)) {
@@ -2433,6 +2425,21 @@ async function saveRetail() {
       button.textContent = "Try again";
     }
   } finally { f.pending = fields.disabled = button.disabled = false; }
+}
+// Reads the waiting lines again after a save, without holding the screen. Applied only while that invoice is still on
+// show, and redrawn only if something else on it changed. A failed read leaves the saved answer on screen and says so.
+async function retailRefresh(sid, shown) {
+  const v = VIEW, r = await readShared("/retail-lines").catch(() => null);
+  if (v !== VIEW) return;
+  const note = document.getElementById("retail-note-line");
+  if (!r || !r.ok || !Array.isArray(r.body?.cards)) {
+    if (note) note.textContent += " Couldn’t check the other lines; go back to deliveries to load them again.";
+    return;
+  }
+  RETAIL = r.body;
+  const card = RETAIL.cards.find(c => c.source_id === sid), said = note?.textContent || "Saved.";
+  if (!card) $(`<h2>${esc(said)}</h2><button class="primary" onclick="homeScreen()">Back to deliveries</button>`);
+  else if (JSON.stringify(card) !== shown) { const y = window.scrollY; retailScreen(sid, said); window.scrollTo(0, y || 0); }
 }
 
 // ---------- one invoice's lines (v26): read-only; costs come only with the owner key (the server leaves them out for staff)

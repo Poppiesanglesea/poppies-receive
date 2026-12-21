@@ -63,3 +63,9 @@ test('approved destinations only open views, never save',()=>{
     assert.deepEqual(calls,['close',...actions]);
   }
 });
+
+test('the Help guide has no steps for the removed Supplier claims buttons', () => {
+  const guide = readFileSync(new URL('../supabase/functions/delivery-app/help-guide.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(guide, /Report short or damaged|\*\*Supplier claims\*\*|Save claim/);
+  assert.match(guide, /### Short or damaged deliveries[\s\S]*Ask Josh/);
+});

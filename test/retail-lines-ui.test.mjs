@@ -31,7 +31,7 @@ function setup(action, answer) {
   run('RETAIL={cards:[card],staff:["Fern"],new_stock_mode:"dry_run"};retailScreen("inv")');
   run(`openRetail(12,"${action}")`);
   el('retail-by').value = 'Fern'; el('retail-units').value = '6';
-  return {run,el,posts};
+  return {run,el,posts,ctxFetch: f => { const was = ctx.fetch; ctx.fetch = (url, options) => f(url, options, was); }};
 }
 test('waiting invoice links to the correct card and new setup leaves the shelf barcode blank', () => {
   const a = setup('new');
@@ -81,4 +81,44 @@ test('a Grocer line on a mixed invoice requires an explanation for a missing bar
   await a.run('saveRetail()');
   assert.match(a.el('retail-msg').textContent, /Explain why/);
   assert.equal(a.posts.length, 0);
+});
+
+// ---- 22 Dec 2026: the saved answer shows at once; the queue is read again behind it
+function slow(refresh) {
+  const a = setup('existing', () => [200, {ok:true, line:{...line, status:'done'}}]);
+  a.run('card.lines.push({unmatched_id:13,status:"open",description:"Oatcakes (6)",qty:1},{unmatched_id:14,status:"open",description:"Crackers",qty:1}); card.open = 3');
+  let release; const gate = new Promise(r => { release = r; }), reads = [];
+  a.ctxFetch(async (url, options, was) => { if (options.body) return was(url, options); reads.push(url); await gate; return refresh(); });
+  return {...a, reads, release: async () => { release(); await new Promise(r => setTimeout(r, 5)); }};
+}
+const reply = cards => ({ok:true, status:200, json:async () => ({cards, staff:['Fern'], new_stock_mode:'dry_run'})});
+const mixed = {...card, open:1, lines:[{...line,status:'done'},{unmatched_id:13,status:'done',description:'Oatcakes (6)',qty:1},{unmatched_id:14,status:'open',description:'Crackers',qty:1}]};
+test('the saved match shows before the queue has been read again, then a twin line it also booked is updated', async () => {
+  const a = slow(() => reply([mixed]));
+  await a.run('saveRetail()');
+  assert.equal(a.reads.length, 1); assert.match(a.reads[0], /\/retail-lines$/);
+  assert.match(a.el('app').innerHTML, /Booked to stock/);
+  assert.match(a.el('app').innerHTML, /openRetail\(13/);
+  await a.release();
+  assert.doesNotMatch(a.el('app').innerHTML, /openRetail\(13/);
+  assert.match(a.el('app').innerHTML, /openRetail\(14/);
+});
+test('the background read never replaces a line opened meanwhile', async () => {
+  const a = slow(() => reply([mixed]));
+  await a.run('saveRetail()');
+  a.run('openRetail(14,"existing")');
+  const before = a.el('app').innerHTML;
+  await a.release();
+  assert.equal(a.el('app').innerHTML, before);
+  assert.equal(a.run('retailForm.id'), 14);
+});
+test('a failed background read keeps the saved answer and says so; an unchanged invoice is not redrawn', async () => {
+  const a = slow(() => ({ok:false, status:500, json:async () => ({})}));
+  a.el('retail-note-line').textContent = 'Booked to stock';
+  await a.run('saveRetail()'); await a.release();
+  assert.match(a.el('app').innerHTML, /Booked to stock/);
+  assert.match(a.el('retail-note-line').textContent, /Couldn’t check the other lines/);
+  const b = slow(() => reply([JSON.parse(b.run('JSON.stringify(card)'))]));
+  await b.run('saveRetail()'); const v = b.run('VIEW'); await b.release();
+  assert.equal(b.run('VIEW'), v);
 });
