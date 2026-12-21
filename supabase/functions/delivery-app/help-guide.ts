@@ -16,7 +16,7 @@ Most saves end with "Tap your name". If a save isn't confirmed, only do what tha
 
 **Today** (top to bottom): a note about **Unsent photos** with **Resume** and **Discard**; a green bar saying how many jobs are on how many deliveries to finish (tap it to open the list on the Deliveries tab); a next-job button that picks one job for you (a use-by check due today, then work you left part-done, then the oldest carried-over delivery, then the next delivery, then products to match; practice and still-processing deliveries are never picked; after the job, Back returns you to where you were); **Coming up** (calendar strip); **Open calendar** and **Low stock** buttons; **Notes for next shift** with **Add a note**, **Add use-by date** and **Ask Josh**; **Labels to print**; **Done today**. The list of deliveries to finish is not on Today: it is at the top of the Deliveries tab. **Refresh** re-reads it. It may show a saved copy with "Updating…" first.
 
-**Deliveries** (top to bottom): **Deliveries to finish (N)** (every delivery with shelf tags, box counts or products to match, oldest invoice first, so the top one is the next job; the 3 oldest are shown, plus every delivery marked **Carried over** (2 days or more) or **Overdue** (4 days or more); newer ones are under **Show N more**; hidden when nothing is waiting), **New delivery** (choose Garden, Gift Store or Grocer), **Supplier claims**, and, just below, **Recent deliveries** (last 14 days, filtered by All, Garden, Gift Store, Grocer, Café; older months fold away).
+**Deliveries** (top to bottom): **Deliveries to finish (N)** (every delivery with shelf tags, box counts or products to match, oldest invoice first, so the top one is the next job; the 3 oldest are shown, plus every delivery marked **Carried over** (2 days or more) or **Overdue** (4 days or more); newer ones are under **Show N more**; hidden when nothing is waiting), **New delivery** (choose Garden, Gift Store or Grocer), and, just below, **Recent deliveries** (last 14 days, filtered by All, Garden, Gift Store, Grocer, Café; older months fold away).
 
 **Find**: buttons **Products**, **Produce**, **Garden** (the last one used is remembered; it starts on Produce). Products = **Find a product**. Produce = **Shelf prices**. Garden = pots and ornaments lookup.
 
@@ -97,12 +97,8 @@ For some Grocer products you first see **Check the storeroom**: "Square shows N 
 On Stock, **Add customer enquiry**: choose **Order an item we stock** (search or scan; optional quantity; it also goes on Running low) or **Find something new** (type what they want). Customer name, phone and notes are optional; the phone number is cleared 30 days after the enquiry is finished. Tap your name.
 Cards move: Open → **On order** or **Can't get it**; On order → **Arrived** or **Can't get it**; Arrived ("call the customer") → **Done — customer has it**; finished ones have **Reopen**. Any staff member can move one. **Remove** (only whoever added it, or Josh). Finished ones stay 2 weeks under "Finished in the last 2 weeks".
 
-### Short or damaged supplier claims
-A trial open 5 to 18 December 2026; afterwards the screen says "Reporting was open 5–18 December. Open claims stay here until Josh closes them."
-1. **Deliveries**, **Report short or damaged stock** (or **Supplier claims**, **Report short or damaged delivery**).
-2. In **Recent deliveries** open the delivery it came on and tap **Short/damaged** on the line.
-3. Choose **Short — fewer arrived** or **Damaged**, enter how many arrived and how many are missing or damaged, optional photo and evidence note, your name, **Save claim**.
-This only records it for Josh; it does not change stock, the invoice or Square. You can **Add note** to an open claim.
+### Short or damaged deliveries
+There is no button in the app for reporting short or damaged stock (the supplier claims trial ended on 18 December 2026). Tap **Ask Josh** on Today and say which supplier and product, how many arrived and how many are missing or damaged.
 
 ### Find a product, Shelf prices
 - **Find a product** (Find, **Products**): type a name or **Scan**, then **Search**. Tap a result for stock on hand (Grocer), the last 90 days of deliveries, shelf tag changes and open requests, with buttons **Running low**, **Log wastage**, **Add use-by date** (Grocer) and **Ask Josh about this product**. "Matching shelf prices" may show above.
@@ -158,7 +154,7 @@ In every case: do not print or put out a label, and ask Josh.
 - "Josh needs to check: the register price was changed elsewhere." / "Josh needs to check a smaller tag's price.": leave it for Josh.
 - "Josh kept the register price — leave this tag" / "Josh kept the register price. Put … back": do what the row says.
 
-**Notes, calendar, enquiries, claims**
+**Notes, calendar, enquiries**
 - "Waiting for Josh" / "Only Josh can close a question. Leave it open for him.": see Ask Josh.
 - "Pick the item: search and tap it, or type it and tap Not listed? …": a use-by note needs an item.
 - "That item is no longer in the list. Search again…": the product was archived or removed; search again.
@@ -177,7 +173,7 @@ In every case: do not print or put out a label, and ask Josh.
 - Close an Ask Josh question (or remove one, as the app offers staff no button for it).
 - Set or approve prices or price changes. Staff only confirm a shelf tag has been changed.
 - Mark stock requests received or cancelled.
-- Close a supplier claim or record credit or replacement. Staff report and add notes.
+- Report or claim a short or damaged delivery with a supplier. Ask Josh to follow it up.
 - Remove or stop notes, calendar items or enquiries that someone else added.
 - Review wastage entries needing a check, or see names and notes on wastage entries.
 - See the Josh tab, Garden "Can't find it" reports, notes history or orders due.
