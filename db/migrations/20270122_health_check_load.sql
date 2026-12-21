@@ -1,4 +1,5 @@
--- 20270122_health_check_load (22 Dec 2026, Claude; Josh: harden the app and Supabase). STAGED: not applied.
+-- 20270122_health_check_load (22 Dec 2026, Claude; Josh: harden the app and Supabase). APPLIED 22 Dec 2026, ~8:52 am
+-- Melbourne, on Josh's yes (live migration health_check_load, same SQL with a 5 s lock timeout added).
 -- The database has crashed and restarted 6 times since 16 Dec. Five of the six line up with something running the full
 -- health check (v_pipeline_health: 1,844 plan nodes, ~109 MB just to plan): the 4:32 pm and 7:51 am scheduled checks,
 -- and Claude's own query on 22 Dec. nightly_close also ran it inside its own transaction (crashes 22 and 23 Nov at
