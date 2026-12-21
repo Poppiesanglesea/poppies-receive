@@ -12,17 +12,29 @@ const SAMPLE = { ok: true, as_of: '2026-12-17T08:40:00Z',
   pricing: { state: 'ok', count: 0, items: [], engine_pending_over_3_days: 0 },
   overdue: { state: 'attention', count: 7, items: [{ supplier: 'Veg Co', what: 'Celery', kind: 'tag', age_days: 10, id: 5, source_id: 's1' }] },
   automations: { state: 'weird', count: 3 },
-  unusual: { state: 'ok', count: 0, items: [], sales_checked: false } };
+  unusual: { state: 'ok', count: 0, items: [], sales_checked: false },
+  costs: { state: 'attention', count: 8, items: [{ supplier: 'Unique Products', what: 'Pasta 400g', detail: 'Pack cost $4.75 to $5.59 (+18%) from 11 Nov. Shelf price not changed since.', age_days: 41, stock_item_id: 9 }] },
+  cafe: { state: 'ok', count: 0, items: [], next_review: '2027-01-01' } };
 
 test('owner gets five sections; unknown states become unavailable, never ok', async () => {
   const seen = [];
   const r = await attentionRoute((fn, a) => { seen.push([fn, a]); return thenable({ data: SAMPLE, error: null }); }, 'GET', '/owner/attention', true);
   assert.equal(r.status, 200); assert.deepEqual(seen, [['owner_attention', {}]]);
-  assert.deepEqual(Object.keys(r.body), ['ok', 'as_of', 'claims', 'pricing', 'overdue', 'automations', 'unusual']);
+  assert.deepEqual(Object.keys(r.body), ['ok', 'as_of', 'claims', 'pricing', 'overdue', 'automations', 'unusual', 'costs', 'cafe']);
+  assert.equal(r.body.costs.count, 8); assert.equal(r.body.costs.items[0].stock_item_id, undefined);
+  assert.match(r.body.costs.items[0].detail, /\+18%/);
+  assert.deepEqual(r.body.cafe, { state: 'ok', count: 0, items: [], next_review: '2027-01-01' });
   assert.deepEqual(r.body.automations, { state: 'unavailable', count: null, items: [] });
   assert.equal(r.body.claims.items[0].secret, undefined);
   assert.equal(r.body.overdue.items[0].source_id, 's1'); assert.equal(r.body.overdue.count, 7);
   assert.equal(r.body.unusual.sales_checked, false);
+});
+
+test('v53: database without the 20270120 sections reads as unavailable, never clear', async () => {
+  const old = { ...SAMPLE }; delete old.costs; delete old.cafe;
+  const r = await attentionRoute(() => thenable({ data: old, error: null }), 'GET', '/owner/attention', true);
+  assert.equal(r.body.costs.state, 'unavailable'); assert.equal(r.body.cafe.state, 'unavailable');
+  assert.equal(shapeSection({ state: 'ok', count: 0, items: [], next_review: 'soon<script>' }).next_review, undefined);
 });
 
 test('missing section is unavailable', () => {

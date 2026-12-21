@@ -23,7 +23,8 @@ function page(att, status = 200) {
   return { run: s => vm.runInContext(s, ctx), box: () => el('owner-attention').innerHTML, calls };
 }
 const OK = { state: 'ok', count: 0, items: [] };
-const ALL_OK = { ok: true, as_of: '2026-12-17T08:40:00Z', claims: OK, pricing: { ...OK, engine_pending_over_3_days: 0 }, overdue: OK, automations: OK, unusual: { ...OK, sales_checked: true } };
+const ALL_OK = { ok: true, as_of: '2026-12-17T08:40:00Z', claims: OK, pricing: { ...OK, engine_pending_over_3_days: 0 }, overdue: OK, automations: OK, unusual: { ...OK, sales_checked: true },
+  costs: OK, cafe: { ...OK, next_review: '2027-01-01' } };
 
 test('all clear only when every area was checked', async () => {
   const p = page(ALL_OK); await p.run('ownerAttention(VIEW)');
@@ -67,4 +68,19 @@ test('malformed counts in the page never show all clear', async () => {
   }
   const q = page({ ...ALL_OK, overdue: { state: 'attention', count: null, items: [{ what: 'Celery', age_days: 5 }] } }); await q.run('ownerAttention(VIEW)');
   assert.match(q.box(), /Staff jobs open 4\+ days · count unknown/);
+});
+
+test('v53: cost rises and the monthly café review show as their own rows; outside the review week café is quiet', async () => {
+  const p = page({ ...ALL_OK,
+    costs: { state: 'attention', count: 8, items: [{ supplier: 'Unique Products', what: 'Pasta 400g', detail: 'Pack cost $4.75 to $5.59 (+18%) from 11 Nov. Shelf price not changed since.', age_days: 41 }] },
+    cafe: { state: 'attention', count: 16, items: [{ what: 'Egg & Bacon Roll', detail: 'Sells ~$17.50, cost 40% vs 25% target. About $437 short in 28 days (179 sold). On target at ~$28.30.' }] } });
+  await p.run('ownerAttention(VIEW)');
+  const h = p.box();
+  assert.match(h, /Cost up, shelf price not changed · 8[\s\S]*Unique Products · Pasta 400g[\s\S]*\+18%[\s\S]*41 days[\s\S]*and 7 more/);
+  assert.match(h, /Café margins \(monthly review\) · 16[\s\S]*Egg &amp; Bacon Roll[\s\S]*and 15 more/);
+  assert.ok(h.indexOf('Price decisions') < 0 || h.indexOf('Price decisions') < h.indexOf('Cost up'));
+  const q = page(ALL_OK); await q.run('ownerAttention(VIEW)');
+  assert.match(q.box(), /All clear/); assert.doesNotMatch(q.box(), /Café margins/);
+  const r = page({ ...ALL_OK, cafe: { state: 'unavailable', count: null, items: [] } }); await r.run('ownerAttention(VIEW)');
+  assert.match(r.box(), /Couldn’t check: café margins \(monthly review\)/);
 });
