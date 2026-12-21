@@ -25,9 +25,14 @@
 // the v9 freight rule now also applies when the model filled a unit price for the freight line (it usually copies the
 // printed value into both). Pure helpers moved to derive.ts so they can be tested; see derive.ts for the rule.
 // Freight lines still go through ingest_invoice as normal lines; ingest_ignore keeps them out of the matching queue.
+// v11, 22 Dec 2026 (Josh: harden the app and Supabase): a database hiccup is never read as "switched off", "new invoice"
+// or "accepted". Settings, the duplicate look-ups and the queue row must be read/saved or the caller gets 503 and can
+// send the same invoice again (nothing has been booked at that point). A read that was cut off is an error, not a
+// booking; max_tokens is 16000. With no printed subtotal the lines are checked against the printed total (derive.ts).
+// The final queue status is retried, so a booked invoice doesn't sit at "received".
 // Never writes Xero, Gmail or Drive. Built 25 Nov 2026.
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { deriveUnitPrices, lineSum, num, totalsOk } from "./derive.ts";
+import { cutOff, deriveUnitPrices, lineSum, num, printedBasis, totalsOk } from "./derive.ts";
 
 const SB = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const HOOK_KEY = Deno.env.get("POPPIES_INVOICE_HOOK_KEY") ?? "";
@@ -115,13 +120,15 @@ async function extract(files: unknown[], model: string, hint?: string) {
     method: "POST",
     headers: { "x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
-      model, max_tokens: 8000, system: SYSTEM, tools: [TOOL],
+      model, max_tokens: 16000, system: SYSTEM, tools: [TOOL],
       tool_choice: { type: "auto" }, // forced tool choice is not supported on current models; SYSTEM requires the tool
       messages: [{ role: "user", content }],
     }),
   });
   if (!r.ok) throw new Error(`anthropic ${r.status}: ${(await r.text()).slice(0, 300)}`);
   const body = await r.json();
+  const cut = cutOff(body.stop_reason);
+  if (cut) throw new Error(cut);
   const block = (body.content ?? []).find((b: { type: string }) => b.type === "tool_use");
   if (!block) throw new Error("no tool_use in model response");
   return { data: block.input, usage: body.usage };
@@ -130,11 +137,26 @@ async function extract(files: unknown[], model: string, hint?: string) {
 async function heartbeat(note: string, ok: boolean) {
   await SB.from("engine_runs").insert({ steps_ok: ok ? 1 : 0, steps_failed: ok ? 0 : 1, notes: note.slice(0, 500) });
 }
+// Best effort after three tries: a status that can't be saved is logged, never thrown (the booking itself has happened).
 async function setQ(source_id: string, patch: Record<string, unknown>) {
-  await SB.from("invoice_ingest_queue").update({ ...patch, updated_at: new Date().toISOString() }).eq("source_id", source_id);
+  let msg = "";
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 500 * i));
+    const { error } = await SB.from("invoice_ingest_queue").update({ ...patch, updated_at: new Date().toISOString() }).eq("source_id", source_id);
+    if (!error) return;
+    msg = error.message;
+  }
+  console.error(`invoice-reader: queue status ${patch.status} not saved for ${source_id}: ${msg}`);
+}
+// v11: thrown when the database can't answer before anything has been accepted; the caller gets 503 and may resend.
+class Unavailable extends Error {}
+// deno-lint-ignore no-explicit-any
+function got<T>(what: string, r: { data: T; error: any }): T {
+  if (r.error) throw new Unavailable(`${what}: ${r.error.message ?? "failed"}`);
+  return r.data;
 }
 async function cfg(key: string) {
-  const { data } = await SB.from("app_config").select("value").eq("key", key).maybeSingle();
+  const data = got(`read ${key}`, await SB.from("app_config").select("value").eq("key", key).maybeSingle());
   return (data?.value ?? "") as string;
 }
 
@@ -180,20 +202,20 @@ async function startXeroRecovery(bill_id: string, pk: string, force: boolean, dr
   const baseMode = (await cfg("invoice_fn_mode")) || "off";
   if (baseMode === "off") return json({ status: "off" });
   if (!ANTHROPIC_KEY) return json({ status: "error", error: "ANTHROPIC_API_KEY not set" }, 500);
-  const { data: bill } = await SB.from("xero_bills").select("*").eq("bill_id", bill_id).maybeSingle();
+  const bill = got("read bill", await SB.from("xero_bills").select("*").eq("bill_id", bill_id).maybeSingle());
   if (!bill) return json({ error: "bill not in xero_bills" }, 404);
   if (!["AUTHORISED", "PAID"].includes(String(bill.status))) return json({ error: `bill status ${bill.status} not recoverable` }, 400);
 
   const source_id = `${dryRun ? "xero-attachment-test" : "xero-attachment"}:${bill_id}`;
-  const { data: existing } = await SB.from("invoice_ingest_queue").select("status").eq("source_id", source_id).maybeSingle();
+  const existing = got("read queue", await SB.from("invoice_ingest_queue").select("status").eq("source_id", source_id).maybeSingle());
   if (existing && !force && !dryRun && existing.status !== "error") return json({ status: "already_queued", queue_status: existing.status });
 
   const supplier = await supplierFor(String(bill.contact_name ?? ""));
   const dept = await departmentFor(bill_id, supplier);
-  await SB.from("invoice_ingest_queue").upsert({
+  got("save queue row", await SB.from("invoice_ingest_queue").upsert({
     source_id, file_name: `Xero bill ${bill.bill_number}`, supplier_folder: supplier, business_unit_folder: "xero-attachment",
     department: dept, status: "received", received_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-  });
+  }));
   // deno-lint-ignore no-explicit-any
   (globalThis as any).EdgeRuntime.waitUntil(recoverXero(bill, source_id, supplier, dept, pk, dryRun ? "shadow" : "live"));
   return json({ status: "accepted", mode: dryRun ? "shadow" : "live", source_id, supplier, department: dept }, 202);
@@ -227,12 +249,21 @@ async function recoverXero(bill: any, source_id: string, supplier: string, dept:
 }
 
 Deno.serve(async (req) => {
+  try { return await handle(req); }
+  catch (e) {
+    if (!(e instanceof Unavailable)) throw e;
+    console.error(`invoice-reader: ${e.message}`);
+    return json({ status: "error", error: "temporarily unavailable, send again" }, 503);
+  }
+});
+
+async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
 
   // v7: Xero-attachment recovery, authenticated with the Vault xero_proxy_key (called from SQL / pg_cron)
   const proxyKey = req.headers.get("x-proxy-key") ?? "";
   if (proxyKey) {
-    const { data: ok } = await SB.rpc("xero_proxy_key_ok", { k: proxyKey });
+    const ok = got("check key", await SB.rpc("xero_proxy_key_ok", { k: proxyKey }));
     if (!ok) return json({ error: "unauthorised" }, 401);
     let q: any;
     try { q = await req.json(); } catch { return json({ error: "bad json" }, 400); }
@@ -262,22 +293,22 @@ Deno.serve(async (req) => {
 
   const baseMode = (await cfg("invoice_fn_mode")) || "off";
   if (baseMode === "off") return json({ status: "off" });
-  const { data: canonFolder } = await SB.rpc("canonical_supplier", { p: supplier });
+  const canonFolder = got("canonical_supplier", await SB.rpc("canonical_supplier", { p: supplier }));
   const liveSet = new Set((await cfg("invoice_fn_live_suppliers")).split(",").map((s) => s.trim()).filter(Boolean));
   const mode = baseMode === "live" || (baseMode === "shadow" && liveSet.has(String(canonFolder ?? ""))) ? "live" : baseMode;
 
   // idempotency
-  const { data: existing } = await SB.from("invoice_ingest_queue").select("status").eq("source_id", source_id).maybeSingle();
+  const existing = got("read queue", await SB.from("invoice_ingest_queue").select("status").eq("source_id", source_id).maybeSingle());
   if (existing && existing.status !== "error" && existing.status !== "received") return json({ status: "already_queued", queue_status: existing.status });
-  const { data: done } = await SB.from("processed_invoices").select("id").eq("source_id", source_id).maybeSingle();
+  const done = got("read booked invoices", await SB.from("processed_invoices").select("id").eq("source_id", source_id).maybeSingle());
   if (done && mode === "live") return json({ status: "already_processed" });
 
   const dept = FOLDER_DEPT[(p.business_unit_folder ?? "").trim().toLowerCase()] ?? null;
-  await SB.from("invoice_ingest_queue").upsert({
+  got("save queue row", await SB.from("invoice_ingest_queue").upsert({
     source_id, file_name: p.file_name ?? null, supplier_folder: supplier, business_unit_folder: p.business_unit_folder ?? null,
     department: dept, gmail_message_id: p.gmail_message_id ?? null, status: "received",
     received_at: p.received_at ?? new Date().toISOString(), updated_at: new Date().toISOString(),
-  });
+  }));
 
   if (!dept) {
     await setQ(source_id, { status: "skipped_not_stock", hold_reason: `folder "${p.business_unit_folder}" is not a stock department` });
@@ -293,7 +324,7 @@ Deno.serve(async (req) => {
   // deno-lint-ignore no-explicit-any
   (globalThis as any).EdgeRuntime.waitUntil(processInvoice(p, source_id, supplier, dept, mode));
   return json({ status: "accepted", mode }, 202);
-});
+}
 
 // deno-lint-ignore no-explicit-any
 async function processInvoice(p: any, source_id: string, supplier: string, dept: string | null, mode: string) {
@@ -306,7 +337,7 @@ async function processInvoice(p: any, source_id: string, supplier: string, dept:
     if (x.kind !== "statement" && !tc.ok) {
       model = MODEL_RETRY; attempts = 2;
       x = (await extract(files, model,
-        `A first pass gave lines summing to ${lineSum(x)} against a printed subtotal of ${x.totals?.subtotal} (difference ${tc.diff}). Re-read every line carefully, including supplied vs ordered quantities and credits, and extract again. If the difference is explained by something printed (mixed GST, discount, freight, rounding), state it in totals_difference_cause.`)).data;
+        `A first pass gave lines summing to ${lineSum(x)} against ${printedBasis(x)} (difference ${tc.diff}). Re-read every line carefully, including supplied vs ordered quantities and credits, and extract again. If the difference is explained by something printed (mixed GST, discount, freight, rounding), state it in totals_difference_cause.`)).data;
       tc = totalsOk(x);
     }
 
@@ -326,7 +357,7 @@ async function processInvoice(p: any, source_id: string, supplier: string, dept:
       if (!x.lines?.length) holds.push("no product lines");
       if (!tc.ok) {
         if (x.totals_difference_cause) checks.totals_booked_as_printed = x.totals_difference_cause;
-        else holds.push(`lines total ${lineSum(x)} vs printed subtotal ${x.totals?.subtotal} (diff ${tc.diff}), no printed cause`);
+        else holds.push(`lines total ${lineSum(x)} vs ${printedBasis(x)} (diff ${tc.diff}), no printed cause`);
       }
     }
 
@@ -345,7 +376,7 @@ async function processInvoice(p: any, source_id: string, supplier: string, dept:
 
     // department: Harvey's label overrides folder; unlabelled/conflicting Harvey's held
     let department = dept ?? "";
-    const { data: canon } = await SB.rpc("canonical_supplier", { p: supplier });
+    const canon = got("canonical_supplier", await SB.rpc("canonical_supplier", { p: supplier }));
     if (canon === "Harvey's" && x.kind !== "statement") {
       const lab = (x.customer_label ?? "").toLowerCase();
       const labDept = /cafe|café/.test(lab) ? "Cafe" : /retail|food store|grocer/.test(lab) ? "Grocer" : null;
@@ -357,8 +388,8 @@ async function processInvoice(p: any, source_id: string, supplier: string, dept:
     // duplicate preflight: alias-aware supplier + invoice number without leading zeros
     if (x.invoice_number) {
       const want = String(x.invoice_number).trim().toLowerCase().replace(/^0+/, "");
-      const { data: same } = await SB.from("processed_invoices").select("id, supplier, invoice_number, source_id")
-        .ilike("invoice_number", `%${want}`).neq("source_id", source_id).limit(50);
+      const same = got("read earlier invoices", await SB.from("processed_invoices").select("id, supplier, invoice_number, source_id")
+        .ilike("invoice_number", `%${want}`).neq("source_id", source_id).limit(50));
       for (const r of same ?? []) {
         const n = String(r.invoice_number ?? "").trim().toLowerCase().replace(/^0+/, "");
         if (n !== want) continue;

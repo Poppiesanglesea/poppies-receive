@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v54 2026-12-22 help: supplier claims removed",
+  "build": "delivery-app v55 2026-12-22 failed send is not already sent",
   "source_sha": {
-    "index": "6478aae946d6bae548dd09f86865b6f6ee6fde29fce9470d33996aca60cbc8ae",
+    "index": "fd19c050664b59e35fea4eec3706d4132ca023cb8a71eb7f27ffd4152418c449",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -20,7 +20,7 @@
     "attention": "f0d1da24672ddd1a567de5475fe36e9e33a36c4c64afca89d4b177d31abc31d8"
   },
   "file_sha256": {
-    "index.ts": "697830b9f8fb43291726e0b3f9675d2712adbc83492146e2e299e22e59a7cb02",
+    "index.ts": "02329cdcd38e6c596d1d632bb802983dc2eab649ce64c0bfe9ff6bcc1fb5ebd3",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",

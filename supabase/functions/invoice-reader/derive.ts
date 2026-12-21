@@ -18,12 +18,35 @@ export function lineSum(x: any) {
   return Math.round(s * 100) / 100;
 }
 
+// v11 (22 Dec 2026): with no printed subtotal the lines are checked against the printed total instead: they must add to
+// the total, or to the total less the printed GST. Before this, an invoice with no subtotal was never checked at all.
+// An invoice that prints neither keeps the old answer (ok, "no printed subtotal").
 // deno-lint-ignore no-explicit-any
 export function totalsOk(x: any) {
+  const near = (d: number, base: number) => Math.abs(d) <= Math.max(1, Math.abs(base) * 0.01);
   const sub = num(x.totals?.subtotal);
-  if (sub === null) return { ok: true, diff: null as number | null, note: "no printed subtotal" as string | null };
+  if (sub === null) {
+    const total = num(x.totals?.total), gst = num(x.totals?.gst);
+    if (total === null || Number.isNaN(total)) return { ok: true, diff: null as number | null, note: "no printed subtotal" as string | null };
+    const sum = lineSum(x), exGst = gst === null || Number.isNaN(gst) ? total : total - gst;
+    const diffs = [sum - exGst, sum - total].map((d) => Math.round(d * 100) / 100);
+    const diff = Math.abs(diffs[0]) <= Math.abs(diffs[1]) ? diffs[0] : diffs[1];
+    return { ok: near(diff, total), diff, note: "no printed subtotal; checked against the printed total" };
+  }
   const diff = Math.round((lineSum(x) - sub) * 100) / 100;
-  return { ok: Math.abs(diff) <= Math.max(1, Math.abs(sub) * 0.01), diff, note: null };
+  return { ok: near(diff, sub), diff, note: null };
+}
+
+// What the lines were compared with, in words, for the re-read prompt and the hold reason.
+// deno-lint-ignore no-explicit-any
+export const printedBasis = (x: any) => num(x.totals?.subtotal) !== null ? `printed subtotal ${x.totals.subtotal}`
+  : `printed total ${x.totals?.total} (GST ${x.totals?.gst ?? "not printed"}, no subtotal printed)`;
+
+// v11: the model's answer was cut off (or refused): the tool input may be missing lines, so it must never be booked.
+export function cutOff(stopReason: unknown): string | null {
+  if (stopReason === "max_tokens" || stopReason === "model_context_window_exceeded") return "invoice reading was cut off before the end (too many lines for one read)";
+  if (stopReason === "refusal") return "the model declined to read this file";
+  return null;
 }
 
 export type Derived = { line: number; d: string; qty: number; line_total: number; unit_price: number };
