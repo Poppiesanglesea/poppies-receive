@@ -112,3 +112,5 @@ See [the 30 November handover](../docs/handover-2026-11-30-new-stock-hardening.m
 | `rollback/20270122_health_check_load_rollback.sql` | Puts the views, `nightly_close` (from `function_backup`) and cron times back |
 | `migrations/20270123_leftover_grants.sql` | **Staged, not applied** (needs Josh's yes). Removes unused TRUNCATE/TRIGGER/REFERENCES/MAINTAIN rights from the public web keys, for new tables too, and closes 2 trigger functions. Same test |
 | `rollback/20270123_leftover_grants_rollback.sql` | Puts those grants back |
+| `migrations/20270124_health_check_plan.sql` | **Staged, not applied** (needs Josh's yes). The first separate 6:12 am check (23 Dec) still crashed the database. Check 5 reads the order sheet snapshot only (planning ~109 MB to ~11 MB), `v_xero_bill_match` works its keys out once per row (same rows), and the job is cut off at 60 s. Test: `tests/run_health_check_plan_local.sh` |
+| `rollback/20270124_health_check_plan_rollback.sql` | Puts both views and the 3 minute limit back; pause the job too |
