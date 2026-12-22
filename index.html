@@ -832,7 +832,9 @@ function askJosh(context="",sid=null){
 }
 // ---- Needs your attention (v51, 17 Dec 2026, Claude). Owner only; server GET /owner/attention checks the owner key first.
 // One line per area. "Couldn't check" is never shown as all clear. Each line opens the existing screen for it.
-const ATT_ROWS=[["pricing","Price decisions","joshScreen()"],
+// 21 Dec 2026: costs (cost up, shelf price not changed) and cafe (monthly café margin review, 1st–7th of the month).
+const ATT_ROWS=[["pricing","Price decisions","joshScreen()"],["costs","Cost up, shelf price not changed",null],
+  ["cafe","Café margins (monthly review)",null],
   ["overdue","Staff jobs open 4+ days",null],["automations","Automations needing a look",null],["unusual","Unusual sales or stock",null]];
 function attItem(k,x){
   const age=Number.isFinite(x?.age_days)?' · '+x.age_days+(x.age_days===1?' day':' days'):'';

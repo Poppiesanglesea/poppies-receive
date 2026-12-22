@@ -1,13 +1,15 @@
 // v51 (17 Dec 2026, Claude): owner attention summary, read only.
 //   GET /owner/attention  owner key only -> owner_attention() (migration 20270108_owner_attention).
 // Five sections: claims, pricing, overdue, automations, unusual. Each is {state: ok | attention | unavailable, count, items}.
+// v53 (21 Dec 2026, Claude): two more from migration 20270120: costs (supplier cost up, shelf price not changed) and
+// cafe (monthly café margin review, 1st-7th of the month; "ok" with next_review the rest of the month).
 // "unavailable" means the source could not be read: the page must never show it as all clear.
 // The owner check is made here as well as by index.ts, before any database call.
 import type { Rpc } from "./recent.ts";
 
 type Out = { status: number; body: unknown };
 export const ATTENTION_ROUTE = "/owner/attention";
-export const ATTENTION_SECTIONS = ["claims", "pricing", "overdue", "automations", "unusual"] as const;
+export const ATTENTION_SECTIONS = ["claims", "pricing", "overdue", "automations", "unusual", "costs", "cafe"] as const;
 
 // Only real numbers count: Number(null) is 0, which would turn a missing count into "all clear".
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? v
@@ -39,6 +41,7 @@ export function shapeSection(s: any) {
     out.engine_pending_over_3_days = e;
   }
   if ("sales_checked" in (s ?? {})) out.sales_checked = s.sales_checked === true;
+  if (typeof s?.next_review === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.next_review)) out.next_review = s.next_review;
   return out;
 }
 
