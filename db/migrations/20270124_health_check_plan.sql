@@ -1,4 +1,5 @@
--- 20270124_health_check_plan (23 Dec 2026, Claude; Josh: work through the hardening list). NOT APPLIED: needs Josh's yes.
+-- 20270124_health_check_plan (23 Dec 2026, Claude; Josh: work through the hardening list). APPLIED 23 Dec 2026, ~4:17 pm
+-- Melbourne, on Josh's yes (live migration health_check_plan, same SQL). First full run: 24 Dec 6:12 am.
 -- 20270122 moved the full health check to its own 6:12 am run. The first one, 23 Dec, still crashed the database 76 seconds
 -- in (nightly_close, at 6:05, was safe). Two parts of v_pipeline_health_live do nearly all the work:
 --   1. Check 5 (order sheet) carries the whole live v_supplier_order_sheet as a fallback: 881 plan nodes and 65 MB just to
