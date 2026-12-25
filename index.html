@@ -610,7 +610,17 @@ function setupFromLink(){
 // Done returns to the tab the screen was opened from. Department is never a tab: it stays a filter inside screens.
 const TABS = ["today", "deliveries", "find", "stock", "josh"];
 let TAB = "today", OWNER_OK = false;   // OWNER_OK: the server said this device has the owner key (same flag as the old Josh-only row)
-function ownerSeen(flag) { OWNER_OK = flag === true; drawTabs(); }
+function ownerSeen(flag) { OWNER_OK = flag === true; drawTabs(); joshLink(); }
+// Links from Poppie's Owner (owner/index.html), like #josh=prices. Kept until the server has said this is Josh, then used once.
+// On any other device, and on every Home iPad, the link does nothing.
+let JOSH_LINK = (location.hash || "").startsWith("#josh=") ? location.hash.slice(6) : null;
+if (JOSH_LINK) { history.replaceState(null, "", location.pathname); if (HOME) JOSH_LINK = null; }
+const JOSH_LINKS = { prices: () => joshScreen(), setup: () => needsScreen("setup"), square: () => needsScreen(), cafe: () => cafeScreen(), deliveries: () => goTab("deliveries"), enquiries: () => openEnquiries() };
+function joshLink() {
+  const go = JOSH_LINK && Object.hasOwn(JOSH_LINKS, JOSH_LINK) ? JOSH_LINKS[JOSH_LINK] : null;
+  JOSH_LINK = null;
+  if (go && OWNER_OK && OWNER) setTimeout(() => { if (OWNER_OK && !stockDraft() && goTab("josh") !== false) go(); }, 0);
+}
 function drawTabs() {
   for (const t of TABS) {
     const b = document.getElementById("tab-" + t); if (!b) continue;
@@ -1799,7 +1809,7 @@ async function joshTab() {
   const ready = OWNER_OK === true;
   for (const key of Object.keys(JOSH_N)) JOSH_N[key]=null;
   JOSH_N.square=null;
-  $(`<div class="shift-head"><h2>Josh only</h2><button class="secondary small" onclick="freshView()">Refresh</button></div><section id="owner-attention" aria-label="Needs your attention"></section><div id="owner-handover"></div><section id="grocer-inbox" aria-label="Owner inbox"></section><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
+  $(`<div class="shift-head"><h2>Josh only</h2><div class="row" style="margin:0"><button class="secondary small" id="owner-home-btn" onclick="location.href='owner/'">Owner home</button><button class="secondary small" onclick="freshView()">Refresh</button></div></div><section id="owner-attention" aria-label="Needs your attention"></section><div id="owner-handover"></div><section id="grocer-inbox" aria-label="Owner inbox"></section><div id="own"><div id="own-josh"></div><div id="own-needs"></div></div><div id="own-more"></div><div id="own-wait" class="${ready ? "hidden" : "spinner"}"></div>`);
   RETRY = homeScreen;
   const v = VIEW;
   if (ready) { drawJoshButtons(); joshCounts(v); }
