@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { join, extname, normalize } from 'node:path';
 import { handle } from '../supabase/functions/owner-home/core.ts';
 import { ownerFixtures } from './owner-fixtures.mjs';
+import { app as staffApp } from './mock-staff-server.mjs';
 
 export const OWNER = 'e'.repeat(48), DEVICE = 'd'.repeat(48);
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -33,6 +34,8 @@ export async function serve({ port = 0, rpc = ownerFixtures(), before = async ()
       if (early === 'lose') return req.socket.destroy();
       return send(out.status, out.body);
     }
+    const shop = url.pathname.match(/^\/functions\/v1\/[a-z-]+(\/.*)$/);          // the staff app's own server: made-up answers, for a staff device
+    if (shop) { let raw = ''; for await (const c of req) raw += c; return send(...await staffApp(req.method, shop[1] + url.search, raw ? JSON.parse(raw) : null)); }
     let file = normalize(join(root, decodeURIComponent(url.pathname))); if (file.endsWith('/')) file += 'index.html';
     if (!file.startsWith(root) || !TYPES[extname(file)] || !existsSync(file)) return send(404, 'not found', 'text/plain');
     const type = TYPES[extname(file)];

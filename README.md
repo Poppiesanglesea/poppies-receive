@@ -29,4 +29,6 @@ Staff page for the shop iPad. The page holds no keys or data; the iPad is set up
 
 - **Staff Home** (25 Dec 2026; NOT LIVE, review only): on a device set up in the staff Home, this page opens with a short-lived staff pass instead of a saved key, and has a one-tap Home button. Other devices are unchanged. See `docs/handover-2026-12-25-staff-home.md`.
 
+- **Poppie's Owner** (25 Dec 2026, Josh only; NOT LIVE): a private page at `/owner/` for Josh's iPhone and desktop, with decisions, both request lists, deliveries, order emails, today's questions and jobs, performance and settings. New Edge function `owner-home` and `db/migrations/20270126_owner_home.sql`. Checks: `scripts/smoke-owner.mjs`, `db/tests/run_owner_home_local.sh`. See `docs/handover-2026-12-25-owner-home.md`.
+
 Tests: `node --experimental-strip-types --test test/*.test.mjs` (Node 22+; the auth test imports the Edge `auth.ts` directly)
