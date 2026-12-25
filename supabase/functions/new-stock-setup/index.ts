@@ -161,10 +161,12 @@ async function askClaude(rec: any, canon: string | null, lines: Record<string, u
   const resp = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: MODEL, max_tokens: 8000, system: withNote ? SYSTEM + JOSH_RULES : SYSTEM, tools: [TOOL], tool_choice: { type: "auto" }, messages: [{ role: "user", content }] }),
+    body: JSON.stringify({ model: MODEL, max_tokens: 16000, system: withNote ? SYSTEM + JOSH_RULES : SYSTEM, tools: [TOOL], tool_choice: { type: "auto" }, messages: [{ role: "user", content }] }),
   });
   if (!resp.ok) throw new Error(`anthropic ${resp.status}: ${(await resp.text()).slice(0, 300)}`);
   const body = await resp.json();
+  // 22 Dec 2026: a cut-off answer is missing lines; fail so the 15-minute sweep tries again, never save it as "unsure"
+  if (body.stop_reason === "max_tokens" || body.stop_reason === "model_context_window_exceeded") throw new Error("set-up plan was cut off before the end");
   const tu = (body.content ?? []).find((b: { type: string }) => b.type === "tool_use");
   const decisions = (tu?.input?.lines ?? []) as Decision[];
   return { decisions, cands: (cands ?? []) as any[], cats: (cats ?? []) as any[] };

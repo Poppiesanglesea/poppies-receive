@@ -111,10 +111,11 @@ import { attentionRoute } from "./attention.ts";
 // v52.1 (19 Dec 2026, Claude): Help guide only: Deliveries to finish is oldest invoice first (Josh).
 // v53 (21 Dec 2026, Claude): /owner/attention passes two more sections, costs and cafe (attention.ts; SQL 20270120).
 // v54 (22 Dec 2026, Claude): Help guide no longer describes the removed Supplier claims buttons (help-guide.ts only).
-export const BUILD = "delivery-app v54 2026-12-22 help: supplier claims removed";
+// v55 (22 Dec 2026, Claude): a delivery whose send fails in the database gets "Couldn't send. Try again." (was "already sent").
+export const BUILD = "delivery-app v55 2026-12-22 failed send is not already sent";
 // v50 (17 Dec 2026, Claude): GET /owner/item-sales/:stock_item_id (item-sales.ts), owner only; needs migration 20270105_item_sales.
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "6478aae946d6bae548dd09f86865b6f6ee6fde29fce9470d33996aca60cbc8ae", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9", help: "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72", help_guide: "4dadd770ca418f014f180e0693ba7a93f2faa3af06c63d9c29502c07c10e3a14", item_sales: "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566", attention: "f0d1da24672ddd1a567de5475fe36e9e33a36c4c64afca89d4b177d31abc31d8" };
+export const SOURCE_SHA = { index: "fd19c050664b59e35fea4eec3706d4132ca023cb8a71eb7f27ffd4152418c449", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9", help: "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72", help_guide: "4dadd770ca418f014f180e0693ba7a93f2faa3af06c63d9c29502c07c10e3a14", item_sales: "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566", attention: "f0d1da24672ddd1a567de5475fe36e9e33a36c4c64afca89d4b177d31abc31d8" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -685,10 +686,12 @@ const handle = async (req: Request): Promise<Response> => {
         const b = await req.json();
         const [lines, err] = validateLines(b.lines);
         if (err) return json({ error: err }, 400);
-        const { data: upd } = await SB.from("delivery_receipts").update({
+        const { data: upd, error: updErr } = await SB.from("delivery_receipts").update({
           status: "submitted", submitted_lines: lines, submitted_at: new Date().toISOString(), setup_status: "pending",
           staff_edits: { invoice_number: String(b.invoice_number ?? "").trim() || null, invoice_date: b.invoice_date || null, read: (rec.extraction?.lines ?? []).length, sent: lines.length },
         }).eq("id", rec.id).eq("status", "ready").select("id");
+        // v55: a database failure is not "already sent": nothing was saved, so staff can tap Send again.
+        if (updErr) return json({ error: "Couldn't send. Try again." }, 500);
         if (!upd?.length) return json({ error: "already sent", status: "submitted" }, 409);
         await SB.from("engine_runs").insert({ steps_ok: 1, steps_failed: 0, notes: `NEW-STOCK-APP submitted source=${rec.source_id} supplier=${rec.supplier} dept=${rec.department} lines=${lines.length}` });
         // deno-lint-ignore no-explicit-any
