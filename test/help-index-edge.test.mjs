@@ -27,6 +27,7 @@ export function createClient() { return globalThis.__SB; }
     from: (t) => q(t === 'app_config' ? { value: globalThis.__CFG } : null),
     // Supabase returns a lazy thenable without Promise.catch.
     rpc: (fn, args) => ({then(resolve){
+      if (fn === 'staff_shop_pass') return resolve({ data: false, error: null });   // v56: not a staff Home pass either
       calls.push(fn);
       const data = { help_access:{ok:args?.p_install===CHAT,until_ms:Date.now()+10000}, shift_notes_list: { today: '2026-12-06', open: [{ id: 1, kind: 'heads_up', body: 'Till 2 sticky' }], done_today: [] },
         delivery_tasks_list: [{ source_id: 's1', supplier: 'Veg Co', tasks: [] }],

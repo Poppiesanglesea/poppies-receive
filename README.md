@@ -27,4 +27,6 @@ Staff page for the shop iPad. The page holds no keys or data; the iPad is set up
 
 - **iPhone alerts** (19 Dec 2026, Josh only; NOT LIVE until released): Josh tab > More > **iPhone alerts** sends Web Push to the home-screen app on Josh's phone for three things only: a new product waiting on his price, an Ask Josh question from staff, and a serious problem in the 6 am app check. New Edge function `owner-push`, `sw.js`, `db/migrations/20270116_owner_push.sql`. See `docs/handover-2026-12-19-iphone-alerts.md`.
 
+- **Staff Home** (25 Dec 2026; NOT LIVE, review only): on a device set up in the staff Home, this page opens with a short-lived staff pass instead of a saved key, and has a one-tap Home button. Other devices are unchanged. See `docs/handover-2026-12-25-staff-home.md`.
+
 Tests: `node --experimental-strip-types --test test/*.test.mjs` (Node 22+; the auth test imports the Edge `auth.ts` directly)

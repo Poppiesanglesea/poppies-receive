@@ -26,7 +26,15 @@ const due = () => ({ date: '2026-12-07', unscheduled: [], suppliers: [
         hold_reason: 'Limited delivery history — choose quantity manually', requests: state.requests.filter(r => r.stock_item_id === 4 && r.status === 'open') },
       ...state.requests.filter(r => !r.stock_item_id && r.status === 'open').map(r => ({ source: 'staff', stock_item_id: null, name: r.name, requests: [r] })) ] } ] });
 
+// Josh tab "Needs your attention" (v51), in the shape attention.ts sends: one job waiting, everything else clear.
+const clear = { state: 'ok', count: 0, items: [] };
+const attention = () => ({ ok: true, as_of: inMin(0), claims: clear, pricing: { ...clear, engine_pending_over_3_days: 0 },
+  overdue: { state: 'attention', count: 1, items: [{ supplier: 'Supplier A', what: 'Practice job', kind: 'tag', age_days: 5, id: 7, source_id: 's1' }] },
+  automations: clear, unusual: { ...clear, sales_checked: true } });
+const unmocked = [];   // routes the page asked for that api() has no answer to
+
 function api(method, path, body) {
+  if (method === 'GET' && path === '/owner/attention') return [200, attention()];
   if (method === 'GET' && path === '/owner/grocer-inbox') return [200, { items: [] }];
   if (method === 'GET' && path === '/owner/aged-jobs') return [200, { days: 4, total: 0, jobs: [] }];
   if (method === 'GET' && path === '/shift') return [200, { labels_ready: [], counts_done: [], low_arrived_today: [], tags_done_today: 0 }];
@@ -59,6 +67,7 @@ function api(method, path, body) {
     return [200, { ok: true, schedule: state.schedules[i] }];
   }
   if (path.startsWith('/calendar?')) return [200, { ok: true, owner: true, staff: ['Fern', 'Rach'], use_by: [], notes: [], deliveries: {}, suppliers: [] }];   // Today's Coming up (v35)
+  unmocked.push(method + ' ' + path);
   return [404, { error: 'not found' }];
 }
 
@@ -103,6 +112,12 @@ await step('Stock requests remain available on Josh', async () => {
     await page.locator('#requests-btn').tap();
     await page.locator('#stock-head').waitFor();
   }
+});
+await step('Josh tab: "Needs your attention" shows its answer, not a failed check', async () => {
+  await page.getByRole('button', { name: 'Josh', exact: true }).tap();
+  const box = page.locator('#owner-attention');
+  await box.getByText('Staff jobs open 4+ days · 1').waitFor();
+  expect(!/Couldn’t check|All clear/.test(await box.innerText()), await box.innerText());
 });
 await step('Running low: type, tap the product, tap a name -> saved (2 taps after search)', async () => {
   await page.getByRole('button', { name: 'Stock', exact: true }).tap();
@@ -182,6 +197,7 @@ await step('calendar: missing fields highlighted, edit and save', async () => {
     expect(before===await text(),'parked tools changed the screen');
   });
 }
+await step('every app request has a stand-in answer', async () => expect(!unmocked.length, 'add to api(): ' + [...new Set(unmocked)].join(' | ')));
 await step('no page errors or console errors', async () => expect(!errors.length, errors.join(' | ')));
 await step('no request reached a production service (all answered locally)', async () => expect(!offPage.production.length, offPage.production.join(' | ')));
 await browser.close();

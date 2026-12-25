@@ -34,6 +34,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
 import { ConfigUnavailable, makeCfg, whoFromHeaders } from "./auth.ts";
+import { makeStaffPass } from "./staff-pass.ts";
 import { verifiedBarcodes, createReceipt, reconcileReceipt, type Deps, type Receipt } from "./receipts.ts";
 import { confirmTag, type RpcErr } from "./tags.ts";
 import { retailOwnerRoute, retailRoute } from "./retail.ts";
@@ -109,10 +110,10 @@ import { attentionRoute } from "./attention.ts";
 //   item sales v2 keys (item-sales.ts, migration 20270107_item_sales_v2); Help guide: Today next job and carried-over work.
 // v52 (17 Dec 2026, Claude): /today?skip=/retail-lines so the slow retail read no longer holds up Today's other parts.
 // v52.1 (19 Dec 2026, Claude): Help guide only: Deliveries to finish is oldest invoice first (Josh).
-export const BUILD = "delivery-app v52.1 2026-12-19 help: deliveries to finish oldest first";
+export const BUILD = "delivery-app v56 2026-12-25 staff Home passes";
 // v50 (17 Dec 2026, Claude): GET /owner/item-sales/:stock_item_id (item-sales.ts), owner only; needs migration 20270105_item_sales.
 // SOURCE_SHA is written by scripts/check-edge.mjs --write: sha-256 of index.ts (with this one line removed), auth.ts, receipts.ts, tags.ts, retail.ts, ordering.ts, recent.ts, pilots.ts, notes.ts, garden.ts, calendar.ts and enquiries.ts.
-export const SOURCE_SHA = { index: "cf076ec780bed934b9ff9d3505be7ff49d8358005d2ed5589481078d10467d24", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9", help: "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72", help_guide: "3c795da57d1fd1731878d16884b44510c839ec1bbe95e40f9aa1e450877382d3", item_sales: "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566", attention: "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9" };
+export const SOURCE_SHA = { index: "e28a5048746036fb3872b612a3129a2814f8251ebd1b1f01b7c1e8192e99bcc6", auth: "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331", receipts: "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f", tags: "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d", retail: "9dd3633db76820233968076fa660bb55da7b8385ddce691f101a05f416e7f5aa", ordering: "3362de572b6bce1d7d363ce4c4e7ac4d70a8608c30e5092908cdc02c6dc3af8b", recent: "bfc4c9e635d17ed557d4f2d91374fbf664a08e75078635c59295d87c1cddd58b", pilots: "37b9ba204050322e41f9905fd9567cc6944a0b20d822ea9d76911a0910d1e5d4", notes: "8fb058654474a7f639af4ce4f30d4ff6f1fa0ff754cb69307c910034d3bf43f6", garden: "af0e5ad656fd3e2d7139a1c581fd60fc381d8e43c65282c6bf10e5abca49bcf3", calendar: "85dd31bf83b817e1a7dbdc9488b2033d53a9bf8853b602aee252ccb13d1280f9", enquiries: "858c48cd2c073ba07040147882cafe66a8830195754adc677e74746af73a8710", cards: "6623427e92ed215ca57f83192f59f7a652f140ced7456985af26765040219ac9", help: "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72", help_guide: "3c795da57d1fd1731878d16884b44510c839ec1bbe95e40f9aa1e450877382d3", item_sales: "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566", attention: "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9", staff_pass: "ef7eeef7c035526c5670863ffab779a7a40c972cfcbc4ff879705752b5392fed" };
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SB = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -135,7 +136,9 @@ const cfg = makeCfg(async (key) => {
   const { data, error } = await SB.from("app_config").select("value").eq("key", key).maybeSingle();
   return { value: data?.value ?? null, error };
 });
-const who = (req: Request) => whoFromHeaders(req.headers, cfg);
+// v56: a pass from the staff Home also counts as a staff device, never as the owner (staff-pass.ts)
+const withPass = makeStaffPass(async (sha) => await SB.rpc("staff_shop_pass", { p_sha256: sha }));
+const who = async (req: Request) => withPass(req.headers, await whoFromHeaders(req.headers, cfg));
 const unavailable = () => json({ error: "The app can't reach its settings right now. Wait a moment and try again.", retry: true }, 503);
 
 function bytesToB64(u: Uint8Array) { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); }
