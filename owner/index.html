@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://xcolpextsojdtbfscvse.supabase.co; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#fafaf9">
+<title>Poppie’s Owner</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<link rel="icon" href="../icons/favicon-32.png">
+<style>
+/* Same colours and shapes as the staff app */
+:root{--ink:#18181b;--quiet:#57534e;--line:#e7e5e4;--line-2:#f0efed;--bg:#fafaf9;--card:#fff;--brand:#3f6b4e;--brand-2:#335a41;--brand-soft:#e9f0eb;--warn:#92400e;--warn-soft:#fef3c7;--bad:#b42318;--bad-soft:#fdecea;--r:16px;--r-sm:10px}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--brand-2)}
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+h1,h2,h3,p{margin:0}
+h1{font-size:26px;line-height:1.2;letter-spacing:-.02em;font-weight:650}
+h2{font-size:17px;font-weight:650;letter-spacing:-.01em}
+h3{font-size:15px;font-weight:600}
+.quiet{color:var(--quiet)} .small{font-size:14px} .num{white-space:nowrap}
+#shell{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+#nav{border-right:1px solid var(--line);padding:22px 14px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:2px;overflow:auto}
+#nav .mark{display:flex;align-items:center;gap:10px;padding:0 10px 18px;font-weight:650}
+#nav .mark img{width:34px;height:34px;border-radius:50%}
+#nav .mark small{display:block;font-weight:400;color:var(--quiet);font-size:13px}
+#nav a{display:flex;align-items:center;gap:11px;min-height:44px;padding:0 12px;border-radius:var(--r-sm);text-decoration:none;color:var(--quiet);font-weight:500}
+#nav a svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#nav a[aria-current]{background:var(--brand-soft);color:var(--brand-2)}
+#nav .more{display:none}
+#nav .out{margin-top:auto}
+main{padding:30px 34px 60px;max-width:1120px;width:100%}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:22px}
+.head p{margin-top:4px;color:var(--quiet)}
+.grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:22px;align-items:start}
+.stack{display:grid;gap:22px;min-width:0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);min-width:0}
+.card>header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:16px 18px 10px}
+.card>header .quiet{font-size:14px;text-align:right}
+.card>.pad{padding:0 18px 16px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 18px;border-top:1px solid var(--line-2);min-height:52px;width:100%;text-align:left;text-decoration:none;color:inherit;background:none;border-left:0;border-right:0;border-bottom:0}
+.row>.grow{flex:1;min-width:0}
+.row .sub{color:var(--quiet);font-size:14px;margin-top:1px}
+a.row:hover,button.row:hover{background:#fcfcfb}
+a.row:last-child,button.row:last-child{border-radius:0 0 var(--r) var(--r)}
+.row .go{color:#a8a29e;flex:none}
+.count{min-width:34px;height:34px;padding:0 9px;border-radius:17px;background:var(--brand-soft);color:var(--brand-2);display:grid;place-items:center;font-weight:650;flex:none}
+.count.warn{background:var(--warn-soft);color:var(--warn)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.btn{min-height:44px;padding:0 15px;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--card);font-weight:550}
+.btn.go1{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.danger{color:var(--bad)}
+.btn.go1.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn:disabled{opacity:.5;cursor:default}
+.pill{display:inline-block;padding:1px 9px;border-radius:99px;background:var(--line-2);color:var(--quiet);font-size:13px;font-weight:550;white-space:nowrap}
+.pill.ok{background:var(--brand-soft);color:var(--brand-2)} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)}
+.note{padding:12px 14px;border-radius:var(--r-sm);background:var(--warn-soft);color:var(--warn);font-size:15px}
+.note.bad{background:var(--bad-soft);color:var(--bad)} .note.plain{background:var(--line-2);color:var(--quiet)}
+.pad .note+*{margin-top:12px}
+.seg{display:inline-flex;gap:2px;padding:3px;background:var(--line-2);border-radius:12px;flex-wrap:wrap;margin-bottom:18px}
+.seg a,.seg button{min-height:44px;padding:0 14px;display:inline-flex;align-items:center;border-radius:9px;border:0;background:none;text-decoration:none;color:var(--quiet);font-weight:550}
+.seg [aria-current],.seg [aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px #0001}
+.big{font-size:32px;font-weight:650;letter-spacing:-.025em;line-height:1.15}
+.up{color:var(--brand-2)} .down{color:var(--warn)}
+.figs{display:flex;gap:26px;flex-wrap:wrap}
+.bars{display:flex;align-items:flex-end;gap:4px;height:92px;margin-top:16px}
+.bars i{flex:1;background:#b9cdbf;border-radius:4px 4px 0 0;min-height:2px}
+.bars i.none{background:var(--line)} .bars i:last-child{background:var(--brand)}
+.axis{display:flex;justify-content:space-between;color:var(--quiet);font-size:13px;margin-top:6px}
+table{border-collapse:collapse;width:100%}
+th,td{padding:10px 8px;text-align:right;border-top:1px solid var(--line-2);font-weight:400;vertical-align:top}
+th:first-child,td:first-child{text-align:left;padding-left:18px} th:last-child,td:last-child{padding-right:18px}
+thead th{color:var(--quiet);font-size:13px;border-top:0;font-weight:500}
+tbody th{font-weight:550}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tile{display:block;padding:15px 16px;text-decoration:none;color:inherit}
+.tile b{display:block} .tile span{color:var(--quiet);font-size:14px}
+.load{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--line-2),var(--line),var(--line-2));background-size:200% 100%;animation:l 1.4s linear infinite;margin:0 18px 18px}
+@keyframes l{to{background-position:-200% 0}}
+.day>header{border-bottom:1px solid var(--line-2);padding-bottom:12px}
+.lines{margin:4px 0 0;padding:0;list-style:none;color:var(--quiet);font-size:14px}
+dialog{border:0;border-radius:20px;padding:0;width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);color:inherit;box-shadow:0 24px 70px #0003;overflow:auto}
+dialog::backdrop{background:#18181b66}
+.dlg{padding:22px}
+.dlg h2{font-size:20px;margin-bottom:6px}
+.dlg dl{margin:16px 0;border:1px solid var(--line);border-radius:var(--r-sm)}
+.dlg dl>div{padding:11px 14px;border-top:1px solid var(--line-2)} .dlg dl>div:first-child{border-top:0}
+.dlg dt{color:var(--quiet);font-size:14px} .dlg dd{margin:2px 0 0;font-weight:550} .dlg dd s{color:var(--quiet);font-weight:400}
+.dlg .acts{justify-content:flex-end;margin-top:18px}
+.f{display:block;margin-top:15px;border:0;padding:0;min-width:0} .f>span,.f>legend{display:block;font-weight:550;margin-bottom:6px;padding:0}
+.f input:not([type=checkbox]),.f select,.f textarea,#paste{width:100%;min-height:46px;border:1px solid #d6d3d1;border-radius:var(--r-sm);padding:10px 12px;background:#fff}
+.f textarea{min-height:104px;resize:vertical}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chips label{position:relative} .chips input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0}
+.chips span{display:inline-flex;align-items:center;min-height:44px;padding:0 13px;border:1px solid #d6d3d1;border-radius:var(--r-sm)}
+.chips input:checked+span{background:var(--brand);border-color:var(--brand);color:#fff} .chips input:focus-visible+span{outline:3px solid var(--brand);outline-offset:2px}
+#toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:99px;z-index:9;max-width:calc(100vw - 32px)}
+#cover{position:fixed;inset:0;background:var(--bg);display:grid;place-items:center;text-align:center;padding:30px;z-index:20}
+.gate{max-width:440px;margin:12vh auto;padding:0 20px}
+.gate img{width:64px;height:64px;border-radius:50%;margin-bottom:18px}
+.gate p{margin:10px 0 18px;color:var(--quiet)}
+@media(max-width:860px){
+  #shell{display:block}
+  #nav{position:fixed;z-index:5;inset:auto 0 0 0;height:auto;flex-direction:row;border:0;border-top:1px solid var(--line);background:#fffffff5;padding:5px 4px calc(5px + env(safe-area-inset-bottom));gap:0;overflow:visible}
+  #nav .mark,#nav a.wide,#nav .out{display:none} #nav .more{display:flex}
+  #nav a{flex:1;min-width:0;flex-direction:column;justify-content:center;gap:2px;font-size:11.5px;min-height:52px;padding:0 2px}
+  #nav a[aria-current]{background:none}
+  main{padding:calc(18px + env(safe-area-inset-top)) 16px calc(104px + env(safe-area-inset-bottom))}
+  .grid,.two{grid-template-columns:minmax(0,1fr);gap:16px} .stack{gap:16px}
+  .head{margin-bottom:16px}
+}
+@media(max-width:560px){
+  .tiles{grid-template-columns:minmax(0,1fr)} .row{padding-left:16px;padding-right:16px} .card>header{padding-left:16px;padding-right:16px} .card>.pad{padding-left:16px;padding-right:16px}
+  th,td{padding:10px 5px;font-size:15px} th:first-child,td:first-child{padding-left:16px} th:last-child,td:last-child{padding-right:16px}
+  .dlg .acts .btn{flex:1}
+  .big{font-size:28px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<div id="shell" hidden><nav id="nav" aria-label="Sections"></nav><main id="main" tabindex="-1"></main></div>
+<div id="gate"></div>
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<div id="toast" role="status" hidden></div>
+<div id="cover" hidden></div>
+<script>
+"use strict";
+// Poppie's Owner. Josh's own phone and desktop only.
+//  * The server decides. It gets the owner key this browser already uses for the staff app (pd_owner) and nothing else.
+//  * Nothing read from the server is ever saved in the browser. It lives in this page and goes when access or the page does.
+//  * Every panel loads by itself. One that fails says so and leaves the others alone.
+//  * Every change is shown before it is made, and the server refuses it if things moved on since this screen loaded.
+const API = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-home";
+const STAFF_APP = "../";
+const PANELS = ["decisions", "requests", "deliveries", "email", "today", "team", "performance", "settings"];
+const NEEDS = { home: ["decisions", "deliveries", "requests", "today", "performance"], requests: ["requests"], deliveries: ["deliveries"], email: ["email"], today: ["today"], team: ["team"],
+  performance: ["performance"], department: ["performance", "requests", "deliveries", "today", "team"], settings: ["settings"], more: [] };
+const FRESH = 5 * 60e3, RECHECK = 60e3;
+const $ = (id) => document.getElementById(id);
+
+// ---------- safe HTML: everything put into h`` is escaped unless it is itself h``
+class Html { constructor(s) { this.s = s; } toString() { return this.s; } }
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+const put = (v) => v instanceof Html ? v.s : Array.isArray(v) ? v.map(put).join("") : v === false || v == null ? "" : esc(v);
+const h = (parts, ...vals) => new Html(parts.reduce((s, p, i) => s + put(vals[i - 1]) + p));
+
+// ---------- words
+const TZ = "Australia/Melbourne";
+const fmt = (o) => { const f = new Intl.DateTimeFormat("en-AU", o); return (d) => f.format(d); };
+const noon = (d) => new Date(d + "T12:00:00Z");
+const dLong = fmt({ timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }), dShort = fmt({ timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }), dTiny = fmt({ timeZone: "UTC", day: "numeric", month: "short" });
+const tShort = fmt({ timeZone: TZ, hour: "numeric", minute: "2-digit" }), tDay = new Intl.DateTimeFormat("en-CA", { timeZone: TZ });
+const todayMel = () => tDay.format(new Date());
+const day = (d) => d ? dShort(noon(d)) : "unknown", span = (a, b) => dTiny(noon(a)) + " to " + dTiny(noon(b));
+const when = (t) => { if (!t) return "never"; const d = tDay.format(new Date(t)); return (d === todayMel() ? "today" : day(d)) + ", " + tShort(new Date(t)); };
+const many = (n, one, more = one + "s") => n + " " + (n === 1 ? one : more);
+const money = (n) => n == null ? "Not available" : (n < 0 ? "-$" : "$") + Math.abs(Math.round(n)).toLocaleString("en-AU");
+const pct = (n) => n == null ? "Not available" : n.toFixed(1) + "%";
+const DEPT = { Cafe: "Café & Kitchen", Grocer: "Grocer", "Gift & Garden": "Gift & Garden", "Not allocated": "Not allocated" };
+const deptOf = (d) => d === "Cafe" || d === "Kitchen" || d === "Café" ? "Cafe" : d === "Grocer" || d === "Shop" ? "Grocer" : d === "Gift Store" || d === "Garden" ? "Gift & Garden" : null;
+const deptName = (d) => ({ Cafe: "Café", "Gift Store": "Gift Store" })[d] ?? d;
+const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const OPENS = { home: "Home", grocer: "Grocer", garden: "Garden and Gift", cafe: "Café", kitchen: "Kitchen" };
+const HOW = { ordermentum: "Ordermentum", portal: "Supplier website", email: "Email", excel_form: "Order form", phone: "Phone", rep: "Rep", other: "Other" };
+const STATUS = { open: "Asked for", on_order: "On order", received: "Received", cancelled: "Cancelled" };
+const qtyOf = (l) => [l.qty ?? "?", l.unit].filter((x) => x != null && x !== "").join(" ");
+
+// ---------- state: memory only
+let KEY = null, P = {}, EPOCH = 0, D = null, SEEN = 0, HID = 0, PERIOD = 7;
+const HOME_DEVICE = () => { try { return !!localStorage.getItem("staff_home"); } catch { return true; } };
+const readKey = () => { try { return localStorage.getItem("pd_owner"); } catch { return null; } };
+
+async function call(path, body) {
+  const epoch = EPOCH;
+  let r, b;
+  try {
+    r = await fetch(API + path, { method: body ? "POST" : "GET", cache: "no-store", credentials: "omit", headers: { "x-owner-key": KEY || "", ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    b = await r.json();
+  } catch { return epoch === EPOCH ? { status: 0, body: null } : null; }
+  if (epoch !== EPOCH) return null;                    // access went, or the page was left, while this was on its way
+  if (r.status === 401 || r.status === 403) { lost("This device doesn’t have owner access any more."); return null; }
+  if (r.status < 500) SEEN = Date.now();
+  return { status: r.status, body: b };
+}
+async function load(name, force) {
+  const p = P[name];
+  if (p?.busy || (!force && p?.data && Date.now() - p.at < FRESH)) return;
+  P[name] = { ...p, busy: true }; draw();
+  const r = await call("/" + name);
+  if (!r) return;
+  const good = r.status === 200 && r.body?.ok === true;
+  // a refresh that fails keeps what was there, marked as old
+  P[name] = good ? { data: r.body, at: Date.now() } : { ...p, busy: false, failed: true };
+  draw();
+}
+const need = (force) => NEEDS[view().name].forEach((n) => load(n, force));
+
+// ---------- losing access: everything goes, on screen and in memory
+function clear() { EPOCH++; P = {}; D = null; SEEN = 0; const d = $("dlg"); if (d.open) d.close(); d.textContent = ""; $("main").textContent = ""; $("nav").textContent = ""; $("shell").hidden = true; $("toast").hidden = true; $("toast").textContent = ""; $("cover").hidden = true; }
+function lost(why) { clear(); KEY = null; gate(why); }
+function gate(why, form = true) {
+  $("gate").innerHTML = h`<div class="gate"><img src="../icons/icon-192.png" alt=""><h1>Poppie’s Owner</h1><p>${why}</p>${form ? h`
+    <form id="link"><label class="f"><span>Josh’s set-up link</span><input id="paste" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <div id="link-msg" role="alert" class="small" style="color:var(--bad);margin-top:8px"></div><div class="acts"><button class="btn go1">Open</button><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${STAFF_APP}">Staff app</a></div></form>` : ""}</div>`;
+}
+async function start(key = readKey(), typed) {
+  clear();
+  if (HOME_DEVICE()) return gate("This is a shared staff iPad, so it can’t open the owner page. Use your own phone or computer.", false);
+  if (!key) return gate("This page is only for Josh’s own phone and computer. Paste your set-up link to open it.");
+  KEY = key;
+  if (!typed) { $("gate").innerHTML = h`<div class="gate"><p role="status">Checking owner access…</p></div>`; }
+  const r = await call("/who");
+  if (!r) return typed ? "refused" : undefined;
+  if (r.status !== 200 || r.body?.owner !== true) {
+    KEY = null;
+    if (typed) return "offline";
+    $("gate").innerHTML = h`<div class="gate"><h1>Can’t check owner access</h1><p>No answer from the server. Check the connection. Nothing is shown until it’s checked.</p><button class="btn go1" data-do="start">Try again</button></div>`;
+    return;
+  }
+  if (typed) try { localStorage.setItem("pd_owner", key); } catch { }
+  $("gate").textContent = ""; $("shell").hidden = false; draw(); need();
+}
+
+// ---------- pages
+const VIEWS = { home: "Home", requests: "Requests", deliveries: "Deliveries", today: "Today’s work", email: "Order emails", performance: "Performance", department: "Departments", team: "Team hours", settings: "Settings", more: "More" };
+const ICON = { home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", requests: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01", deliveries: "M2 6h12v10H2zM14 9h4l4 4v3h-8M6 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM18 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3z",
+  today: "M4 5h16v15H4zM4 10h16M8 3v4M16 3v4", email: "M3 6h18v13H3zM3 7l9 7 9-7", performance: "M4 20V10M10 20V4M16 20v-7M21 20H3", department: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", team: "M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 010 6.500M18 14.500c2.200.8 3.500 2.700 3.500 5.500",
+  settings: "M4 7h10M18 7h2M4 17h2M10 17h10M16 7a2 2 0 11-4 0 2 2 0 014 0zM10 17a2 2 0 11-4 0 2 2 0 014 0z", more: "M5 12h.01M12 12h.01M19 12h.01", out: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" };
+const icon = (n) => new Html(`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`);
+function view() {
+  const [name, arg] = location.hash.slice(1).split("/");
+  return Object.hasOwn(VIEWS, name) ? { name, arg: decodeURIComponent(arg ?? "") } : { name: "home", arg: "" };
+}
+function draw() {
+  if (!KEY || $("shell").hidden) return;
+  const v = view(), tabs = ["home", "requests", "deliveries", "today"];
+  $("nav").innerHTML = h`<div class="mark"><img src="../icons/icon-192.png" alt=""><div>Poppie’s<small>Owner</small></div></div>${Object.keys(VIEWS).map((n) => h`<a href="#${n}" class="${n === "more" ? "more" : tabs.includes(n) ? "" : "wide"}"${v.name === n || (n === "more" && !tabs.includes(v.name)) ? h` aria-current="page"` : ""}>${icon(n)}<span>${n === "today" ? "Today" : VIEWS[n]}</span></a>`)}
+    <a class="out" href="${STAFF_APP}">${icon("out")}<span>Staff app</span></a>`;
+  $("main").innerHTML = h`${PAGE[v.name](v.arg)}`;
+}
+// A panel: waiting, failed, or drawn. A drawing mistake only takes out its own panel.
+function part(names, title, body, side) {
+  names = [names].flat();
+  const ps = names.map((n) => P[n]), out = (inner, s) => h`<section class="card" data-panel="${names[0]}"><header><h2>${title}</h2><span class="quiet">${s ?? ""}</span></header>${inner}</section>`;
+  const failed = names.filter((n, i) => ps[i]?.failed);
+  if (ps.every((p) => p?.data)) {
+    let inner, s;
+    try { inner = body(...ps.map((p) => p.data)); s = typeof side === "function" ? side(...ps.map((p) => p.data)) : side; } catch { inner = h`<div class="pad"><div class="note bad">This part didn’t make sense, so it isn’t shown.</div></div>`; }
+    return out(h`${failed.length ? h`<div class="pad"><div class="note" role="status">Couldn’t refresh. This is from ${when(Math.min(...ps.map((p) => p.at)))}. <button class="btn" data-do="reload" data-id="${names.join()}">Try again</button></div></div>` : ""}${inner}`, s);
+  }
+  if (failed.length && !ps.some((p) => p?.busy)) return out(h`<div class="pad"><div class="note bad" role="status">Couldn’t load this. Nothing is known about it right now.</div><div class="acts"><button class="btn" data-do="reload" data-id="${names.join()}">Try again</button></div></div>`);
+  return out(h`<div class="load" role="status" aria-label="Loading"></div>`);
+}
+const head = (title, sub) => h`<div class="head"><div><h1>${title}</h1>${sub ? h`<p>${sub}</p>` : ""}</div><button class="btn" data-do="refresh">Refresh</button></div>`;
+const none = (t) => h`<div class="pad quiet">${t}</div>`;
+const row = (main, sub, right, link) => { const inner = h`<div class="grow"><div>${main}</div>${sub ? h`<div class="sub">${sub}</div>` : ""}</div>${right ?? ""}`; return link ? h`<a class="row" href="${link}">${inner}<span class="go" aria-hidden="true">›</span></a>` : h`<div class="row">${inner}</div>`; };
+const btn = (label, act, id, cls = "") => h`<button class="btn ${cls}" data-do="${act}" data-id="${id}">${label}</button>`;
+const PAGE = {};
+
+// what each count means, why it's Josh's, and where to do it. "../#josh=" opens the same screen in the staff app.
+const NEED = [
+  ["questions", (c) => many(c.count, "staff question"), (c) => "Waiting for your answer" + (c.since ? " since " + when(c.since) : ""), "#today"],
+  ["unread", () => "Order emails haven’t been read", (c) => "Last read " + when(c.last) + ", so changes may be missing", "#email"],
+  ["days", (c) => many(c.count, "delivery", "deliveries") + " to check", (c) => "Not confirmed, or the details disagree" + (c.first ? ". First is " + day(c.first) : ""), "#deliveries"],
+  ["email", (c) => many(c.count, "supplier email") + " to look at", () => "The app couldn’t tell what changed", "#email"],
+  ["prices", (c) => many(c.count, "price or pack decision"), (c) => "Held until you choose" + (c.since ? ". Oldest from " + when(c.since) : ""), STAFF_APP + "#josh=prices"],
+  ["setup", (c) => many(c.count, "new product") + " stopped", () => "The set-up needs your check before staff can sell them", STAFF_APP + "#josh=setup"],
+  ["square", (c) => many(c.count, "product") + " with no set price", () => "Staff type the price at the register until you set one in Square", STAFF_APP + "#josh=square"],
+  ["cafe", (c) => many(c.count, "café invoice line") + " to match", () => "Costs stay incomplete until they’re matched", STAFF_APP + "#josh=cafe"],
+  ["aged", (c) => many(c.count, "shelf tag or count", "shelf tags or counts") + " over " + c.days + " days old", () => "Staff haven’t finished these", STAFF_APP + "#josh=deliveries"],
+  ["waste", (c) => many(c.count, "waste entry", "waste entries") + " to review", () => "Logged by staff, not checked yet", "#today"],
+  ["enquiries", (c) => many(c.count, "customer enquiry", "customer enquiries") + " open", () => "Follow up in the staff app", STAFF_APP + "#josh=enquiries"]];
+const NEED_NAME = { questions: "staff questions", unread: "email reading", days: "deliveries", email: "supplier emails", prices: "price decisions", setup: "new products", square: "Square prices", cafe: "café lines", aged: "old staff jobs", waste: "waste", enquiries: "customer enquiries" };
+
+PAGE.home = () => h`${head(dLong(noon(todayMel())), "What needs you, and how the business is going.")}
+  <div class="grid"><div class="stack">${part("decisions", "Needs you", ({ counts }) => {
+    const on = NEED.filter(([k]) => counts[k]?.count > 0), lost = NEED.filter(([k]) => counts[k]?.count == null), zero = NEED.filter(([k]) => counts[k]?.count === 0);
+    return h`${on.map(([k, title, why, link]) => h`<a class="row" href="${link}"><span class="count ${["questions", "unread", "days"].includes(k) ? "warn" : ""}">${k === "unread" ? "!" : counts[k].count}</span><div class="grow"><div><b style="font-weight:600">${title(counts[k])}</b></div><div class="sub">${why(counts[k])}</div></div><span class="go" aria-hidden="true">›</span></a>`)}
+      ${!on.length && !lost.length ? none("Nothing needs you right now.") : ""}
+      ${lost.length ? h`<div class="row"><div class="grow note">Couldn’t check: ${lost.map(([k]) => NEED_NAME[k]).join(", ")}. These may still need you.</div></div>` : ""}
+      ${zero.length ? h`<div class="row"><div class="grow sub">Nothing waiting: ${zero.map(([k]) => NEED_NAME[k]).join(", ")}.</div></div>` : ""}`;
+  }, (d) => "Checked " + when(d.as_of))}</div>
+  <div class="stack">${part("deliveries", "Coming today", (d) => {
+    if (!d.days) return none("No delivery schedule has been loaded.");
+    const t = d.days[0], n = t.all;
+    return h`${t.closed ? h`<div class="pad"><div class="note plain">${t.closed}</div></div>` : ""}${row(h`${many(n.due, "delivery", "deliveries")} due${n.check ? `, ${n.check} to check` : ""}`, t.deliveries.filter((x) => x.status !== "not_coming").map((x) => x.supplier).join(", ") || "Nothing on the café and kitchen schedule", "", "#deliveries")}`;
+  })}
+  ${part("requests", "Requests", (d) => { const k = d.kitchen.filter((x) => x.status === "open").length, s = d.shop.filter((x) => x.status === "open").length; return h`${row(many(s, "item") + " asked for in the shop", many(d.shop.length - s, "more") .replace("mores", "more") + " on order", "", "#requests/shop")}${row(many(k, "item") + " asked for in the café and kitchen", "", "", "#requests/kitchen")}`; })}
+  ${part("performance", "Sales, last 7 days", (d) => { if (!d.sales) return none("Not available. No complete day of sales yet."); const p = d.sales.periods[0]; return h`<div class="pad"><div class="big">${money(total(p, "now"))}</div><div class="quiet small">Before GST, ${span(p.from, p.to)}</div><div style="margin-top:6px">${change(p)}</div><div class="acts"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#performance">Open performance</a></div></div>`; })}
+  </div></div><div class="tiles" style="margin-top:22px">${Object.keys(DEPT).slice(0, 3).map((k) => h`<a class="card tile" href="#department/${encodeURIComponent(k)}"><b>${DEPT[k]}</b><span>Sales, requests, deliveries and jobs</span></a>`)}</div>`;
+
+// ---------- requests
+const shopReq = (r) => { const id = "s" + r.id; return h`<div class="row"><div class="grow"><div><b style="font-weight:600">${r.name}</b>${r.qty_hint ? h` · ${r.qty_hint}` : ""} <span class="pill">Shop</span> ${r.status === "on_order" ? h`<span class="pill ok">On order</span>` : ""}</div>
+  <div class="sub">${[r.supplier, deptName(r.department), r.requested_by + ", " + when(r.requested_at), r.expected_day && "Invoice dated " + day(r.expected_day)].filter(Boolean).join(" · ")}</div>${r.note ? h`<div class="sub">“${r.note}”</div>` : ""}
+  ${r.twin ? h`<div class="sub"><span class="pill warn">Also on the café and kitchen list</span> Two separate asks. Check before ordering both.</div>` : ""}
+  <div class="acts">${r.status === "open" ? btn("Mark on order", "shop-on_order", r.id) : btn("Back to asked for", "shop-open", r.id)}${btn("Received", "shop-received", r.id)}${btn("Not needed", "shop-cancelled", r.id, "danger")}</div></div></div>`; };
+const kitReq = (r) => h`<div class="row"><div class="grow"><div><b style="font-weight:600">${r.item}</b>${r.qty ? h` · ${r.qty}` : ""} <span class="pill">${r.area ?? "Café or kitchen"}</span> ${r.status === "ordered" ? h`<span class="pill ok">Ordered</span>` : ""}</div>
+  <div class="sub">${[r.supplier, r.requested_by + ", " + when(r.requested_at), r.status === "ordered" && "Ordered by " + r.changed_by].filter(Boolean).join(" · ")}</div>${r.note ? h`<div class="sub">“${r.note}”</div>` : ""}
+  ${r.also.map((a) => h`<div class="sub">${a.by} also asked${a.qty ? " for " + a.qty : ""}${a.note ? ": “" + a.note + "”" : ""}</div>`)}
+  ${r.twin ? h`<div class="sub"><span class="pill warn">Also on the shop list</span> Two separate asks. Check before ordering both.</div>` : ""}
+  <div class="acts">${r.status === "open" ? h`${btn("Mark ordered", "kit-ordered", r.id)}${btn("Remove", "kit-remove", r.id, "danger")}` : btn("Put back on the list", "kit-undo", r.id)}</div></div></div>`;
+PAGE.requests = (arg) => { const at = ["shop", "kitchen"].includes(arg) ? arg : "all"; return h`${head("Requests", "Everything staff have asked for. Marking something here doesn’t send an order.")}
+  <div class="seg">${[["all", "All"], ["shop", "Grocer and shop"], ["kitchen", "Café and kitchen"]].map(([k, t]) => h`<a href="#requests${k === "all" ? "" : "/" + k}"${k === at ? h` aria-current="page"` : ""}>${t}</a>`)}</div>
+  ${part("requests", at === "shop" ? "Grocer and shop" : at === "kitchen" ? "Café and kitchen" : "Both lists", (d) => {
+    const all = [...(at === "kitchen" ? [] : d.shop.map((r) => ({ t: r.requested_at, open: r.status === "open", x: shopReq(r) }))), ...(at === "shop" ? [] : d.kitchen.map((r) => ({ t: r.requested_at, open: r.status === "open", x: kitReq(r) })))]
+      .sort((a, b) => b.open - a.open || Date.parse(b.t) - Date.parse(a.t));
+    return all.length ? h`${all.map((a) => a.x)}` : none("Nothing on this list.");
+  }, (d) => "As of " + when(d.as_of))}`; };
+
+// ---------- deliveries
+const DAYS = { confirmed: ["ok", "Confirmed"], expected: ["", "Expected"], check: ["warn", "Check"], not_coming: ["bad", "Not coming"] };
+const AMOUNTS = { confirmed: "Amounts confirmed", ordered: "Amounts we ordered, not confirmed", usual: "Usual amounts, not confirmed", history: "From past invoices only", unknown: "Amounts not known" };
+const line = (l) => h`<li>${l.item}: ${qtyOf(l)}${l.extra ? " (extra)" : ""}${l.usual_qty !== undefined ? ` (usually ${l.usual_qty ?? "?"})` : ""}${l.area ? ", " + l.area : ", not sorted"}</li>`;
+const drop = (x) => row(h`<b style="font-weight:600">${x.supplier}</b>`, h`${x.why}${x.amounts ? h`<br>${AMOUNTS[x.amounts]}` : ""}${x.lines.length ? h`<ul class="lines">${x.lines.map(line)}</ul>` : ""}${x.dropped.length ? h`Left off this time: ${x.dropped.join(", ")}` : ""}`, h`<span class="pill ${DAYS[x.status][0]}">${DAYS[x.status][1]}</span>`);
+PAGE.deliveries = (arg) => h`${head("Deliveries", "The café and kitchen schedule with order emails applied, the same way the iPads show it.")}
+  <div class="seg">${[["", "Next 14 days"], ["standing", "Standing orders"], ["shop", "Shop suppliers"]].map(([k, t]) => h`<a href="#deliveries${k ? "/" + k : ""}"${k === arg ? h` aria-current="page"` : ""}>${t}</a>`)}</div>
+  ${arg === "standing" ? part("deliveries", "Standing orders", (d) => h`${d.standing.length ? d.standing.map((s) => row(h`<b style="font-weight:600">${s.supplier}</b> · ${s.days.join(", ")}${s.every_weeks === 2 ? ", every 2 weeks" : ""}`,
+      h`${s.basis === "history" ? "Seen in past invoices only. Nobody has confirmed it." : "Checked " + day(s.checked_on)}${s.end ? ". Ends " + day(s.end) : ""}<ul class="lines">${s.lines.map(line)}</ul>`, s.basis === "history" ? h`<span class="pill warn">Check</span>` : "")) : none("No standing orders on file.")}
+      ${d.not_known.length ? h`<div class="row"><div class="grow"><b style="font-weight:600">Regular days not known</b><ul class="lines">${d.not_known.map((n) => h`<li>${n.supplier}: ${n.why}</li>`)}</ul></div></div>` : ""}
+      <div class="row"><div class="grow sub">These are changed by loading a new schedule, not from here.</div></div>`, (d) => d.schedule ? "Schedule loaded " + when(d.schedule.loaded_at) : "")
+  : arg === "shop" ? part("deliveries", "Shop suppliers’ usual days", (d) => h`${d.shop.length ? d.shop.map((s) => row(h`<b style="font-weight:600">${s.supplier}</b> · ${s.days.join(", ")}`, s.confirmed_on ? "Checked " + day(s.confirmed_on) : "Never confirmed with the supplier", s.confirmed_on ? "" : h`<span class="pill warn">Check</span>`)) : none("None recorded.")}
+      <div class="row"><div class="grow sub">Usual days only, so they don’t prove a delivery is coming. Suppliers in the café and kitchen schedule are left out here. <a href="#settings/schedules">Change these in Settings</a>.</div></div>`)
+  : part("deliveries", "Next 14 days", (d) => d.days ? h`${d.mail_stale ? h`<div class="pad"><div class="note">Order emails were last read ${when(d.mail_ok_at)}. Changes since then aren’t here.</div></div>` : ""}
+      ${d.days.map((x, i) => h`<div class="row" style="background:var(--bg)"><div class="grow"><h3>${i === 0 ? "Today, " : i === 1 ? "Tomorrow, " : ""}${day(x.date)}</h3>${x.closed || x.holiday ? h`<div class="sub">${[x.closed, x.holiday].filter(Boolean).join(" · ")}</div>` : ""}</div><span class="quiet small">${x.all.due ? x.all.due + " due" : ""}${x.all.due && x.all.check ? ", " : ""}${x.all.check ? x.all.check + " to check" : ""}</span></div>${x.deliveries.length ? x.deliveries.map(drop) : none("Nothing expected.")}`)}` : none("No delivery schedule has been loaded."),
+      (d) => "Emails read " + when(d.mail_ok_at))}`;
+
+// ---------- emails
+PAGE.email = () => h`${head("Order emails", "What the hourly check read from supplier emails.")}<div class="stack">
+  ${part("email", "To look at", (d) => h`${d.stale ? h`<div class="pad"><div class="note bad">Not read since ${when(d.ok_at)}. It should run every hour.</div></div>` : ""}${d.review.length ? d.review.map((m) => h`<div class="row"><div class="grow"><b style="font-weight:600">${m.supplier ?? "Supplier not recognised"}</b><div class="sub">${m.reason}</div><div class="sub">“${m.subject ?? "No subject"}” · ${when(m.sent_at)}</div>
+      <div class="acts"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" rel="noopener noreferrer" href="https://mail.google.com/mail/u/0/#all/${encodeURIComponent(m.id)}">Open in Gmail</a>${btn("Mark looked at", "mail", m.id)}</div></div></div>`) : none("No emails waiting for a look.")}`, (d) => "Last read " + when(d.ok_at))}
+  ${part("email", "Orders and changes", (d) => d.orders.length ? d.orders.map((o) => row(h`<b style="font-weight:600">${o.supplier}</b> for ${day(o.date)} ${o.replaced ? h`<span class="pill">Replaced</span>` : o.changed ? h`<span class="pill warn">Changed</span>` : ""}`,
+      h`${o.confirmed === "all" ? "Confirmed by the supplier" : "Order placed, not confirmed"}${o.order_no ? " · " + o.order_no : ""} · ${when(o.sent_at)}<ul class="lines">${o.changed ? o.changed.map((c) => h`<li>${c.item}: ${c.from === null ? `added, ${c.to ?? "?"}` : c.to === null ? `taken off (was ${c.from ?? "?"})` : `${c.from ?? "?"} changed to ${c.to ?? "?"}`}</li>`) : o.repeat ? h`<li>Same as the email before it</li>` : o.lines.map((l) => h`<li>${l.item}: ${qtyOf(l)}</li>`)}</ul>`)) : none("No order emails for the days ahead."))}</div>`;
+
+// ---------- today
+const noteRow = (n) => h`<div class="row"><div class="grow"><div>${n.kind === "use_soon" ? h`<b style="font-weight:600">${n.item}</b>${n.qty ? ` × ${n.qty}` : ""} by ${day(n.use_by)}` : n.question ? n.body.replace(/^Ask Josh: /, "") : n.body} ${n.urgent ? h`<span class="pill warn">Today</span>` : ""}</div>
+  <div class="sub">${[deptName(n.department), n.created_by + ", " + when(n.created_at), n.photo && "Photo in the staff app"].filter(Boolean).join(" · ")}</div>
+  <div class="acts">${n.question ? btn("Answer", "answer", n.id, "go1") : btn("Mark done", "note", n.id)}</div></div></div>`;
+const jobRow = (j) => row(j.body, [deptName(j.department), j.supplier, j.repeat === "weekly" ? "Every week" : j.repeat === "fortnightly" ? "Every 2 weeks" : "", j.marked_by && "Marked by " + j.marked_by].filter(Boolean).join(" · "), j.state === "open" ? h`<span class="pill">To do</span>` : j.state === "missed" ? h`<span class="pill warn">Missed</span>` : h`<span class="pill ok">${j.state === "done" ? "Done" : j.state}</span>`);
+const wasteRow = (w) => h`<div class="row"><div class="grow"><b style="font-weight:600">${w.item}</b> · ${w.qty} ${w.unit}<div class="sub">${[w.reason, deptName(w.department), w.staff + ", " + when(w.logged)].filter(Boolean).join(" · ")}</div>${w.note ? h`<div class="sub">“${w.note}”</div>` : ""}
+  ${w.decision || w.moved ? "" : h`<div class="acts">${btn("Checked", "waste-Checked", w.op)}${btn("Void", "waste-Void", w.op, "danger")}</div>`}</div>${w.moved ? h`<span class="pill ok">Taken off stock</span>` : w.decision ? h`<span class="pill">${w.decision}</span>` : ""}</div>`;
+const todayParts = (f = () => true) => ({
+  questions: part("today", "Staff questions", (d) => { const q = d.notes.filter((n) => n.question && f(n.department)); return q.length ? q.map(noteRow) : none("No questions waiting."); }),
+  jobs: part("today", "Jobs and reminders", (d) => { const t = d.jobs.filter((j) => j.day === d.today && f(j.department)), next = d.jobs.filter((j) => j.day > d.today && f(j.department)); return h`${t.length ? t.map(jobRow) : none("No jobs set for today.")}${next.length ? h`<div class="row"><div class="grow"><h3>Coming up</h3><ul class="lines">${next.map((j) => h`<li>${day(j.day)}: ${j.body}</li>`)}</ul></div></div>` : ""}`; }, h`<a href="#settings/jobs">Repeating jobs</a>`),
+  notes: part("today", "Unfinished and heads-up", (d) => { const n = d.notes.filter((x) => !x.question && x.kind !== "use_soon" && f(x.department)); return h`${n.length ? n.map(noteRow) : none("Nothing left open by the last shift.")}<div class="row"><div class="grow sub">Repairs and maintenance have no log of their own yet. They only show here if staff leave a note.</div></div>`; }),
+  soon: part("today", "Use soon", (d) => { const n = d.notes.filter((x) => x.kind === "use_soon" && f(x.department)); return n.length ? n.map(noteRow) : none("Nothing marked to use soon."); }),
+  waste: part("today", "Waste, last 14 days", (d) => { const w = d.waste.filter((x) => f(x.department)); return h`${w.length ? w.map(wasteRow) : none("Nothing logged. That can also mean nobody has logged it.")}<div class="row"><div class="grow sub">From the staff waste log only. Checking or voiding an entry here doesn’t change Square stock.</div></div>`; }) });
+PAGE.today = () => { const t = todayParts(); return h`${head("Today’s work", dLong(noon(todayMel())))}<div class="two"><div class="stack">${t.questions}${t.jobs}${t.notes}</div><div class="stack">${t.soon}${t.waste}</div></div>`; };
+
+// ---------- team
+PAGE.team = () => h`${head("Team hours", "Past shifts from Deputy, for days already finished.")}<div class="grid"><div class="stack">
+  ${part("team", "Finished shifts", (d) => d.days.length ? d.days.map((x) => h`<div class="row" style="background:var(--bg)"><h3 class="grow">${day(x.date)}</h3><span class="quiet small">${many(x.shifts.length, "shift")}</span></div>${x.shifts.map((s) => row(s.name, `${s.area ?? "No area"} · ${s.start ? tShort(new Date(s.start)) : "?"} to ${s.end ? tShort(new Date(s.end)) : "no finish recorded"}`, h`<div style="text-align:right"><div class="num">${s.hours == null ? "Hours not available" : (+s.hours).toFixed(1) + " h"}</div>${s.approved ? "" : h`<span class="pill warn">Not approved</span>`}</div>`))}`) : none("No shifts have been imported."), (d) => "Covers to " + day(d.covers_to))}</div>
+  <div class="stack">${part("team", "What this covers", (d) => h`${row("Last Deputy import", when(d.synced_at) + ". Runs once a day, for yesterday and before.")}${d.last_run && !d.last_run.ok ? h`<div class="pad"><div class="note bad">The latest import didn’t work.</div></div>` : ""}${row("Approved up to", d.approved_to ? day(d.approved_to) + ". Later hours can still change." : "Not available")}`)}
+  <section class="card"><header><h2>Who’s on now, and breaks</h2></header><div class="pad"><p class="quiet">Not available here. The app isn’t sent rosters, clock-ons or breaks, and it won’t guess them from past shifts.</p><div class="acts"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" rel="noopener noreferrer" href="https://once.deputy.com/">Open Deputy</a></div></div></section></div></div>`;
+
+// ---------- performance. A change is only shown when both sides cover the same number of days.
+const sum = (list, k) => { const v = list.map((x) => x[k]).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + +b, 0) : null; };
+const total = (p, k) => sum(p.departments ?? [], k);
+const diff = (now, before, goodUp = true) => { if (now == null || !before) return ""; const c = (now - before) / Math.abs(before) * 100; return h`<span class="${goodUp ? (c >= 0 ? "up" : "down") : ""}">${c >= 0 ? "Up" : "Down"} ${Math.abs(c).toFixed(1)}%</span>`; };
+const fair = (p) => p.traded === p.before_traded && p.traded > 0;
+const change = (p) => fair(p) ? h`${diff(total(p, "now"), total(p, "before"))} <span class="quiet small">on ${span(p.before_from, p.before_to)}</span>` : h`<span class="quiet small">Not compared: ${many(p.traded, "trading day")} against ${p.before_traded} before.</span>`;
+const byDept = (list, cols) => h`<table><thead><tr><th>Department</th>${cols.map((c) => h`<th>${c[0]}</th>`)}</tr></thead><tbody>${list.map((x) => h`<tr><th scope="row">${DEPT[x.department] ?? x.department}</th>${cols.map((c) => h`<td>${c[1](x)}</td>`)}</tr>`)}</tbody></table>`;
+const share = (a, b) => a == null || !+b ? null : a / b * 100;
+const PERF = {
+  sales: (d, only) => { if (!d.sales) return none("Not available. No complete day of sales yet."); const p = d.sales.periods.find((x) => x.days === PERIOD), ds = p.departments.filter((x) => !only || x.department === only), max = Math.max(...d.sales.daily.map((x) => +x.sales || 0), 1);
+    return h`<div class="pad"><div class="seg" role="group" aria-label="Period">${[7, 28].map((n) => h`<button data-do="period" data-id="${n}" aria-pressed="${n === PERIOD}">${n} days</button>`)}</div><div class="big">${money(sum(ds, "now"))}</div><div class="quiet small">Before GST, ${span(p.from, p.to)}, ${many(p.traded, "trading day")}</div><div style="margin-top:6px">${change({ ...p, departments: ds })}</div>
+      ${only ? "" : h`<div class="bars" role="img" aria-label="Sales each day for 14 days, to ${day(d.sales.to)}. Highest ${money(max)}.">${d.sales.daily.map((x) => new Html(`<i class="${x.sales == null ? "none" : ""}" style="height:${Math.max(2, Math.round((+x.sales || 0) / max * 92))}px" title="${esc(day(x.date) + ": " + (x.sales == null ? "no sales" : money(x.sales)))}"></i>`))}</div><div class="axis"><span>${day(d.sales.daily[0].date)}</span><span>${day(d.sales.to)}</span></div>`}</div>
+      ${only ? "" : byDept(ds, [["Sales", (x) => money(x.now)], ["Change", (x) => fair(p) ? diff(x.now, x.before) : "–"]])}`; },
+  labour: (d, only) => { const l = d.labour; if (!l) return none("Not available."); const ok = !l.missing && l.days > 0, okB = !l.before_missing && l.before_days === l.days, ds = (l.departments ?? []).filter((x) => !only || x.department === only), s = only ? ds[0]?.sales : l.sales, bs = only ? ds[0]?.before_sales : l.before_sales, cost = sum(ds, "cost");
+    return h`<div class="pad"><div class="big">${ok ? pct(share(cost, s)) : "Not available"}</div><div class="quiet small">Labour as a share of sales, ${span(l.from, l.to)}</div><div class="small" style="margin-top:6px">${ok ? h`${money(cost)} of ${money(s)}. ${okB ? `Was ${pct(share(sum(ds, "before_cost"), bs))} the week before.` : "The week before isn’t complete enough to compare."}` : `${many(l.missing, "trading day")} has no labour recorded.`}</div></div>
+      ${only ? "" : byDept(ds, [["Hours", (x) => x.hours ?? "–"], ["Cost", (x) => money(x.cost)], ["Of sales", (x) => ok && share(x.cost, x.sales) != null ? pct(share(x.cost, x.sales)) : "–"]])}<div class="pad small quiet" style="padding-top:12px">Costs as recorded from Deputy. Labour records stop at ${day(l.to)}.</div>`; },
+  margin: (d, only) => { const m = d.margin; if (!m) return none("Not available. No complete week yet."); const ds = (m.departments ?? []).filter((x) => !only || x.department === only), gp = (x, b = "") => share(x[b + "costed"] - x[b + "cost"], x[b + "costed"]);
+    return h`${byDept(ds, [["Margin", (x) => x.costed == null || x.cost == null ? "Not available" : pct(gp(x))], ["Week before", (x) => x.before_costed == null || x.before_cost == null ? "–" : pct(gp(x, "before_"))], ["Sales with a cost", (x) => x.costed == null ? "–" : pct(share(x.costed, x.sales))]])}<div class="pad small quiet" style="padding-top:12px">Estimate for ${span(m.from, m.to)}, from items with a known cost. The rest of the sales aren’t in it.</div>`; },
+  spend: (d, only) => { const s = d.spend; if (!s) return none("Not available."); const ds = (s.departments ?? []).filter((x) => !only || x.department === only);
+    return h`<div class="pad"><div class="big">${money(sum(ds, "now"))}</div><div class="quiet small">Stock bills before GST, dated ${span(s.from, s.to)}</div><div style="margin-top:6px">${diff(sum(ds, "now"), sum(ds, "before"), false)} <span class="quiet small">on ${span(s.before_from, s.before_to)}</span></div></div>${only ? "" : byDept(ds, [["Last 28 days", (x) => money(x.now)], ["28 days before", (x) => money(x.before)]])}
+      <div class="pad small quiet" style="padding-top:12px">Recent bills may not be in Xero yet, so the latest days can read low.${+s.future?.amount ? ` Bills dated after today (${money(+s.future.amount)}) are left out.` : ""}</div>`; } };
+const SOURCES = [["square", "Square sales", 75 * 60e3], ["summaries", "Sales summaries", 2 * 3600e3], ["deputy", "Deputy hours", 26 * 3600e3], ["xero", "Xero bills", 26 * 3600e3]];
+PAGE.performance = () => h`${head("Performance", "Each figure shows the dates it really covers.")}<div class="two"><div class="stack">${part("performance", "Sales", (d) => PERF.sales(d))}${part("performance", "Stock spend", (d) => PERF.spend(d))}</div>
+  <div class="stack">${part("performance", "Labour", (d) => PERF.labour(d))}${part("performance", "Margin on items", (d) => PERF.margin(d))}${part("performance", "How fresh is this?", (d) => SOURCES.map(([k, t, max]) => { const at = d.sources[k], old = !at || Date.parse(d.as_of) - Date.parse(at) > max; return row(t, at ? "Last updated " + when(at) : "No successful update found", h`<span class="pill ${old ? "warn" : "ok"}">${old ? "Behind" : "Up to date"}</span>`); }))}</div></div>`;
+
+// ---------- one department
+PAGE.department = (arg) => { const k = Object.hasOwn(DEPT, arg) && arg !== "Not allocated" ? arg : "Cafe", mine = (d) => deptOf(d) === k, open = (x) => mine(x) || !deptOf(x), t = todayParts(open);
+  return h`${head(DEPT[k], k === "Gift & Garden" ? "Gift and Garden are shown together, because labour isn’t split between them." : "")}
+  <div class="seg">${Object.keys(DEPT).slice(0, 3).map((d) => h`<a href="#department/${encodeURIComponent(d)}"${d === k ? h` aria-current="page"` : ""}>${DEPT[d]}</a>`)}</div>
+  <div class="two"><div class="stack">${part("performance", "Sales", (d) => PERF.sales(d, k))}${part("performance", "Labour", (d) => PERF.labour(d, k))}${part("performance", "Margin on items", (d) => PERF.margin(d, k))}${part("performance", "Stock spend", (d) => PERF.spend(d, k))}</div>
+  <div class="stack">${part("requests", "Requests", (d) => { const l = [...d.shop.filter((r) => mine(r.department) || (k === "Grocer" && !deptOf(r.department))).map(shopReq), ...(k === "Cafe" ? d.kitchen.map(kitReq) : [])]; return l.length ? l : none("Nothing asked for."); })}
+  ${k === "Gift & Garden" ? "" : part("deliveries", "Deliveries, next 3 days", (d) => { if (!d.days) return none("No delivery schedule has been loaded."); const l = d.days.slice(0, 3).flatMap((x) => x.deliveries.filter((y) => !y.lines.length || y.lines.some((i) => !i.area || deptOf(i.area) === k)).map((y) => row(h`<b style="font-weight:600">${y.supplier}</b> · ${day(x.date)}`, y.why, h`<span class="pill ${DAYS[y.status][0]}">${DAYS[y.status][1]}</span>`, "#deliveries"))); return l.length ? l : none(k === "Grocer" ? "Nothing on the shared schedule. Most shop suppliers only have usual days." : "Nothing expected."); })}
+  ${t.questions}${t.jobs}${t.notes}${t.waste}
+  ${part("team", "Last finished day", (d) => { const x = d.days[0]; if (!x) return none("No shifts have been imported."); const s = x.shifts.filter((y) => y.department === k); return h`${row(day(x.date), `${many(s.length, "shift")}, ${s.some((y) => y.hours == null) ? "some hours missing" : (sum(s, "hours") ?? 0).toFixed(1) + " hours"}`, "", "#team")}`; })}</div></div>`; };
+
+// ---------- settings
+const schedLine = (s) => s.has_schedule ? [s.order_days && "Order " + s.order_days.join(", "), s.cutoff_local && "by " + s.cutoff_local, s.delivery_days && "Delivers " + s.delivery_days.join(", "), s.order_channel && HOW[s.order_channel]].filter(Boolean).join(" · ") || "Nothing filled in" : "No schedule yet";
+const TABS = [["devices", "Devices"], ["staff", "Staff names"], ["jobs", "Repeating jobs"], ["schedules", "Supplier days"], ["music", "Music"], ["access", "This device"]];
+const SET = {
+  devices: () => part("settings", "Staff iPads", (d) => h`${d.devices.length ? d.devices.map((x) => h`<div class="row"><div class="grow"><b style="font-weight:600">${x.name ?? "Unnamed iPad"}</b> ${x.off ? h`<span class="pill bad">Turned off</span>` : x.locked ? h`<span class="pill warn">Locked</span>` : ""} ${x.buyer_until ? h`<span class="pill warn">Ordering open until ${tShort(new Date(x.buyer_until))}</span>` : ""}
+      <div class="sub">Opens ${OPENS[x.opens] ?? "Home"} · ${x.apps.map((a) => a === "shop" ? "Shop" : "Café and kitchen").join(" and ")} · ${x.pin ? "PIN set" : "No PIN"}</div><div class="sub">Last used ${when(x.last_seen)}</div>${x.off ? "" : h`<div class="acts">${btn("Change", "dev-save", x.id)}${x.locked ? "" : btn("Lock", "dev-lock", x.id)}${btn("Turn off", "dev-off", x.id, "danger")}</div>`}</div></div>`) : none("No iPads are paired with Home yet.")}<div class="row"><div class="grow sub">iPads that still use the older staff app icon share one key and aren’t listed here. No iPad, PIN or buyer code can open this owner page.</div></div>`),
+  staff: () => part("settings", "Names in the shop app", (d) => h`${d.staff.map((n) => h`<div class="row"><div class="grow">${n}</div>${n === "Josh" || d.staff.length < 2 ? "" : btn("Remove", "staff-remove", n, "danger")}</div>`)}<div class="row"><div class="grow"><div class="acts" style="margin:0">${btn("Add a name", "staff-add", "", "go1")}</div><div class="sub" style="margin-top:10px">Names only show who did a job. They don’t give access, and they aren’t timekeeping. The café and kitchen app keeps its own ${many(d.kitchen_staff?.length ?? 0, "name")} in its schedule.</div></div></div>`),
+  jobs: () => part("settings", "Repeating jobs", (d) => h`${d.repeating.length ? d.repeating.map((j) => h`<div class="row"><div class="grow">${j.body}<div class="sub">${[(j.weekdays ?? []).map((w) => WEEK[w - 1]).join(", ") + (j.repeat === "fortnightly" ? ", every 2 weeks" : ""), deptName(j.department) ?? "Everyone", j.supplier, j.end_on && "Ends " + day(j.end_on)].filter(Boolean).join(" · ")}</div></div>${btn("Stop", "job-stop", j.id, "danger")}</div>`) : none("No repeating jobs yet.")}<div class="row"><div class="grow"><div class="acts" style="margin:0">${btn("Add a repeating job", "job-add", "", "go1")}</div><div class="sub" style="margin-top:10px">Shows on the shop calendar and Today for staff.</div></div></div>`),
+  schedules: () => part("settings", "Shop supplier days", (d) => h`${d.schedules.map((s) => h`<div class="row"><div class="grow"><b style="font-weight:600">${s.save_as}</b> ${s.schedule_confirmed_on ? "" : h`<span class="pill warn">Never confirmed</span>`}<div class="sub">${schedLine(s)}${s.schedule_confirmed_on ? " · Checked " + day(s.schedule_confirmed_on) : ""}</div></div>${btn("Change", "sched", s.save_as)}</div>`)}<div class="row"><div class="grow sub">For the shop calendar. The café and kitchen schedule is separate and doesn’t change from here. Nothing here places an order.</div></div>`),
+  music: () => part("settings", "Music for staff", (d) => h`${row(d.playlist ?? "No playlist chosen", "Your choice only. Sonos isn’t connected, so this is saved but nothing plays from it yet.", btn(d.playlist ? "Change" : "Choose", "playlist", ""))}<div class="row"><div class="grow sub">When it’s connected, staff will get play, pause, next and volume. They won’t be able to change the playlist.</div></div>`),
+  access: () => h`<section class="card"><header><h2>Owner access on this device</h2></header><div class="pad"><p class="quiet">This removes the owner key from this browser, for this page and the staff app’s Josh tab. You’ll need your set-up link to open it again.</p><div class="acts">${btn("Remove owner access", "forget", "", "danger")}</div></div></section>` };
+PAGE.settings = (arg) => { const at = Object.hasOwn(SET, arg) ? arg : "devices"; return h`${head("Settings")}<div class="seg">${TABS.map(([k, t]) => h`<a href="#settings/${k}"${k === at ? h` aria-current="page"` : ""}>${t}</a>`)}</div>${SET[at]()}`; };
+PAGE.more = () => h`${head("More")}<section class="card">${["email", "performance", "department", "team", "settings"].map((n) => row(VIEWS[n], { email: "What suppliers sent and changed", performance: "Sales, labour, margin and spend", department: "Café & Kitchen, Grocer, Gift & Garden", team: "Finished shifts from Deputy", settings: "iPads, names, jobs and supplier days" }[n], "", "#" + n))}${row("Staff app", "Your Josh tab and everything staff see", "", STAFF_APP)}</section>`;
+
+// ---------- changes: fill in (if needed), look at what will change, then save. Same op id until there's a clear answer.
+const field = (f) => { const id = "f-" + f.name; return f.type === "checks" ? h`<fieldset class="f"><legend>${f.label}</legend><div class="chips">${f.options.map(([v, t]) => h`<label><input type="checkbox" name="${f.name}" value="${v}"${(f.value ?? []).includes(v) ? h` checked` : ""}><span>${t}</span></label>`)}</div></fieldset>`
+  : h`<label class="f"><span>${f.label}</span>${f.type === "select" ? h`<select name="${f.name}">${f.options.map(([v, t]) => h`<option value="${v}"${v === (f.value ?? "") ? h` selected` : ""}>${t}</option>`)}</select>` : f.type === "textarea" ? h`<textarea name="${f.name}" maxlength="${f.max}">${f.value ?? ""}</textarea>` : h`<input name="${f.name}" type="${f.type ?? "text"}" maxlength="${f.max ?? 120}" autocomplete="off" value="${f.value ?? ""}">`}</label>`; };
+function open(spec) { D = { spec, step: spec.fields ? "form" : "review", go: spec.fields ? null : spec }; drawDlg(); if (!$("dlg").open) $("dlg").showModal(); }
+function drawDlg() {
+  const { spec, step, go, busy, msg, done } = D, danger = (go ?? spec).danger;
+  $("dlg").innerHTML = h`<form class="dlg" id="dlg-form" novalidate><h2 id="dlg-title">${step === "form" ? spec.title : go.title ?? spec.title}</h2>${step === "form" ? h`${spec.intro ? h`<p class="quiet">${spec.intro}</p>` : ""}${spec.fields.map((f) => field({ ...f, value: D.vals ? D.vals[f.name] : f.value }))}`
+    : h`<dl>${go.lines.map(([k, a, b]) => h`<div><dt>${k}</dt><dd>${b === undefined ? a : h`<s>${a || "Nothing"}</s> → ${b || "Nothing"}`}</dd></div>`)}</dl>${go.note ? h`<p class="quiet">${go.note}</p>` : ""}`}
+    ${msg ? h`<div class="note ${done ? "" : "bad"}" role="alert" style="margin-top:14px">${msg}</div>` : ""}
+    <div class="acts"><button type="button" class="btn" data-do="dlg-${step === "review" && spec.fields && !done && !D.unsure ? "back" : "close"}"${busy ? h` disabled` : ""}>${done ? "Close" : step === "review" && spec.fields && !D.unsure ? "Back" : "Cancel"}</button>${done ? "" : h`<button class="btn go1 ${danger && step === "review" ? "danger" : ""}"${busy ? h` disabled` : ""}>${busy ? "Saving…" : D.unsure ? "Try again" : step === "form" ? "Next" : go.yes ?? "Save"}</button>`}</div></form>`;
+}
+function values() { const v = {}, fd = new FormData($("dlg-form")); for (const f of D.spec.fields) v[f.name] = f.type === "checks" ? fd.getAll(f.name) : String(fd.get(f.name) ?? "").trim(); return v; }
+async function step() {
+  if (D.busy) return;
+  if (D.step === "form") { D.vals = values(); const r = D.spec.check(D.vals); if (r.error) { D.msg = r.error; return drawDlg(); } D.go = r; D.step = "review"; D.msg = null; D.op = null; return drawDlg(); }
+  const mine = D; D.op ??= crypto.randomUUID(); D.busy = true; D.msg = null; drawDlg();
+  const r = await call("/act", { op_id: D.op, action: mine.spec.action, body: mine.go.body });
+  if (!r || D !== mine) return;
+  mine.busy = false;
+  const again = [...new Set([...mine.spec.panels, "decisions"])];
+  if (r.status === 200 && r.body?.ok) { D = null; $("dlg").close(); $("dlg").textContent = ""; toast(mine.spec.said ?? "Saved"); return again.forEach((n) => load(n, true)); }
+  mine.unsure = r.status === 0 || r.status >= 500;
+  mine.msg = mine.unsure ? "No clear answer, so this may or may not have saved. Try again. It can’t save twice." : r.body?.error ?? "That didn’t save.";
+  if (r.status === 409 || r.status === 404) { mine.done = true; again.forEach((n) => load(n, true)); }
+  else if (!mine.unsure) mine.op = null;
+  drawDlg();
+}
+function toast(t) { const el = $("toast"); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 3500); }
+const data = (p) => P[p]?.data;
+const days = (list) => (list ?? []).join(", ");
+const DO = {
+  start: () => start(), refresh: () => need(true), reload: (ids) => ids.split(",").forEach((n) => PANELS.includes(n) && load(n, true)), period: (n) => { PERIOD = +n; draw(); },
+  "dlg-close": () => { const unsure = D?.unsure, ps = D?.spec.panels; D = null; $("dlg").close(); $("dlg").textContent = ""; if (unsure) [...ps, "decisions"].forEach((n) => load(n, true)); },
+  "dlg-back": () => { D.step = "form"; D.msg = null; drawDlg(); },
+  shop(id, to) { const r = data("requests")?.shop.find((x) => String(x.id) === id); if (!r) return; open({ title: { on_order: "Mark as on order?", received: "Mark as received?", cancelled: "Not needed?", open: "Put back to asked for?" }[to], danger: to === "cancelled", yes: STATUS[to] === "Cancelled" ? "Not needed" : "Save", action: "shop_request", panels: ["requests"], said: "Saved. Staff can see it now.",
+    lines: [["Item", r.name + (r.qty_hint ? ", " + r.qty_hint : "")], ["Status", STATUS[r.status], STATUS[to]]], note: to === "on_order" ? "This only marks it for staff. It doesn’t send an order." : to === "open" ? "" : "It comes off the staff list. That can’t be undone from here.", body: { id: r.id, expect: r.status, to } }); },
+  kit(id, act) { const r = data("requests")?.kitchen.find((x) => String(x.id) === id); if (!r) return; open({ title: { ordered: "Mark as ordered?", remove: "Remove from the list?", undo: "Put back on the list?" }[act], danger: act === "remove", yes: act === "remove" ? "Remove" : "Save", action: "kitchen_request", panels: ["requests"], said: "Saved. The kitchen iPads can see it.",
+    lines: [["Item", r.item + (r.qty ? ", " + r.qty : "")], ...r.also.map((a) => [a.by + " also asked", a.qty ?? "No amount given"]), ["Status", r.status === "open" ? "On the list" : "Ordered", { ordered: "Ordered", remove: "Removed", undo: "On the list" }[act]]], note: act === "ordered" ? "This only marks it for staff. It doesn’t send an order." : "", body: { id: r.id, version: r.version, do: act } }); },
+  answer(id) { const n = data("today")?.notes.find((x) => String(x.id) === id); if (!n) return; const q = n.body.replace(/^Ask Josh: /, ""); open({ title: "Answer " + n.created_by, intro: q, action: "question", panels: ["today"], said: "Answer left for staff",
+    fields: [{ name: "answer", label: "Your answer", type: "textarea", max: 200 }], check: (v) => ({ title: v.answer ? "Leave this answer?" : "Close without an answer?", yes: v.answer ? "Leave answer" : "Close question", lines: [["Question", q], ["Your answer", v.answer || "None"]],
+      note: v.answer ? "Staff see it as a heads-up on Today, and the question closes." : "The question closes and staff won’t see a reply.", body: { id: n.id, expect: n.body, answer: v.answer } }) }); },
+  note(id) { const n = data("today")?.notes.find((x) => String(x.id) === id); if (n) open({ title: "Mark this done?", yes: "Mark done", action: "note_done", panels: ["today"], lines: [["Note", n.body || n.item], ["Left by", n.created_by]], note: "It comes off the staff Today screen.", body: { id: n.id, expect: n.body } }); },
+  waste(op, to) { const w = data("today")?.waste.find((x) => x.op === op); if (w) open({ title: to === "Void" ? "Void this entry?" : "Mark as checked?", danger: to === "Void", yes: to === "Void" ? "Void" : "Mark checked", action: "waste", panels: ["today"], lines: [["Item", `${w.item}, ${w.qty} ${w.unit}`], ["Logged by", w.staff], ["Review", "Not reviewed", to]], note: "This can’t be changed afterwards. Square stock isn’t touched.", body: { op, decision: to } }); },
+  mail(id) { const m = data("email")?.review.find((x) => x.id === id); if (m) open({ title: "Mark as looked at?", yes: "Mark looked at", action: "mail_seen", panels: ["email"], lines: [["From", m.supplier ?? "Supplier not recognised"], ["Subject", m.subject ?? "No subject"], ["Why it’s here", m.reason]], note: "It comes off the iPads’ list too. The delivery schedule doesn’t change, so fix that separately if it needs it.", body: { id } }); },
+  dev(id, act) { const x = data("settings")?.devices.find((y) => y.id === id); if (!x) return; const name = x.name ?? "Unnamed iPad", base = { action: "device", panels: ["settings"] }, b = { id, tag: x.tag };
+    if (act === "lock") return open({ ...base, title: "Lock this iPad?", yes: "Lock", lines: [["iPad", name], ["Now", "Open", "Locked"]], note: x.pin ? "Staff need its PIN to open it again. Anything half typed there is lost." : "It has no PIN, so this will be refused.", body: { ...b, do: "lock" } });
+    if (act === "off") return open({ ...base, title: "Turn this iPad off?", danger: true, yes: "Turn off", lines: [["iPad", name], ["Access", "On", "Off"]], note: "It stops working straight away, and needs setting up again to come back.", body: { ...b, do: "off" } });
+    open({ ...base, title: "Change " + name, fields: [{ name: "name", label: "Name", value: x.name, max: 40 }, { name: "apps", label: "Can use", type: "checks", value: x.apps, options: [["kitchen", "Café and kitchen"], ["shop", "Shop"]] }, { name: "opens", label: "Opens at", type: "select", value: x.opens ?? "home", options: Object.entries(OPENS) }],
+      check: (v) => !v.name ? { error: "Give it a name." } : !v.apps.length ? { error: "Pick at least one app." } : (["grocer", "garden"].includes(v.opens) && !v.apps.includes("shop")) || (["cafe", "kitchen"].includes(v.opens) && !v.apps.includes("kitchen")) ? { error: "It can’t open at a place it isn’t allowed to use." }
+        : { title: "Save these changes?", lines: [["Name", x.name, v.name], ["Can use", x.apps.map((a) => a === "shop" ? "Shop" : "Café and kitchen").join(", "), v.apps.map((a) => a === "shop" ? "Shop" : "Café and kitchen").join(", ")], ["Opens at", OPENS[x.opens] ?? "Home", OPENS[v.opens]]], body: { ...b, do: "save", ...v } } }); },
+  staff(name, act) { const names = data("settings")?.staff; if (!names) return; const base = { action: "staff", panels: ["settings"] };
+    if (act === "remove") return open({ ...base, title: "Remove this name?", danger: true, yes: "Remove", lines: [["Name", name]], note: "Staff can’t pick it any more. Past notes keep it.", body: { do: "remove", name, expect: names } });
+    open({ ...base, title: "Add a name", fields: [{ name: "name", label: "First name", max: 40 }], check: (v) => !v.name || /[,<>]/.test(v.name) ? { error: "Type a name without commas." } : { title: "Add this name?", yes: "Add", lines: [["Name", v.name]], note: "Staff can pick it in the shop app within about a minute.", body: { do: "add", name: v.name, expect: names } } }); },
+  job(id, act) { if (act === "stop") { const j = data("settings")?.repeating.find((x) => String(x.id) === id); if (j) open({ title: "Stop this job?", danger: true, yes: "Stop", action: "job_stop", panels: ["settings", "today"], lines: [["Job", j.body]], note: "It stops showing from now on. Past days keep it.", body: { id: j.id, expect: j.body } }); return; }
+    open({ title: "Add a repeating job", action: "job_add", panels: ["settings", "today"], fields: [{ name: "body", label: "Job", type: "textarea", max: 280 }, { name: "weekdays", label: "Days", type: "checks", options: WEEK.map((w, i) => [String(i + 1), w]) }, { name: "repeat", label: "How often", type: "select", options: [["weekly", "Every week"], ["fortnightly", "Every 2 weeks"]] },
+      { name: "department", label: "For", type: "select", options: [["", "Everyone"], ["Cafe", "Café"], ["Grocer", "Grocer"], ["Gift Store", "Gift Store"], ["Garden", "Garden"]] }, { name: "start", label: "First day", type: "date", value: todayMel() }, { name: "end", label: "Last day (leave empty for no end)", type: "date" }],
+      check: (v) => !v.body ? { error: "Type the job." } : !v.weekdays.length ? { error: "Pick at least one day." } : !v.start || v.start < todayMel() ? { error: "The first day has to be today or later." } : v.end && v.end < v.start ? { error: "The last day is before the first." }
+        : { title: "Add this job?", yes: "Add", lines: [["Job", v.body], ["Days", v.weekdays.map((w) => WEEK[w - 1]).join(", ") + (v.repeat === "fortnightly" ? ", every 2 weeks" : ", every week")], ["For", deptName(v.department) || "Everyone"], ["From", day(v.start) + (v.end ? " to " + day(v.end) : ", no end")]], body: { kind: "reminder", body: v.body, weekdays: v.weekdays.map(Number), repeat: v.repeat, department: v.department || null, supplier: null, start: v.start, end: v.end || null } } }); },
+  sched(name) { const s = data("settings")?.schedules.find((x) => x.save_as === name); if (!s) return; const wk = WEEK.map((w) => [w, w]);
+    open({ title: name, intro: "Leave anything you don’t know empty.", action: "schedule", panels: ["settings", "deliveries"], fields: [{ name: "order_days", label: "Order days", type: "checks", value: s.order_days, options: wk }, { name: "cutoff_local", label: "Order by", type: "time", value: s.cutoff_local }, { name: "delivery_days", label: "Delivery days", type: "checks", value: s.delivery_days, options: wk },
+      { name: "order_channel", label: "How we order", type: "select", value: s.order_channel, options: [["", "Not known"], ...Object.entries(HOW)] }, { name: "standing_order_note", label: "Standing order note", type: "textarea", max: 300, value: s.standing_order_note }, { name: "sure", label: "Checked", type: "checks", options: [["yes", "I’ve checked this with the supplier today"]] }],
+      check(v) { const to = { order_days: v.order_days.length ? v.order_days : null, cutoff_local: v.cutoff_local || null, delivery_days: v.delivery_days.length ? v.delivery_days : null, order_channel: v.order_channel || null, standing_order_note: v.standing_order_note || null, ...(v.sure.length ? { schedule_confirmed_on: todayMel() } : {}) };
+        const label = { order_days: "Order days", cutoff_local: "Order by", delivery_days: "Delivery days", order_channel: "How we order", standing_order_note: "Standing order note", schedule_confirmed_on: "Checked with supplier" }, say = (k, x) => k === "order_channel" ? HOW[x] : k === "schedule_confirmed_on" ? x && day(x) : Array.isArray(x) ? days(x) : x;
+        const keys = Object.keys(to).filter((k) => JSON.stringify(to[k]) !== JSON.stringify(s[k] ?? null)); if (!keys.length) return { error: "Nothing has changed." };
+        return { title: "Save " + name + "?", lines: keys.map((k) => [label[k], say(k, s[k]) ?? "", say(k, to[k]) ?? ""]), note: "Changes the shop calendar only. It doesn’t order anything or tell the supplier.", body: { supplier: name, set: Object.fromEntries(keys.map((k) => [k, to[k]])), expect: Object.fromEntries(keys.map((k) => [k, s[k] ?? null])) } }; } }); },
+  playlist() { const now = data("settings")?.playlist ?? null; open({ title: "Playlist for staff", action: "playlist", panels: ["settings"], fields: [{ name: "name", label: "Playlist name", value: now, max: 120 }], check: (v) => !v.name ? { error: "Type the playlist’s name." } : { title: "Save this choice?", lines: [["Playlist", now, v.name]], note: "Nothing plays from this yet. Sonos isn’t connected.", body: { name: v.name, expect: now } } }); },
+  forget() { open({ title: "Remove owner access?", danger: true, yes: "Remove", local: true, action: "", panels: [], lines: [["This browser", "Owner", "No owner access"]], note: "You’ll need your set-up link to come back." }); } };
+
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-do]"); if (!b || b.disabled) return; e.preventDefault(); const name = b.dataset.do, id = b.dataset.id ?? "";
+  if (Object.hasOwn(DO, name)) return DO[name](id); const [a, ...rest] = name.split("-"); if (Object.hasOwn(DO, a)) DO[a](id, rest.join("-")); });
+document.addEventListener("submit", async (e) => { e.preventDefault();
+  if (e.target.id === "dlg-form") { if (D?.spec.local) { try { localStorage.removeItem("pd_owner"); } catch { } return lost("Owner access was removed from this device."); } return step(); }
+  if (e.target.id === "link") { const key = $("paste").value.match(/(?:owner=|^\s*)([0-9a-f]{48})(?![0-9a-f])/)?.[1]; if (!key) { $("link-msg").textContent = "That isn’t your owner link. It has “owner=” in it."; return; }
+    const why = await start(key, true); if (why) { gate("This page is only for Josh’s own phone and computer. Paste your set-up link to open it."); $("link-msg").textContent = why === "offline" ? "No answer from the server. Check the connection and try again." : "That link doesn’t give owner access."; } } });
+$("dlg").addEventListener("cancel", (e) => { e.preventDefault(); if (D && !D.busy) DO["dlg-close"](); });
+addEventListener("hashchange", () => { if (!KEY) return; draw(); need(); scrollTo(0, 0); $("main").focus({ preventScroll: true }); });
+// The key was removed or changed in another tab, or this became a shared iPad
+addEventListener("storage", (e) => { if (e.key === null || e.key === "pd_owner" || e.key === "staff_home") start(); });
+// Leaving the page: nothing is left behind for the Back button
+addEventListener("pagehide", () => { clear(); KEY = null; });
+addEventListener("pageshow", (e) => { if (e.persisted) start(); });
+// Out of sight: covered straight away, so the app switcher shows nothing. Back after a minute: checked again before it's uncovered.
+async function recheck() {
+  $("cover").innerHTML = h`<div role="status">Checking owner access…</div>`;
+  const r = await call("/who");
+  if (!r) return;
+  if (r.status === 200 && r.body?.owner) { $("cover").hidden = true; return need(); }
+  $("cover").innerHTML = h`<div><h2>Can’t check owner access</h2><p class="quiet" style="margin:8px 0 18px">Check the connection. Anything you were typing is still here.</p><button class="btn go1" data-do="recheck">Try again</button></div>`;
+}
+DO.recheck = recheck;
+document.addEventListener("visibilitychange", () => {
+  if (!KEY) return;
+  if (document.hidden) { HID = Date.now(); $("cover").textContent = ""; $("cover").hidden = false; if ($("dlg").open) $("dlg").style.visibility = "hidden"; return; }
+  $("dlg").style.visibility = "";
+  if (readKey() !== KEY || HOME_DEVICE()) return start();
+  if (Date.now() - HID < RECHECK) { $("cover").hidden = true; return; }
+  recheck();
+});
+// Left open on a desk: ask again every five minutes, so turned-off access clears the screen by itself
+setInterval(async () => { if (KEY && !document.hidden && Date.now() - SEEN > FRESH) await call("/who"); }, 60e3);
+(function () { const m = location.hash.match(/^#owner=([0-9a-f]{48})$/); if (m) { history.replaceState(null, "", location.pathname); if (!HOME_DEVICE()) return start(m[1], true).then((why) => why && gate("That link didn’t open the owner page. Check the connection, then paste it here.")); } start(); })();
+</script>
+</body>
+</html>
