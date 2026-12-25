@@ -37,7 +37,7 @@ const cards = () => [
     tasks: [{ id: 301, kind: 'tag', status: 'open', age_days: 9, info: { name: 'Practice item', old: 1, new: 2, per: 'each' } }] }];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-async function app(method, path, body) {
+export async function app(method, path, body) {
   const [p, qs] = path.split('?'); const q = new URLSearchParams(qs || '');
   if (method !== 'GET') log.push({ at: new Date().toISOString(), method, path, body });
   if (p === '/today') return [200, { ok: true, parts: {} }];
@@ -105,7 +105,7 @@ async function app(method, path, body) {
 }
 
 const types = { '.html': 'text/html', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.json': 'application/json' };
-http.createServer(async (req, res) => {
+if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async (req, res) => {
   const url = new URL(req.url, base);
   const send = (status, obj, type = 'application/json') => { res.writeHead(status, { 'content-type': type, 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }); res.end(type === 'application/json' ? JSON.stringify(obj) : obj); };
   if (req.method === 'OPTIONS') return send(204, '', 'text/plain');

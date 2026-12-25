@@ -24,6 +24,7 @@ export function createClient() { return globalThis.__SB; }
   globalThis.__SB = {
     from: (t) => q(t === 'app_config' ? { value: globalThis.__CFG } : null),
     rpc: async (fn, args) => {
+      if (fn === 'staff_shop_pass') return { data: false, error: null };   // v56: not a staff Home pass either
       calls.push(fn);
       // 17 Dec (Codex): stub the RPCs the routes really call, so every normal part is a genuine 200: /shift reads
       // shift_label_board (not shift_handover), calendar_range answers {http, body}, /deliveries also reads job ages.

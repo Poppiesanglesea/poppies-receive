@@ -1,7 +1,7 @@
 {
-  "build": "delivery-app v52.1 2026-12-19 help: deliveries to finish oldest first",
+  "build": "delivery-app v56 2026-12-25 staff Home passes",
   "source_sha": {
-    "index": "cf076ec780bed934b9ff9d3505be7ff49d8358005d2ed5589481078d10467d24",
+    "index": "e28a5048746036fb3872b612a3129a2814f8251ebd1b1f01b7c1e8192e99bcc6",
     "auth": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -17,10 +17,11 @@
     "help": "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72",
     "help_guide": "3c795da57d1fd1731878d16884b44510c839ec1bbe95e40f9aa1e450877382d3",
     "item_sales": "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566",
-    "attention": "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9"
+    "attention": "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9",
+    "staff_pass": "ef7eeef7c035526c5670863ffab779a7a40c972cfcbc4ff879705752b5392fed"
   },
   "file_sha256": {
-    "index.ts": "f0cd82a627f5b515a4cdf8c83133d6e8e8afb00d4bdd3951cb79b73268fec504",
+    "index.ts": "dd053bebfa7bd4213b6d4c88b6775960a59e0743d49b078eb6d6dd707a0ff453",
     "auth.ts": "1c3f2f3fbdcffb50d150df19e7aef3c67cc6292d9d8a09e37ccd235c63e52331",
     "receipts.ts": "807e2d3acd918688254723e2749637f8e9c405f2efc4f8ae05f1dab20003610f",
     "tags.ts": "0866c0de5065b546c54c8211853388e3316ec5fa4d297f70f12f30c2ed340c3d",
@@ -36,6 +37,7 @@
     "help.ts": "fcd6cbfdf92c96d3ad0713f1ce463b1bb641b8074dc0babcf86a7eca806ddf72",
     "help-guide.ts": "3c795da57d1fd1731878d16884b44510c839ec1bbe95e40f9aa1e450877382d3",
     "item-sales.ts": "18c6c610057377e6a12e9a71cfbae4cce56f2f5de0455f135e10760290cbc566",
-    "attention.ts": "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9"
+    "attention.ts": "9046e7aab114e7df520b00bb7dd6d5f0ac7d7aebf500abd1cffce812b848c0d9",
+    "staff-pass.ts": "ef7eeef7c035526c5670863ffab779a7a40c972cfcbc4ff879705752b5392fed"
   }
 }

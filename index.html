@@ -404,6 +404,7 @@ html{scroll-padding-top:calc(88px + env(safe-area-inset-top));scroll-padding-bot
   .invoice-lines input{min-width:0;width:100%;padding:8px;font-size:16px!important}
 }
 /* Help chat (v49 draft, 15 Dec 2026): an overlay, so the screen underneath (and any half-filled form) is never redrawn */
+#staff-home{margin-right:16px;flex:none}#staff-home + .brand{margin-right:auto}
 .head-actions{display:flex;gap:8px;align-items:center}
 header button.help-btn::before{display:none}
 header button.help-btn{border-color:var(--brand);color:var(--brand);font-weight:600}
@@ -433,7 +434,7 @@ header button.help-btn{border-color:var(--brand);color:var(--brand);font-weight:
 </style>
 </head>
 <body>
-<header><div class="brand"><img class="mark" src="icons/icon-192.png" alt="" aria-hidden="true"><h1>Grocer<small>Poppie’s Anglesea</small></h1></div><div class="head-actions"><button id="help-btn" class="help-btn hidden" onclick="helpOpen()" aria-haspopup="dialog">Help</button><button id="home-btn" class="hidden" onclick="goTab('today')">Home</button></div></header>
+<header><button id="staff-home" class="hidden" onclick="staffHome()">Home</button><div class="brand"><img class="mark" src="icons/icon-192.png" alt="" aria-hidden="true"><h1 id="area-name">Grocer<small>Poppie’s Anglesea</small></h1></div><div class="head-actions"><button id="help-btn" class="help-btn hidden" onclick="helpOpen()" aria-haspopup="dialog">Help</button><button id="home-btn" class="hidden" onclick="goTab('today')">Home</button></div></header>
 <div id="busy" style="max-width:960px;margin:0 auto;padding:0 24px"></div><main id="app"></main>
 <nav id="tabs" aria-label="Sections"><button id="tab-today" onclick="goTab('today')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="m9 15.5 2 2 4-4"/></svg>Today</button><button id="tab-deliveries" onclick="goTab('deliveries')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v10H2z"/><path d="M14 9h4l4 4v3h-8"/><circle cx="6" cy="17.5" r="2"/><circle cx="18" cy="17.5" r="2"/></svg>Deliveries</button><button id="tab-find" onclick="goTab('find')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Find</button><button id="tab-stock" onclick="goTab('stock')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></svg>Stock</button><button id="tab-josh" class="hidden" onclick="goTab('josh')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>Josh</button></nav>
 <div id="help-panel" onkeydown="if(event.key==='Escape') helpClose()" class="hidden" role="dialog" aria-modal="false" aria-labelledby="help-title"><div class="hp-head"><h2 id="help-title">Help</h2><div class="row" style="margin:0;gap:8px"><button class="secondary small" onclick="helpReset(true)">New question</button><button class="secondary small" onclick="helpClose()">Close</button></div></div>
@@ -448,12 +449,40 @@ const API_OWNER_SETUP = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/o
 const API_OWNER_PUSH = "https://xcolpextsojdtbfscvse.supabase.co/functions/v1/owner-push";  // Josh's iPhone alerts (owner key only)
 const DEPTS = ["Garden","Gift Store","Grocer"];
 // one-time device setup: open .../#key=<device key> on the shop iPad
-(function(){
+// Staff Home (25 Dec 2026): on a device that was set up there, this page asks for a short-lived pass instead of holding a key,
+// and never uses a key or owner key saved in this browser. Every other device works exactly as before.
+const HOME_AT = "../poppies-kitchen-ipad/", HOME = (() => { try { return JSON.parse(localStorage.getItem("staff_home")); } catch (e) { return null; } })();
+const AREA = HOME && location.hash === "#area=garden" ? "garden" : "grocer";
+if (!HOME) (function(){
   const m = location.hash.match(/key=([0-9a-f]{48})/), o = location.hash.match(/owner=([0-9a-f]{48})/);
   try { if (m) localStorage.setItem("pd_key", m[1]); if (o) localStorage.setItem("pd_owner", o[1]); } catch(e){}
   if (m || o) history.replaceState(null, "", location.pathname);
 })();
-let KEY = null, OWNER = null; try { KEY = localStorage.getItem("pd_key"); OWNER = localStorage.getItem("pd_owner"); } catch(e) {}
+let KEY = null, OWNER = null; try { if (HOME) KEY = sessionStorage.getItem("staff_pass"); else { KEY = localStorage.getItem("pd_key"); OWNER = localStorage.getItem("pd_owner"); } } catch(e) {}
+// Who this device is, for work saved on it. A pass changes every few hours, the device doesn't.
+const deviceTag = () => HOME ? "home-" + HOME.id : String(OWNER || KEY || "");
+let PASS_ASKED = null, SAVING = 0, TYPED = 0;   // one request for a pass at a time; saves on their way; the screen last typed on
+const toHome = () => { document.documentElement.hidden = true; location.replace(HOME_AT + "home/"); };
+// Resolves true when there's a pass. A locked, turned-off or not-allowed device goes back to Home.
+function staffPass() {
+  return PASS_ASKED ||= (async () => {
+    let b;
+    try { b = await (await import(HOME_AT + "pass.js")).pass(); } catch (e) { b = { code: "unsure" }; }
+    if (b.ok) { KEY = b.pass; try { sessionStorage.setItem("staff_pass", KEY); } catch (e) {} pilotStart(); return true; }
+    KEY = null; try { sessionStorage.removeItem("staff_pass"); } catch (e) {}
+    if (["locked", "not_paired", "not_allowed"].includes(b.code)) toHome();
+    return false;
+  })().finally(() => { PASS_ASKED = null; });
+}
+// Back to the staff Home. Asks first if anything would be lost; the count drafts on a delivery are kept on the device.
+function staffHome() {
+  if (S.sending || S.preparing) return homeScreen();   // says to wait
+  if (SAVING) return busyBanner("Saving. Wait a moment, then tap Home again.");
+  if (!allowStockExit()) return;
+  const photos = !!DRAFT || (S.photos.length && !S.receipt), check = S.receipt && document.getElementById("go");
+  if ((photos || check || editingShift() || TYPED === VIEW) && !confirm(photos ? "Photos you haven't sent will be lost. Leave anyway?" : "Leave without saving? What you've entered here will be lost.")) return;
+  DRAFT = null; S.photos = []; toHome();
+}
 let S = { dept: "Garden", supplier: null, photos: [], receipt: null };
 // Unsent photo set kept across Home, Recent deliveries and the idle timer. op is a durable upload id: the server
 // uses it as the receipt id, so sending the same set again can never create a second delivery.
@@ -487,10 +516,17 @@ async function api(path, opts = {}, base = API) {
       return { ok: x.status >= 200 && x.status < 300, status: x.status, body: x.body };
     }
   }
+  if (HOME && !KEY && !(await staffPass())) return { ok: false, status: 0, body: { error: "No connection. Check the wifi and try again." } };
+  const send = () => fetch(base + path, { ...fetchOpts, headers: { "content-type": "application/json", "x-device-key": KEY || "", ...(OWNER ? {"x-owner-key": OWNER} : {}) } });
+  if (!get) SAVING++;
   if (!get) readsChanged();   // a change: saved Today, shared reads and any read still on its way are out of date
-  try { r = await fetch(base + path, { ...fetchOpts, headers: { "content-type": "application/json", "x-device-key": KEY || "", ...(OWNER ? {"x-owner-key": OWNER} : {}) } }); }
+  try {
+    r = await send();
+    // The pass ran out. A 401 is answered before anything is read or saved, so the same request can safely go again once.
+    if (HOME && r.status === 401) { KEY = null; if (await staffPass()) r = await send(); }
+  }
   catch (e) { if (!get) readsChanged(); return { ok: false, status: 0, body: { error: "No connection. Check the wifi and try again." } }; }
-  finally { if (!get) readsChanged(); }   // again once the write has landed: a read that overlapped it may predate it
+  finally { if (!get) { SAVING--; readsChanged(); } }   // again once the write has landed: a read that overlapped it may predate it
   let b = await r.json().catch(() => null);
   if (!b || typeof b !== "object") b = {};
   if (r.status === 401) { noKey(); throw new Error("no key"); }
@@ -511,7 +547,7 @@ function readsChanged() {
   READ_GEN++; READS = new Map(); TODAY_B = null; DLV_AT = 0;
   try { localStorage.removeItem("pd_today"); } catch (e) {}
 }
-function readRole() { return (OWNER ? "o" + String(OWNER).slice(0, 6) : "d") + String(KEY || "").slice(0, 6); }
+function readRole() { return HOME ? deviceTag() : (OWNER ? "o" + String(OWNER).slice(0, 6) : "d") + String(KEY || "").slice(0, 6); }
 function readCopy(r, at = Date.now()) { return { ok: r.ok, status: r.status, at, body: r.body && typeof r.body === "object" ? JSON.parse(JSON.stringify(r.body)) : r.body }; }
 // A tapped Refresh always reads again (switching tabs and Back reuse a recent read; Refresh never does).
 function freshReads() { READ_GEN++; READS = new Map(); DLV_AT = 0; }
@@ -557,7 +593,9 @@ function loadErr(r, what, retryCall) {
   // Try again always reads again: a shared read from before the failure is never handed back as the retry's answer
   return `<div class="note err">${esc(msg)} <button class="secondary small" onclick="freshReads();${retryCall}">Try again</button></div>`;
 }
-function noKey(){ READ_GEN++; READS = new Map(); $(`<h2>This iPad isn't set up yet</h2><p>Ask Josh to open the setup link on this iPad once. After that it opens straight to the app.</p><p class="q">Opened from the home screen? Copy the setup link, paste it here and tap Set up.</p><input id="setup-link" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste setup link"><p id="setup-msg" class="q"></p><button class="primary" onclick="setupFromLink()">Set up</button>`); tabsShow(false, false); }
+function noKey(){ READ_GEN++; READS = new Map();
+  if (HOME) return $(`<div class="note err">Can't open the shop app right now. Check the internet, then try again. <button class="secondary small" onclick="homeScreen()">Try again</button></div>`);
+  $(`<h2>This iPad isn't set up yet</h2><p>Ask Josh to open the setup link on this iPad once. After that it opens straight to the app.</p><p class="q">Opened from the home screen? Copy the setup link, paste it here and tap Set up.</p><input id="setup-link" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste setup link"><p id="setup-msg" class="q"></p><button class="primary" onclick="setupFromLink()">Set up</button>`); tabsShow(false, false); }
 // Home-screen web apps on iPhone/iPad keep their own storage, separate from Safari, and have no address bar,
 // so the #key= setup link can't be opened inside them. Pasting the same link here stores the same keys.
 function setupFromLink(){
@@ -647,6 +685,7 @@ function goTab(t) {
 let idleT; function idle(){ clearTimeout(idleT); idleT = setTimeout(() => { if (!S.receipt && !editingShift()) { TAB = "today"; homeScreen(); } }, 15*60*1000); }
 async function homeScreen() {
   dryTrial=null; // Discard private owner calculations on Back, navigation or idle reset.
+  if (HOME && !KEY) { if (!document.getElementById("app").innerHTML) $(`<p class="muted" role="status">Opening…</p>`); if (!(await staffPass())) return noKey(); }
   if (!KEY && !OWNER) return noKey();
   if(S.sending||S.preparing){
     const status=document.getElementById("photo-count");
@@ -781,7 +820,7 @@ function showMatches(){ openDlvList(); }
 // Work in progress is kept on this device (localStorage), not only for this tab: iOS reloads a home-screen app after a
 // switch to Square or the camera, which clears sessionStorage and page memory. One entry per device key, 12 hours.
 const WIP_KEEP = 12 * 3600 * 1000;
-function wipDevice(){return (OWNER?"owner-":"staff-")+String(OWNER||KEY||"").slice(-8);}
+function wipDevice(){return (OWNER?"owner-":"staff-")+deviceTag().slice(-8);}
 function wipRead() {
   try {
     const w = JSON.parse(localStorage.getItem("pd_wip"));
@@ -1027,7 +1066,7 @@ function todayLoaders() {
 // The saved copy is written only from the newest bundle started (an older reply arriving late never overwrites a newer
 // one) and only if nothing was saved meanwhile (READ_GEN unchanged: a write in between means the reply may predate it).
 let TODAY_SEQ = 0, TODAY_SAVED_SEQ = 0;
-function todayWho() { return (OWNER ? "o" : "d") + String(KEY || "").slice(0, 6); }
+function todayWho() { return HOME ? deviceTag() : (OWNER ? "o" : "d") + String(KEY || "").slice(0, 6); }
 async function todayFetch(r, skip = []) {
   const gen = READ_GEN, seq = ++TODAY_SEQ;
   const res = await api(`/today?from=${r.from}&to=${r.to}` + (skip.length ? "&skip=" + skip.join(",") : ""), { inline: true });
@@ -1112,14 +1151,14 @@ async function deliveriesTab() {
 // for now; Gift Store is hidden for now. The last chip used is remembered on this device.
 const FIND_CHIPS = [{ id: "history", label: "Products" }, { id: "produce", label: "Produce" }, { id: "garden", label: "Garden" }, { id: "gift", label: "Gift Store", hidden: true }];
 function findChip() {
-  let c = null; try { c = localStorage.getItem("pd_find"); } catch (e) {}
+  let c = null; try { c = AREA === "garden" ? sessionStorage.getItem("pd_find_garden") || "garden" : localStorage.getItem("pd_find"); } catch (e) {}
   return FIND_CHIPS.some(x => x.id === c && !x.hidden) ? c : "produce";
 }
 function findChips() {
   const cur = findChip();
   return `<div class="row seg" id="find-chips">${FIND_CHIPS.filter(x => !x.hidden).map(x => `<button id="fc-${x.id}" class="${x.id === cur ? "primary" : "secondary"} small" onclick="findPick('${x.id}')">${esc(x.label)}</button>`).join("")}</div>`;
 }
-function findPick(id) { try { localStorage.setItem("pd_find", id); } catch (e) {} TAB = "find"; homeScreen(); }
+function findPick(id) { try { if (AREA === "garden") sessionStorage.setItem("pd_find_garden", id); else localStorage.setItem("pd_find", id); } catch (e) {} TAB = "find"; homeScreen(); }
 // History is bounded and filtered by the v42 server.
 let productRun;
 function clearHistoryResults(){productRun=null;document.getElementById('history-list').innerHTML='';document.getElementById('history-prices').innerHTML='';}
@@ -2471,13 +2510,14 @@ const dayFmt = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-AU", { we
 const monthFmt = (m) => new Date(m + "-01T00:00:00").toLocaleDateString("en-AU", { month: "long", year: "numeric" });
 // Tabs for Recent deliveries. "Cafe" is the stored department name; it is shown as "Café". A mixed invoice shows under
 // every department it has lines for. (DEPTS stays retail-only: it is also the New delivery department choice.)
-const RD_TABS = ["All", ...DEPTS, "Cafe"];
+const BOTH = "Garden and Gift";   // one button for the two, only when Home opened this page for them
+const RD_TABS = ["All", ...(AREA === "garden" ? [BOTH] : []), ...DEPTS, "Cafe"];
 const deptLabel = d => d === "Cafe" ? "Café" : d;
-function rdShow(x) { return RD.dept === "All" || (x.depts || []).includes(RD.dept); }
+function rdShow(x) { return RD.dept === "All" || (RD.dept === BOTH && (x.depts || []).some(d => d === "Garden" || d === "Gift Store")) || (x.depts || []).includes(RD.dept); }
 // Archive month headings: the selected department's count when the server sends by_dept, otherwise the overall count
 // (older back end). A month with none for the selected tab is left out.
 function monthCount(m) {
-  if (RD.dept !== "All" && m.by_dept && typeof m.by_dept === "object") return Number(m.by_dept[RD.dept] || 0);
+  if (RD.dept !== "All" && m.by_dept && typeof m.by_dept === "object") return Number(RD.dept === BOTH ? (m.by_dept.Garden || 0) + (m.by_dept["Gift Store"] || 0) : m.by_dept[RD.dept] || 0);
   return Number(m.count || 0);
 }
 // New-product set-ups started from an invoice's count jobs (setups: [{description, setup_status}] on invoice rows),
@@ -4569,7 +4609,19 @@ async function calSave() {
 }
 
 document.addEventListener("click", idle); document.addEventListener("input", idle);
-homeScreen();
+if (HOME) {
+  document.getElementById("staff-home").className = "";
+  document.getElementById("home-btn").textContent = "Today";   // one Home only: this one has always gone to Today
+  if (AREA === "garden") {
+    document.getElementById("area-name").innerHTML = "Garden and Gift<small>Shares its lists with Grocer</small>";
+    RD.dept = BOTH;
+  }
+  // anything typed on this screen, except searches and the counts that are kept on the device
+  document.addEventListener("input", e => { const t = e.target; if (t && t.type !== "search" && t.closest && t.closest("#app") && !t.closest('[id^="cr"]') && !/^(q|sq|pq|lowq|.*-q)$/.test(t.id || "")) TYPED = VIEW; });
+  // a kept copy of this page must not reappear after a lock or a change of person
+  window.addEventListener("pageshow", e => { if (e.persisted) { document.documentElement.hidden = true; location.reload(); } });
+}
+if (HOME && HOME.locked) toHome(); else homeScreen();
 
 // ---------- Notes for next shift (v29, 5 Dec 2026). One shared list on every iPad (shift_notes, via delivery-app).
 // Add: type, optional department, text (280), Use soon: use-by (+ optional item from the Running low search and qty),

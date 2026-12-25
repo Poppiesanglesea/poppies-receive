@@ -172,7 +172,7 @@ test('the actual owner route refuses staff, ignores writes and fails closed on b
 });
 test('Back and idle reset discard the private preview',()=>{
   const home=src.slice(src.indexOf('async function homeScreen()'),src.indexOf('// Today: Coming up'));
-  const app=vm.createContext({dryTrial:{data:{items:[item]}},KEY:null,OWNER:null,noKey:()=>{}});
+  const app=vm.createContext({dryTrial:{data:{items:[item]}},HOME:null,KEY:null,OWNER:null,noKey:()=>{}});
   vm.runInContext(home,app);
   return app.homeScreen().then(()=>assert.equal(app.dryTrial,null));
 });
