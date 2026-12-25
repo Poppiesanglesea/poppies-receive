@@ -90,8 +90,10 @@ const READ: Record<string, (rpc: Rpc, now: Date) => Promise<Record<string, unkno
       standing: (doc?.standing ?? []).map((r: Any) => ({ supplier: r.supplier, days: r.days, every_weeks: r.every_weeks ?? 1, start: r.start, end: r.end ?? null,
         basis: r.basis ?? null, checked_on: r.checked_on ?? null, lines: r.lines })),
       not_known: doc?.not_known ?? [],
-      // a supplier in both calendars is shown from the kitchen's, which has been checked
-      shop: raw.shop.filter((s: Any) => !known.some((k) => compare(k, s.supplier))),
+      // The same supplier in both calendars is shown from the kitchen's, which has been checked. A name that is only alike
+      // ("Baker" and "Baker South") could be someone else, so it stays, and says what it's like.
+      shop: raw.shop.filter((s: Any) => !known.some((k) => compare(k, s.supplier) === "same"))
+        .map((s: Any) => ({ ...s, like: known.filter((k) => compare(k, s.supplier) === "similar") })),
     };
   },
   async email(rpc, now) {

@@ -49,7 +49,7 @@ declare
   v jsonb := '{}'; n int; o timestamptz; j jsonb;
 begin
   begin select count(*), min(created_at) into n, o from shift_notes x
-          where x.done_at is null and x.removed_at is null and shift_note_is_question(x) and shift_note_hide_from(x) > owner_home_day(p_now);
+          where x.done_at is null and x.removed_at is null and shift_note_is_question(x) and coalesce(shift_note_hide_from(x), 'infinity') > owner_home_day(p_now);
         v := v || jsonb_build_object('questions', jsonb_build_object('count', n, 'since', o));
   exception when others then v := v || '{"questions": null}'; end;
   begin select count(*), min(created_at) into n, o from delivery_tasks where status = 'open' and kind in ('hold', 'noprice', 'boxsize');
@@ -123,7 +123,7 @@ language sql stable security definer set search_path = 'public', 'pg_temp' as $$
   select jsonb_build_object('today', owner_home_day(p_now),
     'notes', coalesce((select jsonb_agg((shift_note_json(x, owner_home_day(p_now)) - 'photo_path') || jsonb_build_object('question', shift_note_is_question(x), 'photo', x.photo_path is not null)
         order by shift_note_is_question(x) desc, x.created_at)
-      from shift_notes x where x.done_at is null and x.removed_at is null and shift_note_hide_from(x) > owner_home_day(p_now)), '[]'),
+      from shift_notes x where x.done_at is null and x.removed_at is null and coalesce(shift_note_hide_from(x), 'infinity') > owner_home_day(p_now)), '[]'),
     'jobs', coalesce((select jsonb_agg(z) from (select z from jsonb_array_elements(calendar_range(owner_home_day(p_now), owner_home_day(p_now) + 6, p_now)->'body'->'notes') z) q), '[]'),
     'waste', coalesce((select jsonb_agg(jsonb_build_object('op', w.op, 'logged', w.logged, 'item', w.item, 'department', w.department, 'qty', w.qty, 'unit', w.unit,
         'reason', w.reason, 'staff', w.staff, 'note', w.note, 'square_status', w.square_status, 'decision', w.decision, 'moved', w.movement is not null) order by w.logged desc)
@@ -133,14 +133,17 @@ $$;
 -- ---------- team: finished days only, as Deputy last gave them to us. Never who is on now, never breaks.
 create function public.owner_home_team(p_now timestamptz default now()) returns jsonb
 language sql stable security definer set search_path = 'public', 'pg_temp' as $$
-  with s as (select * from labour_shifts_api where not coalesce(discarded, false) and not coalesce(is_leave, false)
+  with a as (select *, end_time is not null and not coalesce(is_in_progress, false) as finished from labour_shifts_api where not coalesce(discarded, false) and not coalesce(is_leave, false)
                and cal_date < owner_home_day(p_now) and cal_date >= owner_home_day(p_now) - 21),
+  s as (select * from a where finished),
   d as (select cal_date from s group by cal_date order by cal_date desc limit 7)
   select jsonb_build_object(
     'synced_at', (select max(finished_at) from deputy_sync_runs where status = 'ok'),
     'last_run', (select jsonb_build_object('at', r.finished_at, 'ok', r.status = 'ok') from deputy_sync_runs r order by r.id desc limit 1),
     'covers_to', (select max(cal_date) from s),
-    'approved_to', (select max(cal_date) from s where cal_date < coalesce((select min(cal_date) from s where not coalesce(time_approved, false)), 'infinity')),
+    -- no finish time in Deputy: counted so it can be fixed there, never shown as a shift or as someone still working
+    'unfinished', coalesce((select jsonb_agg(jsonb_build_object('date', q.cal_date, 'count', q.n) order by q.cal_date desc) from (select cal_date, count(*) n from a where not finished group by 1) q), '[]'),
+    'approved_to', (select max(cal_date) from s where cal_date < coalesce((select min(cal_date) from a where not finished or not coalesce(time_approved, false)), 'infinity')),
     'days', coalesce((select jsonb_agg(jsonb_build_object('date', d.cal_date, 'shifts', (
         select jsonb_agg(jsonb_build_object('name', s.employee_name, 'area', s.area, 'department', owner_home_dept(s.area), 'start', s.start_time, 'end', s.end_time,
           'hours', s.total_time, 'approved', coalesce(s.time_approved, false)) order by s.start_time, s.employee_name) from s where s.cal_date = d.cal_date)) order by d.cal_date desc) from d), '[]'))
@@ -163,7 +166,7 @@ begin
   select max(cal_date) into v_sales from reporting.mv_daily_sales_dept
     where v_refresh is not null and v_poll is not null and cal_date < least(v_today, owner_home_day(v_refresh), owner_home_day(v_poll));
   select max(cal_date) into v_lab from labour_daily where cal_date <= v_sales;
-  v_spend := least(v_today, owner_home_day(v_xero));
+  v_spend := case when v_xero is not null then least(v_today, owner_home_day(v_xero)) end;   -- least() alone would skip a null and call it today
   select max(week_start) into v_week from reporting.mv_weekly_dept_pnl where week_end <= v_sales;
   v := jsonb_build_object('today', v_today,
     'sources', jsonb_build_object('square', v_poll, 'summaries', v_refresh, 'deputy', v_dep, 'xero', v_xero));
@@ -325,7 +328,7 @@ begin
       if length(v_name) not between 1 and 40 or cardinality(v_apps) = 0 or not v_apps <@ array['kitchen', 'shop']
         or coalesce(p_body->>'opens', '') not in ('home', 'grocer', 'garden', 'cafe', 'kitchen')
         or (p_body->>'opens' in ('grocer', 'garden') and not 'shop' = any(v_apps)) or (p_body->>'opens' in ('cafe', 'kitchen') and not 'kitchen' = any(v_apps)) then return bad; end if;
-      update kitchen.devices set name = v_name, apps = v_apps, opens = p_body->>'opens' where id = d.id;
+      update kitchen.devices set name = v_name, apps = v_apps, opens = p_body->>'opens', buyer_until = case when 'kitchen' = any(v_apps) then buyer_until end where id = d.id;
       if not 'shop' = any(v_apps) then delete from kitchen.passes where device_id = d.id; end if;
     elsif p_body->>'do' = 'lock' then
       if d.pin is null then return owner_home_fail(400, 'no_pin', 'This device has no PIN, so nobody could unlock it. Set a PIN on it first, or turn it off.'); end if;
