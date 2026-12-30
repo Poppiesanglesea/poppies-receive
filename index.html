@@ -1682,13 +1682,29 @@ function dryDraw(){
   dryRefresh();
 }
 
+async function variableWeightScreen(){
+  if(!itemSalesOk())return;
+  $('<section id="vw"><p>Opening variable weight…</p></section>');
+  const v=VIEW,root=document.getElementById("vw"),active=()=>VIEW===v && itemSalesOk();
+  try{
+    const {openWeights}=await import("./variable-weight.mjs");
+    if(!active())return;
+    await openWeights({root,active,esc,shrink,back:()=>joshTab(),setup:()=>needsScreen("setup"),
+      call:async(action,input={})=>{
+        if(!active())throw Error("Reopen the Josh tab.");
+        const r=await api("",{method:"POST",inline:true,body:JSON.stringify({action,input})},API_OWNER_SETUP.replace(/owner-setup-reply$/,"variable-weight"));
+        if(!r.ok)throw Error(r.body?.error||"Check connection and refresh.");
+        return r.body;
+      }});
+  }catch{if(active())root.textContent="Couldn’t open variable weight. Refresh and try again.";}
+}
 function drawJoshButtons() {
   const a = document.getElementById("own-josh"), b = document.getElementById("own-needs"), m = document.getElementById("own-more");
   if (!a || !b) return;
   a.innerHTML = `<button class="big" id="price-btn" onclick="joshScreen()">${jn("price decisions", JOSH_N.price)}</button><button class="big" id="setup-btn" onclick="needsScreen('setup')">${jn("Product set-up",JOSH_N.setup)}</button>`;
   b.innerHTML = `<button class="big" id="cafe-btn" onclick="cafeScreen()">${jn("café lines", JOSH_N.cafe)}</button>${ORDER_GUIDE_ENABLED ? `<button class="big" id="due-btn" onclick="dueScreen()">${jn("orders due today", JOSH_N.due)}</button>` : `<button class="big" id="requests-btn" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button>`}<button class="big" id="square-btn" onclick="needsScreen()">${jn("Square prices",JOSH_N.square)}</button>`;
   syncOwnerHints();
-  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}${OWNER_OK && OWNER ? '<button class="secondary" onclick="helpReport()">Help report</button>' : ''}${OWNER_OK && OWNER ? '<button class="secondary" onclick="itemSalesScreen()">Item sales</button>' : ''}${OWNER_OK && OWNER ? '<button class="secondary" onclick="pushScreen()">iPhone alerts</button>' : ''}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="wasteScreen('',true)">Wastage log</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
+  if (m) m.innerHTML = `<p class="muted" style="margin:18px 0 8px">More</p><div class="row">${ORDER_GUIDE_ENABLED ? `<button class="secondary" onclick="goTab('stock');jumpTo('stock-head')">Check stock requests</button><button class="secondary" onclick="calScreen()">Supplier calendar</button>` : ""}${OWNER_OK && OWNER ? '<button class="secondary" onclick="helpReport()">Help report</button>' : ''}${OWNER_OK && OWNER ? '<button class="secondary" onclick="itemSalesScreen()">Item sales</button>' : ''}${OWNER_OK && OWNER ? '<button class="secondary" onclick="pushScreen()">iPhone alerts</button>' : ''}${OWNER_OK && OWNER ? '<button class="secondary" onclick="variableWeightScreen()">Variable weight</button>' : ''}<button class="secondary" onclick="dryOpen()">Dry goods preview</button><button class="secondary" onclick="wasteScreen('',true)">Wastage log</button><button class="secondary" onclick="notesHistory()">Shift notes history</button><button class="secondary" id="g-review-btn" onclick="gardenReview()">${jn("Garden: can't find it", JOSH_N.garden)}</button></div>`;
 }
 // Read-only owner exceptions. No contacts, invoice contents or cached inbox data on shared devices.
 let inboxRows = null;

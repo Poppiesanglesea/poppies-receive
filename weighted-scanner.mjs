@@ -8,8 +8,10 @@ export function label(code, grams, rate) {
     throw Error("Check the 13 digits under the original barcode starting with 29.")
   const cents=Number(code.slice(7,12))
   if (!cents || !Number.isSafeInteger(rate)||rate<=0||!Number.isSafeInteger(grams)||grams<=0 ||
-      Math.abs(grams*rate-1000*cents)>500 || Math.round(cents*1000/rate)!==grams)
+      Math.round(cents*1000/rate)!==grams)
     throw Error("Weight, price per kg and barcode total don’t agree. Check the original label.")
+  if(Math.floor((grams*rate+500)/1000)!==cents)
+    throw Error("This label has a cent rounding difference. Check the till and use a second pack for setup.")
   return {sku:code.slice(2,7), cents, converted:ean("02"+code.slice(2,12))}
 }
 export function command(skus,save=false) {
